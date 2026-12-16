@@ -1,0 +1,31 @@
+{
+  "name": "orb",
+  "schemaVersion": 1,
+  "sourceUnit": "ghost_v2",
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "file": "orb.png",
+  "size": [
+    33,
+    33
+  ],
+  "ballDiameter": 23,
+  "glowColor": [
+    205,
+    125,
+    255
+  ],
+  "hueShiftDeg": 93.0,
+  "saturationScale": 1.22,
+  "source": "SrcTexture/特效/幽灵球/image.png",
+  "sphere": [
+    322.8,
+    257.2,
+    148.4
+  ],
+  "note": "怨灵（鬼魂 2003 进阶）普攻弹道：将幽灵球青蓝色相转为秘法紫，与 attack 第 7 帧双掌前的紫色蓄力光球同一图层，球体对称不带拖尾，出手瞬间与弹道起点无缝衔接。"
+}

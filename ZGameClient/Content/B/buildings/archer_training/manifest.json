@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 3,
+  "canvas": 256,
+  "footY": 244,
+  "frameCount": 4,
+  "flagCount": 4,
+  "pngCount": 3,
+  "cycleMs": 720,
+  "frameMs": 180,
+  "texture": "buildings/archer_training/idle",
+  "atlasSize": [
+    136,
+    44
+  ],
+  "rects": [
+    [
+      2,
+      2,
+      30,
+      40
+    ],
+    [
+      36,
+      2,
+      30,
+      40
+    ],
+    [
+      70,
+      2,
+      30,
+      40
+    ],
+    [
+      104,
+      2,
+      30,
+      40
+    ]
+  ],
+  "sockets": [
+    [
+      135,
+      43,
+      1
+    ],
+    [
+      51,
+      82,
+      0
+    ],
+    [
+      213,
+      84,
+      2
+    ],
+    [
+      135,
+      127,
+      3
+    ]
+  ],
+  "pathMatch": [
+    "buildings/low/1_2_2_lv1",
+    "buildings/low/1_2_2_lv2"
+  ],
+  "accentColor": "blue",
+  "poleHeightSourcePx": 148
+}

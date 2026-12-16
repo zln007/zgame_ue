@@ -1,0 +1,219 @@
+{
+  "name": "aura",
+  "schemaVersion": 1,
+  "sourceUnit": "zombie_v2",
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "traitId": 1039,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "canvas": [
+    128,
+    72
+  ],
+  "exportScale": 1,
+  "origin": {
+    "x": 64.8,
+    "y": 50.8,
+    "note": "feet centre of the unit in the uncropped canvas (pixels, y down); the rune ring centre sits 14px above it so the unit stands inside the circle. The layer is cropped to the pixels it uses, so use layers.ground.origin inside that layer's own cell."
+  },
+  "note": "Looping plague-aura ground circle under the advanced zombie (trait 1039): rune ring, outer spikes, mist and particles. Sliced from SrcTexture/特效/感染/guanghuan.gif (640x360, neutral background keyed out by green dominance, scaled 0.20, top/bottom edge fade because the source is cropped).",
+  "frameMs": 100,
+  "frames": 25,
+  "durationMs": 2500,
+  "layerOrder": {
+    "ground": "under the unit shadow and body (ground circle)"
+  },
+  "layers": {
+    "ground": {
+      "file": "aura.png",
+      "columns": 5,
+      "rows": 5,
+      "cellWidth": 125,
+      "cellHeight": 72,
+      "origin": {
+        "x": 64.8,
+        "y": 50.8
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 2,
+          "x": 125,
+          "y": 0,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 3,
+          "x": 250,
+          "y": 0,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 4,
+          "x": 375,
+          "y": 0,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 5,
+          "x": 500,
+          "y": 0,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 6,
+          "x": 0,
+          "y": 72,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 7,
+          "x": 125,
+          "y": 72,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 8,
+          "x": 250,
+          "y": 72,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 9,
+          "x": 375,
+          "y": 72,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 10,
+          "x": 500,
+          "y": 72,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 11,
+          "x": 0,
+          "y": 144,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 12,
+          "x": 125,
+          "y": 144,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 13,
+          "x": 250,
+          "y": 144,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 14,
+          "x": 375,
+          "y": 144,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 15,
+          "x": 500,
+          "y": 144,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 16,
+          "x": 0,
+          "y": 216,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 17,
+          "x": 125,
+          "y": 216,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 18,
+          "x": 250,
+          "y": 216,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 19,
+          "x": 375,
+          "y": 216,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 20,
+          "x": 500,
+          "y": 216,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 21,
+          "x": 0,
+          "y": 288,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 22,
+          "x": 125,
+          "y": 288,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 23,
+          "x": 250,
+          "y": 288,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 24,
+          "x": 375,
+          "y": 288,
+          "w": 125,
+          "h": 72
+        },
+        {
+          "frame": 25,
+          "x": 500,
+          "y": 288,
+          "w": 125,
+          "h": 72
+        }
+      ]
+    }
+  }
+}

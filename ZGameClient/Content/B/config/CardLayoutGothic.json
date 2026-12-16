@@ -1,0 +1,189 @@
+{
+ "version": 6,
+ "source": "outputs/style-explore/ui-gothic/13_卡牌界面_B6_五品阶各一张.png",
+ "note": "坐标单位 = 源图像素（切片 1:1，不缩放）；原点 = 各图左上角",
+ "rarity": {
+  "common": {
+   "size": [
+    230,
+    279
+   ],
+   "outer": [
+    20,
+    5,
+    199,
+    274
+   ],
+   "window": [
+    43,
+    25,
+    152,
+    234
+   ],
+   "crownRows": 5,
+   "barAt": [
+    20,
+    231
+   ],
+   "starRow": {
+    "centerX": 119.5,
+    "centerY": 203,
+    "step": 32
+   }
+  },
+  "rare": {
+   "size": [
+    222,
+    279
+   ],
+   "outer": [
+    11,
+    5,
+    199,
+    274
+   ],
+   "window": [
+    34,
+    26,
+    152,
+    232
+   ],
+   "crownRows": 5,
+   "barAt": [
+    11,
+    231
+   ],
+   "starRow": {
+    "centerX": 110.5,
+    "centerY": 203,
+    "step": 32
+   }
+  },
+  "epic": {
+   "size": [
+    222,
+    290
+   ],
+   "outer": [
+    12,
+    17,
+    199,
+    273
+   ],
+   "window": [
+    35,
+    37,
+    152,
+    233
+   ],
+   "crownRows": 17,
+   "barAt": [
+    12,
+    242
+   ],
+   "starRow": {
+    "centerX": 111.5,
+    "centerY": 214,
+    "step": 32
+   }
+  },
+  "legend": {
+   "size": [
+    231,
+    311
+   ],
+   "outer": [
+    11,
+    40,
+    200,
+    271
+   ],
+   "window": [
+    34,
+    62,
+    153,
+    227
+   ],
+   "crownRows": 40,
+   "barAt": [
+    11,
+    263
+   ],
+   "starRow": {
+    "centerX": 111.0,
+    "centerY": 235,
+    "step": 32
+   }
+  },
+  "ancient": {
+   "size": [
+    270,
+    370
+   ],
+   "outer": [
+    18,
+    64,
+    234,
+    261
+   ],
+   "window": [
+    50,
+    85,
+    168,
+    208
+   ],
+   "crownRows": 64,
+   "barAt": [
+    18,
+    277
+   ],
+   "starRow": {
+    "centerX": 135.0,
+    "centerY": 249,
+    "step": 32
+   }
+  }
+ },
+ "barFrame": {
+  "size": [
+   199,
+   48
+  ],
+  "track": [
+   7,
+   6,
+   185,
+   33
+  ],
+  "note": "空底框（无水晶）；track=填充可用区(x,y,w,h，相对底框左上)；水晶 gem_* 由代码另放"
+ },
+ "barFill": {
+  "mid": [
+   16,
+   33
+  ],
+  "capL": [
+   14,
+   33
+  ],
+  "capR": [
+   14,
+   33
+  ],
+  "note": "左帽(capL) + 横向拉伸的中段(bar_fill)；100% 时右端补 capR；宽=track.w×进度，最小 14"
+ },
+ "gem": {
+  "size": [
+   32,
+   54
+  ]
+ },
+ "star": {
+  "size": [
+   32,
+   32
+  ],
+  "note": "星切片画布 32×32，星体约 24×24，居中",
+  "step": 32
+ }
+}

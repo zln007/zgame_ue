@@ -1,0 +1,14 @@
+# Unreal Engine generated files, including plugin output
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.xcworkspace/
+*.xcodeproj/
+.DS_Store
+__pycache__/
+*.pyc

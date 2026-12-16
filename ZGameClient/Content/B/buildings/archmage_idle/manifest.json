@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "career": 1007,
+  "texture": "buildings/archmage_idle/idle",
+  "canvas": 384,
+  "footY": 366,
+  "atlasSize": [
+    768,
+    384
+  ],
+  "imageCount": 2,
+  "sequenceFrameCount": 0,
+  "dynamicLayers": 4,
+  "cycleSeconds": 4,
+  "updateHz": 60,
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "baseRect": [
+    0,
+    0,
+    384,
+    384
+  ],
+  "sourceTransform": [
+    0.3837890625,
+    -4,
+    0
+  ],
+  "layers": [
+    {
+      "name": "emission",
+      "rect": [
+        386,
+        2,
+        181,
+        156
+      ],
+      "position": [
+        103,
+        29
+      ]
+    },
+    {
+      "name": "halo",
+      "rect": [
+        571,
+        2,
+        181,
+        156
+      ],
+      "position": [
+        103,
+        29
+      ]
+    }
+  ]
+}

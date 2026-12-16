@@ -1,0 +1,912 @@
+{
+  "schemaVersion": 1,
+  "revision": "neutral-lava-bubbles-oblique-v5-2026-11-27",
+  "resourcePrefix": "textures/terrain_neutral/",
+  "ownership": "neutral",
+  "style": "smooth hand-painted dark gothic cartoon; terrain non-pixel exception",
+  "tileSize": [
+    112,
+    96
+  ],
+  "center": [
+    56,
+    44
+  ],
+  "face": [
+    [
+      56,
+      2
+    ],
+    [
+      110,
+      23
+    ],
+    [
+      110,
+      64
+    ],
+    [
+      56,
+      87
+    ],
+    [
+      2,
+      64
+    ],
+    [
+      2,
+      23
+    ]
+  ],
+  "outer": [
+    [
+      56,
+      2
+    ],
+    [
+      110,
+      23
+    ],
+    [
+      110,
+      71
+    ],
+    [
+      56,
+      94
+    ],
+    [
+      2,
+      71
+    ],
+    [
+      2,
+      23
+    ]
+  ],
+  "frameContract": "<type>_<a|b>_anim_<0..7>.png",
+  "sampling": "linear",
+  "mipmap": false,
+  "trim": "none",
+  "runtimeIntegrated": true,
+  "entries": [
+    {
+      "type": "swamp",
+      "variant": "a",
+      "label": "沼泽·泥潭",
+      "static": "swamp_a.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "swamp_a_anim_0.png",
+        "swamp_a_anim_1.png",
+        "swamp_a_anim_2.png",
+        "swamp_a_anim_3.png",
+        "swamp_a_anim_4.png",
+        "swamp_a_anim_5.png",
+        "swamp_a_anim_6.png",
+        "swamp_a_anim_7.png",
+        "swamp_a_anim_8.png",
+        "swamp_a_anim_9.png",
+        "swamp_a_anim_10.png",
+        "swamp_a_anim_11.png",
+        "swamp_a_anim_12.png",
+        "swamp_a_anim_13.png",
+        "swamp_a_anim_14.png",
+        "swamp_a_anim_15.png",
+        "swamp_a_anim_16.png",
+        "swamp_a_anim_17.png",
+        "swamp_a_anim_18.png",
+        "swamp_a_anim_19.png",
+        "swamp_a_anim_20.png",
+        "swamp_a_anim_21.png",
+        "swamp_a_anim_22.png",
+        "swamp_a_anim_23.png",
+        "swamp_a_anim_24.png",
+        "swamp_a_anim_25.png",
+        "swamp_a_anim_26.png",
+        "swamp_a_anim_27.png",
+        "swamp_a_anim_28.png",
+        "swamp_a_anim_29.png",
+        "swamp_a_anim_30.png",
+        "swamp_a_anim_31.png",
+        "swamp_a_anim_32.png",
+        "swamp_a_anim_33.png",
+        "swamp_a_anim_34.png",
+        "swamp_a_anim_35.png",
+        "swamp_a_anim_36.png",
+        "swamp_a_anim_37.png",
+        "swamp_a_anim_38.png",
+        "swamp_a_anim_39.png",
+        "swamp_a_anim_40.png",
+        "swamp_a_anim_41.png",
+        "swamp_a_anim_42.png",
+        "swamp_a_anim_43.png",
+        "swamp_a_anim_44.png",
+        "swamp_a_anim_45.png",
+        "swamp_a_anim_46.png",
+        "swamp_a_anim_47.png",
+        "swamp_a_anim_48.png",
+        "swamp_a_anim_49.png",
+        "swamp_a_anim_50.png",
+        "swamp_a_anim_51.png",
+        "swamp_a_anim_52.png",
+        "swamp_a_anim_53.png",
+        "swamp_a_anim_54.png",
+        "swamp_a_anim_55.png",
+        "swamp_a_anim_56.png",
+        "swamp_a_anim_57.png",
+        "swamp_a_anim_58.png",
+        "swamp_a_anim_59.png",
+        "swamp_a_anim_60.png",
+        "swamp_a_anim_61.png",
+        "swamp_a_anim_62.png",
+        "swamp_a_anim_63.png"
+      ],
+      "frameCount": 64,
+      "fps": 16,
+      "durationSeconds": 4.0,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [
+        [
+          18,
+          22,
+          38,
+          58
+        ],
+        [
+          48,
+          12,
+          63,
+          35
+        ],
+        [
+          23,
+          49,
+          37,
+          66
+        ],
+        [
+          28,
+          64,
+          44,
+          76
+        ],
+        [
+          47,
+          69,
+          65,
+          81
+        ]
+      ],
+      "effect": "pond-local toxic bubbles: swelling domes, ruptures, tiny ripples and short gas wisps; no external particles",
+      "hd": "swamp_a_hd.png",
+      "hdSize": [
+        448,
+        384
+      ],
+      "animScale": 2,
+      "animSize": [
+        224,
+        192
+      ],
+      "particles": [],
+      "swampFxRevision": "swamp-bubbles-visible-v2"
+    },
+    {
+      "type": "swamp",
+      "variant": "b",
+      "label": "沼泽·枯骨",
+      "static": "swamp_b.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "swamp_b_anim_0.png",
+        "swamp_b_anim_1.png",
+        "swamp_b_anim_2.png",
+        "swamp_b_anim_3.png",
+        "swamp_b_anim_4.png",
+        "swamp_b_anim_5.png",
+        "swamp_b_anim_6.png",
+        "swamp_b_anim_7.png",
+        "swamp_b_anim_8.png",
+        "swamp_b_anim_9.png",
+        "swamp_b_anim_10.png",
+        "swamp_b_anim_11.png",
+        "swamp_b_anim_12.png",
+        "swamp_b_anim_13.png",
+        "swamp_b_anim_14.png",
+        "swamp_b_anim_15.png",
+        "swamp_b_anim_16.png",
+        "swamp_b_anim_17.png",
+        "swamp_b_anim_18.png",
+        "swamp_b_anim_19.png",
+        "swamp_b_anim_20.png",
+        "swamp_b_anim_21.png",
+        "swamp_b_anim_22.png",
+        "swamp_b_anim_23.png",
+        "swamp_b_anim_24.png",
+        "swamp_b_anim_25.png",
+        "swamp_b_anim_26.png",
+        "swamp_b_anim_27.png",
+        "swamp_b_anim_28.png",
+        "swamp_b_anim_29.png",
+        "swamp_b_anim_30.png",
+        "swamp_b_anim_31.png",
+        "swamp_b_anim_32.png",
+        "swamp_b_anim_33.png",
+        "swamp_b_anim_34.png",
+        "swamp_b_anim_35.png",
+        "swamp_b_anim_36.png",
+        "swamp_b_anim_37.png",
+        "swamp_b_anim_38.png",
+        "swamp_b_anim_39.png",
+        "swamp_b_anim_40.png",
+        "swamp_b_anim_41.png",
+        "swamp_b_anim_42.png",
+        "swamp_b_anim_43.png",
+        "swamp_b_anim_44.png",
+        "swamp_b_anim_45.png",
+        "swamp_b_anim_46.png",
+        "swamp_b_anim_47.png",
+        "swamp_b_anim_48.png",
+        "swamp_b_anim_49.png",
+        "swamp_b_anim_50.png",
+        "swamp_b_anim_51.png",
+        "swamp_b_anim_52.png",
+        "swamp_b_anim_53.png",
+        "swamp_b_anim_54.png",
+        "swamp_b_anim_55.png",
+        "swamp_b_anim_56.png",
+        "swamp_b_anim_57.png",
+        "swamp_b_anim_58.png",
+        "swamp_b_anim_59.png",
+        "swamp_b_anim_60.png",
+        "swamp_b_anim_61.png",
+        "swamp_b_anim_62.png",
+        "swamp_b_anim_63.png"
+      ],
+      "frameCount": 64,
+      "fps": 16,
+      "durationSeconds": 4.0,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [
+        [
+          18,
+          22,
+          38,
+          58
+        ],
+        [
+          48,
+          12,
+          63,
+          35
+        ],
+        [
+          23,
+          49,
+          37,
+          66
+        ],
+        [
+          28,
+          64,
+          44,
+          76
+        ],
+        [
+          47,
+          69,
+          65,
+          81
+        ],
+        [
+          39,
+          59,
+          52,
+          74
+        ],
+        [
+          68,
+          46,
+          96,
+          68
+        ],
+        [
+          58,
+          66,
+          73,
+          79
+        ]
+      ],
+      "effect": "pond-local toxic bubbles: swelling domes, ruptures, tiny ripples and short gas wisps; no external particles",
+      "hd": "swamp_b_hd.png",
+      "hdSize": [
+        448,
+        384
+      ],
+      "animScale": 2,
+      "animSize": [
+        224,
+        192
+      ],
+      "particles": [],
+      "swampFxRevision": "swamp-bubbles-visible-v2"
+    },
+    {
+      "type": "water",
+      "variant": "a",
+      "label": "水地·河流",
+      "static": "water_a.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "water_a_anim_0.png",
+        "water_a_anim_1.png",
+        "water_a_anim_2.png",
+        "water_a_anim_3.png",
+        "water_a_anim_4.png",
+        "water_a_anim_5.png",
+        "water_a_anim_6.png",
+        "water_a_anim_7.png",
+        "water_a_anim_8.png",
+        "water_a_anim_9.png",
+        "water_a_anim_10.png",
+        "water_a_anim_11.png",
+        "water_a_anim_12.png",
+        "water_a_anim_13.png",
+        "water_a_anim_14.png",
+        "water_a_anim_15.png",
+        "water_a_anim_16.png",
+        "water_a_anim_17.png",
+        "water_a_anim_18.png",
+        "water_a_anim_19.png",
+        "water_a_anim_20.png",
+        "water_a_anim_21.png",
+        "water_a_anim_22.png",
+        "water_a_anim_23.png",
+        "water_a_anim_24.png",
+        "water_a_anim_25.png",
+        "water_a_anim_26.png",
+        "water_a_anim_27.png",
+        "water_a_anim_28.png",
+        "water_a_anim_29.png",
+        "water_a_anim_30.png",
+        "water_a_anim_31.png",
+        "water_a_anim_32.png",
+        "water_a_anim_33.png",
+        "water_a_anim_34.png",
+        "water_a_anim_35.png",
+        "water_a_anim_36.png",
+        "water_a_anim_37.png",
+        "water_a_anim_38.png",
+        "water_a_anim_39.png",
+        "water_a_anim_40.png",
+        "water_a_anim_41.png",
+        "water_a_anim_42.png",
+        "water_a_anim_43.png",
+        "water_a_anim_44.png",
+        "water_a_anim_45.png",
+        "water_a_anim_46.png",
+        "water_a_anim_47.png",
+        "water_a_anim_48.png",
+        "water_a_anim_49.png",
+        "water_a_anim_50.png",
+        "water_a_anim_51.png",
+        "water_a_anim_52.png",
+        "water_a_anim_53.png",
+        "water_a_anim_54.png",
+        "water_a_anim_55.png",
+        "water_a_anim_56.png",
+        "water_a_anim_57.png",
+        "water_a_anim_58.png",
+        "water_a_anim_59.png",
+        "water_a_anim_60.png",
+        "water_a_anim_61.png",
+        "water_a_anim_62.png",
+        "water_a_anim_63.png"
+      ],
+      "frameCount": 64,
+      "fps": 8,
+      "durationSeconds": 8.0,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [],
+      "effect": "stationary irregular shallow-to-deep blue gradient; local crescent wave propagation, crest/trough and fade; same-formula frame fallback",
+      "hd": "water_a_hd.png",
+      "hdSize": [
+        448,
+        384
+      ],
+      "animScale": 2,
+      "animSize": [
+        224,
+        192
+      ],
+      "particles": [
+        {
+          "texture": "particle_water_glint",
+          "count": 2,
+          "life": 2.8,
+          "gap": 2.3,
+          "from": [
+            10,
+            3.5
+          ],
+          "to": [
+            16,
+            4.5
+          ],
+          "opacity": 0.4,
+          "drift": [
+            2,
+            18
+          ],
+          "fade": "pulse",
+          "margin": 10
+        },
+        {
+          "texture": "particle_water_foam",
+          "count": 1,
+          "life": 3.4,
+          "gap": 3.5,
+          "from": [
+            11,
+            4
+          ],
+          "to": [
+            15,
+            5
+          ],
+          "opacity": 0.34,
+          "drift": [
+            3,
+            22
+          ],
+          "fade": "pulse",
+          "margin": 10
+        }
+      ],
+      "phaseMode": "world",
+      "phaseSpatial": [
+        0.0,
+        -0.0078125
+      ],
+      "flowMask": "water_flow_mask"
+    },
+    {
+      "type": "water",
+      "variant": "b",
+      "label": "水地·海浪",
+      "static": "water_b.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "water_b_anim_0.png",
+        "water_b_anim_1.png",
+        "water_b_anim_2.png",
+        "water_b_anim_3.png",
+        "water_b_anim_4.png",
+        "water_b_anim_5.png",
+        "water_b_anim_6.png",
+        "water_b_anim_7.png",
+        "water_b_anim_8.png",
+        "water_b_anim_9.png",
+        "water_b_anim_10.png",
+        "water_b_anim_11.png",
+        "water_b_anim_12.png",
+        "water_b_anim_13.png",
+        "water_b_anim_14.png",
+        "water_b_anim_15.png",
+        "water_b_anim_16.png",
+        "water_b_anim_17.png",
+        "water_b_anim_18.png",
+        "water_b_anim_19.png",
+        "water_b_anim_20.png",
+        "water_b_anim_21.png",
+        "water_b_anim_22.png",
+        "water_b_anim_23.png",
+        "water_b_anim_24.png",
+        "water_b_anim_25.png",
+        "water_b_anim_26.png",
+        "water_b_anim_27.png",
+        "water_b_anim_28.png",
+        "water_b_anim_29.png",
+        "water_b_anim_30.png",
+        "water_b_anim_31.png",
+        "water_b_anim_32.png",
+        "water_b_anim_33.png",
+        "water_b_anim_34.png",
+        "water_b_anim_35.png",
+        "water_b_anim_36.png",
+        "water_b_anim_37.png",
+        "water_b_anim_38.png",
+        "water_b_anim_39.png",
+        "water_b_anim_40.png",
+        "water_b_anim_41.png",
+        "water_b_anim_42.png",
+        "water_b_anim_43.png",
+        "water_b_anim_44.png",
+        "water_b_anim_45.png",
+        "water_b_anim_46.png",
+        "water_b_anim_47.png",
+        "water_b_anim_48.png",
+        "water_b_anim_49.png",
+        "water_b_anim_50.png",
+        "water_b_anim_51.png",
+        "water_b_anim_52.png",
+        "water_b_anim_53.png",
+        "water_b_anim_54.png",
+        "water_b_anim_55.png",
+        "water_b_anim_56.png",
+        "water_b_anim_57.png",
+        "water_b_anim_58.png",
+        "water_b_anim_59.png",
+        "water_b_anim_60.png",
+        "water_b_anim_61.png",
+        "water_b_anim_62.png",
+        "water_b_anim_63.png"
+      ],
+      "frameCount": 64,
+      "fps": 8,
+      "durationSeconds": 8.0,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [],
+      "effect": "stationary irregular shallow-to-deep blue gradient; local crescent wave propagation, crest/trough and fade; same-formula frame fallback",
+      "hd": "water_b_hd.png",
+      "hdSize": [
+        448,
+        384
+      ],
+      "animScale": 2,
+      "animSize": [
+        224,
+        192
+      ],
+      "particles": [
+        {
+          "texture": "particle_water_glint",
+          "count": 2,
+          "life": 3.1,
+          "gap": 2.5,
+          "from": [
+            11,
+            3.5
+          ],
+          "to": [
+            18,
+            5
+          ],
+          "opacity": 0.42,
+          "drift": [
+            3,
+            20
+          ],
+          "fade": "pulse",
+          "margin": 11
+        },
+        {
+          "texture": "particle_water_foam",
+          "count": 1,
+          "life": 3.6,
+          "gap": 3.0,
+          "from": [
+            12,
+            4
+          ],
+          "to": [
+            18,
+            5.5
+          ],
+          "opacity": 0.4,
+          "drift": [
+            3,
+            23
+          ],
+          "fade": "pulse",
+          "margin": 11
+        }
+      ],
+      "phaseMode": "world",
+      "phaseSpatial": [
+        0.0,
+        -0.0078125
+      ],
+      "flowMask": "water_flow_mask"
+    },
+    {
+      "type": "lava",
+      "variant": "a",
+      "label": "熔岩·裂隙",
+      "static": "lava_a.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "lava_a_anim_0.png",
+        "lava_a_anim_1.png",
+        "lava_a_anim_2.png",
+        "lava_a_anim_3.png",
+        "lava_a_anim_4.png",
+        "lava_a_anim_5.png",
+        "lava_a_anim_6.png",
+        "lava_a_anim_7.png",
+        "lava_a_anim_8.png",
+        "lava_a_anim_9.png",
+        "lava_a_anim_10.png",
+        "lava_a_anim_11.png",
+        "lava_a_anim_12.png",
+        "lava_a_anim_13.png",
+        "lava_a_anim_14.png",
+        "lava_a_anim_15.png",
+        "lava_a_anim_16.png",
+        "lava_a_anim_17.png",
+        "lava_a_anim_18.png",
+        "lava_a_anim_19.png",
+        "lava_a_anim_20.png",
+        "lava_a_anim_21.png",
+        "lava_a_anim_22.png",
+        "lava_a_anim_23.png",
+        "lava_a_anim_24.png",
+        "lava_a_anim_25.png",
+        "lava_a_anim_26.png",
+        "lava_a_anim_27.png",
+        "lava_a_anim_28.png",
+        "lava_a_anim_29.png",
+        "lava_a_anim_30.png",
+        "lava_a_anim_31.png"
+      ],
+      "frameCount": 32,
+      "fps": 12,
+      "durationSeconds": 2.6666666666666665,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [],
+      "effect": "slow shallow oblique lava bubbles, broken elliptical ripples and low splashes; no runtime particles",
+      "hd": "lava_a_hd.png",
+      "hdSize": [
+        448,
+        384
+      ],
+      "animScale": 2,
+      "animSize": [
+        224,
+        192
+      ],
+      "particles": [],
+      "lavaFxRevision": "lava-bubbles-oblique-v5"
+    },
+    {
+      "type": "lava",
+      "variant": "b",
+      "label": "熔岩·熔池",
+      "static": "lava_b.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "lava_b_anim_0.png",
+        "lava_b_anim_1.png",
+        "lava_b_anim_2.png",
+        "lava_b_anim_3.png",
+        "lava_b_anim_4.png",
+        "lava_b_anim_5.png",
+        "lava_b_anim_6.png",
+        "lava_b_anim_7.png",
+        "lava_b_anim_8.png",
+        "lava_b_anim_9.png",
+        "lava_b_anim_10.png",
+        "lava_b_anim_11.png",
+        "lava_b_anim_12.png",
+        "lava_b_anim_13.png",
+        "lava_b_anim_14.png",
+        "lava_b_anim_15.png",
+        "lava_b_anim_16.png",
+        "lava_b_anim_17.png",
+        "lava_b_anim_18.png",
+        "lava_b_anim_19.png",
+        "lava_b_anim_20.png",
+        "lava_b_anim_21.png",
+        "lava_b_anim_22.png",
+        "lava_b_anim_23.png",
+        "lava_b_anim_24.png",
+        "lava_b_anim_25.png",
+        "lava_b_anim_26.png",
+        "lava_b_anim_27.png",
+        "lava_b_anim_28.png",
+        "lava_b_anim_29.png",
+        "lava_b_anim_30.png",
+        "lava_b_anim_31.png"
+      ],
+      "frameCount": 32,
+      "fps": 12,
+      "durationSeconds": 2.6666666666666665,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [],
+      "effect": "slow shallow oblique lava bubbles, broken elliptical ripples and low splashes; no runtime particles",
+      "hd": "lava_b_hd.png",
+      "hdSize": [
+        448,
+        384
+      ],
+      "animScale": 2,
+      "animSize": [
+        224,
+        192
+      ],
+      "particles": [],
+      "lavaFxRevision": "lava-bubbles-oblique-v5"
+    },
+    {
+      "type": "ice",
+      "variant": "a",
+      "label": "冰地·极寒冰原",
+      "static": "ice_a.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "ice_a_anim_0.png",
+        "ice_a_anim_1.png",
+        "ice_a_anim_2.png",
+        "ice_a_anim_3.png",
+        "ice_a_anim_4.png",
+        "ice_a_anim_5.png",
+        "ice_a_anim_6.png",
+        "ice_a_anim_7.png",
+        "ice_a_anim_8.png",
+        "ice_a_anim_9.png",
+        "ice_a_anim_10.png",
+        "ice_a_anim_11.png",
+        "ice_a_anim_12.png",
+        "ice_a_anim_13.png",
+        "ice_a_anim_14.png",
+        "ice_a_anim_15.png"
+      ],
+      "frameCount": 16,
+      "fps": 12,
+      "durationSeconds": 1.3333333333333333,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [],
+      "effect": "tile-derived colour overlay (no particles)",
+      "hd": "ice_a_hd.png",
+      "hdSize": [
+        448,
+        384
+      ]
+    },
+    {
+      "type": "ice",
+      "variant": "b",
+      "label": "冰地·霜冻冰簇",
+      "static": "ice_b.png",
+      "size": [
+        112,
+        96
+      ],
+      "center": [
+        56,
+        44
+      ],
+      "frames": [
+        "ice_b_anim_0.png",
+        "ice_b_anim_1.png",
+        "ice_b_anim_2.png",
+        "ice_b_anim_3.png",
+        "ice_b_anim_4.png",
+        "ice_b_anim_5.png",
+        "ice_b_anim_6.png",
+        "ice_b_anim_7.png",
+        "ice_b_anim_8.png",
+        "ice_b_anim_9.png",
+        "ice_b_anim_10.png",
+        "ice_b_anim_11.png",
+        "ice_b_anim_12.png",
+        "ice_b_anim_13.png",
+        "ice_b_anim_14.png",
+        "ice_b_anim_15.png"
+      ],
+      "frameCount": 16,
+      "fps": 12,
+      "durationSeconds": 1.3333333333333333,
+      "loop": true,
+      "blend": "normal",
+      "layer": "transparent-overlay-above-base",
+      "protectedObjectBoxes": [
+        [
+          16,
+          29,
+          38,
+          61
+        ],
+        [
+          70,
+          25,
+          95,
+          63
+        ]
+      ],
+      "effect": "tile-derived colour overlay (no particles)",
+      "hd": "ice_b_hd.png",
+      "hdSize": [
+        448,
+        384
+      ]
+    }
+  ],
+  "particles": [],
+  "validationFile": "outputs/terrain-neutral-integration/validation.json",
+  "visualNotes": "Overlays are derived from each tile's own pixels (glow, crests, liquid, cracks); particles retired.",
+  "hdScale": 4,
+  "particleTextures": [
+    "particle_water_foam",
+    "particle_water_glint"
+  ],
+  "waterShader": {
+    "effect": "effects/water-flow",
+    "pattern": "water_flow_pattern",
+    "mask": "water_flow_mask",
+    "periodSeconds": 8.0,
+    "repeatPixels": [
+      56,
+      128
+    ],
+    "primary": true,
+    "revision": "depth-local-waves-v8-blue",
+    "motion": "local-crest-propagation",
+    "bed": "stationary-shallow-deep",
+    "palette": "blue"
+  }
+}

@@ -1,0 +1,380 @@
+{
+  "schemaVersion": 1,
+  "artRevision": "gargoyle-lv2-obsidian-v1",
+  "career": 2004,
+  "level": 2,
+  "canvas": 240,
+  "footY": 229,
+  "occupancy": 210,
+  "iconScale": 1.56,
+  "remoteBundle": "hotpatch_package",
+  "body": "buildings/gargoyle_lv2/body",
+  "bodyCrop": [
+    15,
+    19,
+    210,
+    210
+  ],
+  "texture": "buildings/gargoyle_lv2/idle",
+  "atlasSize": [
+    236,
+    136
+  ],
+  "imageCount": 2,
+  "frameCount": 4,
+  "cycleSeconds": 12.0,
+  "glowFloor": 0.25,
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "portal": {
+    "vortexRect": [
+      148,
+      47,
+      34,
+      34
+    ],
+    "vortexCanvasRect": [
+      121,
+      162,
+      34,
+      34
+    ],
+    "coverRect": [
+      53,
+      2,
+      33,
+      43
+    ],
+    "coverCanvasRect": [
+      125,
+      155,
+      33,
+      43
+    ],
+    "coreRect": [
+      53,
+      84,
+      22,
+      29
+    ],
+    "coreCanvasRect": [
+      127,
+      164,
+      22,
+      29
+    ],
+    "rotatePeriodSeconds": 3.0,
+    "corePeriodSeconds": 2.4,
+    "corePhase": 0.2
+  },
+  "flames": {
+    "frameCount": 4,
+    "periodSeconds": 0.75,
+    "rects": [
+      [
+        185,
+        84,
+        15,
+        17
+      ],
+      [
+        202,
+        84,
+        15,
+        17
+      ],
+      [
+        219,
+        84,
+        15,
+        17
+      ],
+      [
+        53,
+        115,
+        15,
+        17
+      ]
+    ],
+    "braziers": [
+      {
+        "name": "brazier_left",
+        "canvasRect": [
+          79,
+          54,
+          15,
+          17
+        ],
+        "phaseOffset": 0,
+        "flipX": false
+      },
+      {
+        "name": "brazier_front",
+        "canvasRect": [
+          107,
+          68,
+          15,
+          17
+        ],
+        "phaseOffset": 1,
+        "flipX": false
+      },
+      {
+        "name": "brazier_right",
+        "canvasRect": [
+          146,
+          55,
+          15,
+          17
+        ],
+        "phaseOffset": 2,
+        "flipX": true
+      }
+    ]
+  },
+  "glows": [
+    {
+      "name": "eye_skull",
+      "rect": [
+        157,
+        84,
+        26,
+        17
+      ],
+      "canvasRect": [
+        130,
+        138,
+        26,
+        17
+      ],
+      "periodSeconds": 3.0,
+      "phase": 0.0
+    },
+    {
+      "name": "eye_top",
+      "rect": [
+        88,
+        2,
+        53,
+        42
+      ],
+      "canvasRect": [
+        95,
+        32,
+        53,
+        42
+      ],
+      "periodSeconds": 2.4,
+      "phase": 0.25
+    },
+    {
+      "name": "eye_left",
+      "rect": [
+        70,
+        115,
+        32,
+        13
+      ],
+      "canvasRect": [
+        24,
+        117,
+        32,
+        13
+      ],
+      "periodSeconds": 3.0,
+      "phase": 0.5
+    },
+    {
+      "name": "eye_right",
+      "rect": [
+        118,
+        84,
+        37,
+        23
+      ],
+      "canvasRect": [
+        182,
+        107,
+        37,
+        23
+      ],
+      "periodSeconds": 3.0,
+      "phase": 0.75
+    },
+    {
+      "name": "glow_runes",
+      "rect": [
+        53,
+        47,
+        93,
+        35
+      ],
+      "canvasRect": [
+        72,
+        69,
+        93,
+        35
+      ],
+      "periodSeconds": 2.4,
+      "phase": 0.15
+    },
+    {
+      "name": "glow_pillar",
+      "rect": [
+        2,
+        2,
+        49,
+        119
+      ],
+      "canvasRect": [
+        63,
+        99,
+        49,
+        119
+      ],
+      "periodSeconds": 3.0,
+      "phase": 0.4
+    },
+    {
+      "name": "glow_arch",
+      "rect": [
+        143,
+        2,
+        51,
+        41
+      ],
+      "canvasRect": [
+        119,
+        153,
+        51,
+        41
+      ],
+      "periodSeconds": 2.4,
+      "phase": 0.65
+    },
+    {
+      "name": "crystal_left",
+      "rect": [
+        98,
+        84,
+        18,
+        26
+      ],
+      "canvasRect": [
+        18,
+        165,
+        18,
+        26
+      ],
+      "periodSeconds": 2.4,
+      "phase": 0.1
+    },
+    {
+      "name": "crystal_mid",
+      "rect": [
+        184,
+        47,
+        39,
+        33
+      ],
+      "canvasRect": [
+        88,
+        187,
+        39,
+        33
+      ],
+      "periodSeconds": 3.0,
+      "phase": 0.55
+    },
+    {
+      "name": "crystal_right",
+      "rect": [
+        77,
+        84,
+        19,
+        29
+      ],
+      "canvasRect": [
+        204,
+        162,
+        19,
+        29
+      ],
+      "periodSeconds": 2.4,
+      "phase": 0.8
+    }
+  ],
+  "sparks": {
+    "rect": [
+      104,
+      115,
+      10,
+      10
+    ],
+    "emitters": [
+      {
+        "x": 134.54,
+        "y": 185.89,
+        "rise": 23.4,
+        "sway": 3.12,
+        "size": 8,
+        "periodSeconds": 2.4,
+        "phase": 0.0
+      },
+      {
+        "x": 142.11,
+        "y": 183.66,
+        "rise": 25.62,
+        "sway": 3.56,
+        "size": 8,
+        "periodSeconds": 3.0,
+        "phase": 0.35
+      },
+      {
+        "x": 138.1,
+        "y": 174.75,
+        "rise": 22.28,
+        "sway": 2.45,
+        "size": 7,
+        "periodSeconds": 2.0,
+        "phase": 0.62
+      },
+      {
+        "x": 146.35,
+        "y": 179.2,
+        "rise": 21.17,
+        "sway": 2.9,
+        "size": 7,
+        "periodSeconds": 2.4,
+        "phase": 0.8
+      },
+      {
+        "x": 85.97,
+        "y": 62.78,
+        "rise": 18.38,
+        "sway": 2.67,
+        "size": 7,
+        "periodSeconds": 2.4,
+        "phase": 0.18
+      },
+      {
+        "x": 114.49,
+        "y": 75.04,
+        "rise": 21.72,
+        "sway": 3.12,
+        "size": 7,
+        "periodSeconds": 3.0,
+        "phase": 0.52
+      },
+      {
+        "x": 153.03,
+        "y": 63.9,
+        "rise": 18.38,
+        "sway": 2.67,
+        "size": 7,
+        "periodSeconds": 2.4,
+        "phase": 0.76
+      }
+    ]
+  }
+}

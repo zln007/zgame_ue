@@ -1,0 +1,425 @@
+{
+  "shieldman": {
+    "path": "card_hd/1001",
+    "frames": 4,
+    "width": 204,
+    "height": 234,
+    "center": 128,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 24.5,
+    "footWidth": 123,
+    "contacts": []
+  },
+  "shieldman_v2": {
+    "path": "card_hd/1001_v2",
+    "frames": 4,
+    "width": 213,
+    "height": 234,
+    "center": 128.5,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 31.5,
+    "footWidth": 118,
+    "contacts": []
+  },
+  "pikeman": {
+    "path": "card_hd/1002",
+    "frames": 6,
+    "width": 186,
+    "height": 232,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": -14.5,
+    "footWidth": 91,
+    "contacts": []
+  },
+  "pikeman_v2": {
+    "path": "card_hd/1002_v2",
+    "frames": 6,
+    "width": 168,
+    "height": 234,
+    "center": 128,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": -15.5,
+    "footWidth": 87,
+    "contacts": []
+  },
+  "archer": {
+    "path": "card_hd/1003",
+    "frames": 6,
+    "width": 169,
+    "height": 236,
+    "center": 128.5,
+    "baseline": 246,
+    "overhang": 0,
+    "footX": 8,
+    "footWidth": 87,
+    "contacts": []
+  },
+  "archer_v2": {
+    "path": "card_hd/1003_v2",
+    "frames": 4,
+    "width": 179,
+    "height": 234,
+    "center": 127.5,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 2,
+    "footWidth": 85,
+    "contacts": []
+  },
+  "monk": {
+    "path": "card_hd/1004",
+    "frames": 4,
+    "width": 206,
+    "height": 234,
+    "center": 128,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 11.5,
+    "footWidth": 111,
+    "contacts": []
+  },
+  "monk_v2": {
+    "path": "card_hd/1004_v2",
+    "frames": 4,
+    "width": 162,
+    "height": 234,
+    "center": 128,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": -10.5,
+    "footWidth": 103,
+    "contacts": []
+  },
+  "deathsworn": {
+    "path": "card_hd/1005",
+    "frames": 6,
+    "width": 146,
+    "height": 236,
+    "center": 128,
+    "baseline": 246,
+    "overhang": 0,
+    "footX": -5,
+    "footWidth": 96,
+    "contacts": []
+  },
+  "deathsworn_v2": {
+    "path": "card_hd/1005_v2",
+    "frames": 6,
+    "width": 150,
+    "height": 236,
+    "center": 128,
+    "baseline": 246,
+    "overhang": 0,
+    "footX": 15,
+    "footWidth": 88,
+    "contacts": []
+  },
+  "knight": {
+    "path": "card_hd/1006",
+    "frames": 6,
+    "width": 228,
+    "height": 232,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": 3.5,
+    "footWidth": 137,
+    "contacts": [
+      [
+        -50.5,
+        -12,
+        29
+      ],
+      [
+        -13,
+        -19,
+        24
+      ],
+      [
+        21,
+        0,
+        30
+      ],
+      [
+        58,
+        -8,
+        28
+      ]
+    ]
+  },
+  "knight_v2": {
+    "path": "card_hd/1006_v2",
+    "frames": 6,
+    "width": 198,
+    "height": 230,
+    "center": 128,
+    "baseline": 243,
+    "overhang": 0,
+    "footX": -2,
+    "footWidth": 134,
+    "contacts": [
+      [
+        -55.5,
+        -11,
+        27
+      ],
+      [
+        -20.5,
+        -18,
+        25
+      ],
+      [
+        14,
+        0,
+        28
+      ],
+      [
+        51,
+        -7,
+        28
+      ]
+    ]
+  },
+  "archmage": {
+    "path": "card_hd/1007",
+    "frames": 6,
+    "width": 229,
+    "height": 234,
+    "center": 128.5,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 3.5,
+    "footWidth": 120,
+    "contacts": []
+  },
+  "archmage_v2": {
+    "path": "card_hd/1007_v2",
+    "frames": 6,
+    "width": 230,
+    "height": 234,
+    "center": 128,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 5.5,
+    "footWidth": 167,
+    "contacts": []
+  },
+  "angel": {
+    "path": "card_hd/1008",
+    "frames": 6,
+    "width": 234,
+    "height": 230,
+    "center": 128,
+    "baseline": 242,
+    "overhang": 1,
+    "footX": 5.5,
+    "footWidth": 109,
+    "contacts": []
+  },
+  "angel_v2": {
+    "path": "card_hd/1008_v2",
+    "frames": 6,
+    "width": 236,
+    "height": 185,
+    "center": 128,
+    "baseline": 219,
+    "overhang": 2,
+    "footX": 1,
+    "footWidth": 94,
+    "contacts": []
+  },
+  "skeleton": {
+    "path": "card_hd/2001",
+    "frames": 6,
+    "width": 234,
+    "height": 206,
+    "center": 128,
+    "baseline": 231,
+    "overhang": 0,
+    "footX": 18.5,
+    "footWidth": 111,
+    "contacts": []
+  },
+  "skeleton_v2": {
+    "path": "card_hd/2001_v2",
+    "frames": 6,
+    "width": 234,
+    "height": 210,
+    "center": 128,
+    "baseline": 233,
+    "overhang": 0,
+    "footX": 9,
+    "footWidth": 128,
+    "contacts": []
+  },
+  "zombie": {
+    "path": "card_hd/2002",
+    "frames": 6,
+    "width": 174,
+    "height": 232,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": -9,
+    "footWidth": 112,
+    "contacts": []
+  },
+  "zombie_v2": {
+    "path": "card_hd/2002_v2",
+    "frames": 6,
+    "width": 228,
+    "height": 236,
+    "center": 128,
+    "baseline": 246,
+    "overhang": 0,
+    "footX": -13,
+    "footWidth": 154,
+    "contacts": []
+  },
+  "ghost": {
+    "path": "card_hd/2003",
+    "frames": 6,
+    "width": 201,
+    "height": 234,
+    "center": 127.5,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": -23,
+    "footWidth": 81,
+    "contacts": []
+  },
+  "ghost_v2": {
+    "path": "card_hd/2003_v2",
+    "frames": 6,
+    "width": 202,
+    "height": 233,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": -1.5,
+    "footWidth": 51,
+    "contacts": []
+  },
+  "gargoyle": {
+    "path": "card_hd/2004",
+    "frames": 6,
+    "width": 234,
+    "height": 209,
+    "center": 128,
+    "baseline": 233,
+    "overhang": 0,
+    "footX": -3.5,
+    "footWidth": 123,
+    "contacts": []
+  },
+  "gargoyle_v2": {
+    "path": "card_hd/2004_v2",
+    "frames": 6,
+    "width": 234,
+    "height": 216,
+    "center": 128,
+    "baseline": 236,
+    "overhang": 0,
+    "footX": -1,
+    "footWidth": 126,
+    "contacts": []
+  },
+  "vampire": {
+    "path": "card_hd/2005",
+    "frames": 6,
+    "width": 204,
+    "height": 233,
+    "center": 128,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 3,
+    "footWidth": 104,
+    "contacts": []
+  },
+  "vampire_v2": {
+    "path": "card_hd/2005_v2",
+    "frames": 6,
+    "width": 219,
+    "height": 234,
+    "center": 127.5,
+    "baseline": 245,
+    "overhang": 0,
+    "footX": 17.5,
+    "footWidth": 96,
+    "contacts": []
+  },
+  "necromancer": {
+    "path": "card_hd/2006",
+    "frames": 14,
+    "width": 216,
+    "height": 233,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": -0.5,
+    "footWidth": 117,
+    "contacts": []
+  },
+  "death_knight/registered": {
+    "path": "card_hd/2007",
+    "frames": 11,
+    "width": 228,
+    "height": 232,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": 13,
+    "footWidth": 152,
+    "contacts": [
+      [
+        -44.5,
+        -5,
+        37
+      ],
+      [
+        -0.5,
+        -9,
+        33
+      ],
+      [
+        40.5,
+        0,
+        35
+      ],
+      [
+        76.5,
+        -11,
+        25
+      ]
+    ]
+  },
+  "oni_samurai": {
+    "path": "card_hd/2010",
+    "frames": 6,
+    "width": 184,
+    "height": 232,
+    "center": 128,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": -1.5,
+    "footWidth": 119,
+    "contacts": []
+  },
+  "oni_samurai_v2": {
+    "path": "card_hd/2010_v2",
+    "frames": 6,
+    "width": 197,
+    "height": 230,
+    "center": 127.5,
+    "baseline": 243,
+    "overhang": 0,
+    "footX": 6,
+    "footWidth": 117,
+    "contacts": []
+  }
+}

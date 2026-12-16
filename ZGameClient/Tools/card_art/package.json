@@ -1,0 +1,13 @@
+{
+  "name": "zgame-card-art",
+  "private": true,
+  "scripts": {
+    "build": "node portraits.cjs && node layout.cjs && node icons.cjs && node troop_ranks.cjs",
+    "review": "node review.cjs",
+    "angel": "node portraits.cjs 1008 1008_v2 && node layout.cjs",
+    "angel:check": "node portraits.cjs 1008 1008_v2 --check && node layout.cjs --check",
+    "zombie": "node zombie_motion.cjs && node zombie_review.cjs",
+    "zombie:review": "node zombie_review.cjs"
+  },
+  "dependencies": { "sharp": "0.35.6" }
+}

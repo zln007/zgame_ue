@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "artRevision": "zombie-crypt-skeleton-mist-v3-256-20261202",
+  "canvas": 256,
+  "footY": 244,
+  "frameCount": 4,
+  "imageCount": 4,
+  "texture": "buildings/zombie_idle/idle",
+  "atlasSize": [
+    520,
+    520
+  ],
+  "rects": [
+    [
+      2,
+      2,
+      256,
+      256
+    ],
+    [
+      262,
+      2,
+      256,
+      256
+    ],
+    [
+      2,
+      262,
+      256,
+      256
+    ],
+    [
+      262,
+      262,
+      256,
+      256
+    ]
+  ],
+  "cycleMs": 3000,
+  "sequence": [
+    0,
+    1,
+    2,
+    1,
+    3,
+    0
+  ],
+  "durationMs": [
+    900,
+    550,
+    140,
+    210,
+    500,
+    700
+  ],
+  "pathMatch": [
+    "buildings/low/2_1_2_lv1",
+    "buildings/low/2_1_2_lv2"
+  ],
+  "staticPose": 0,
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "mistBaked": true,
+  "mistMode": "skeleton-continuous",
+  "sharedMistTexture": "buildings/fx/smoke",
+  "mistSpriteCount": 4,
+  "mistCycleMs": 12000
+}

@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 2,
+  "fingerprint": "d7bb26810541d75f604a82662ea2c2f5ec0178a183f879c9535b2b33408ed7b6",
+  "rules": [
+    {
+      "id": 101,
+      "kind": "swamp",
+      "name": "中立地形·沼泽",
+      "groundPassable": true,
+      "flyingAffected": true,
+      "slowFactor": 0.7,
+      "buffId": 104,
+      "damage": 0,
+      "maxHpPercent": 8.0,
+      "interval": 1,
+      "linger": 3.0,
+      "freezeDelay": 0,
+      "freezeDuration": 0,
+      "refreezeDelay": 0
+    },
+    {
+      "id": 102,
+      "kind": "water",
+      "name": "中立地形·水地",
+      "groundPassable": false,
+      "flyingAffected": true,
+      "slowFactor": 1,
+      "buffId": 0,
+      "damage": 0,
+      "maxHpPercent": 0,
+      "interval": 1,
+      "linger": 0,
+      "freezeDelay": 0,
+      "freezeDuration": 0,
+      "refreezeDelay": 0
+    },
+    {
+      "id": 103,
+      "kind": "lava",
+      "name": "中立地形·熔岩",
+      "groundPassable": true,
+      "flyingAffected": false,
+      "slowFactor": 1,
+      "buffId": 101,
+      "damage": 20.0,
+      "maxHpPercent": 0,
+      "interval": 1,
+      "linger": 3.0,
+      "freezeDelay": 0,
+      "freezeDuration": 0,
+      "refreezeDelay": 0
+    },
+    {
+      "id": 104,
+      "kind": "ice",
+      "name": "中立地形·冰地",
+      "groundPassable": true,
+      "flyingAffected": true,
+      "slowFactor": 0.5,
+      "buffId": 102,
+      "damage": 0,
+      "maxHpPercent": 0,
+      "interval": 1,
+      "linger": 0,
+      "freezeDelay": 2.0,
+      "freezeDuration": 2.0,
+      "refreezeDelay": 2.0
+    }
+  ],
+  "maps": [
+    {
+      "mapId": 3,
+      "cols": 14,
+      "rows": 18,
+      "cells": [
+        {
+          "col": 3,
+          "row": 4,
+          "terrainId": 104,
+          "variant": 0
+        },
+        {
+          "col": 4,
+          "row": 4,
+          "terrainId": 104,
+          "variant": 1
+        },
+        {
+          "col": 3,
+          "row": 5,
+          "terrainId": 104,
+          "variant": 0
+        },
+        {
+          "col": 4,
+          "row": 5,
+          "terrainId": 104,
+          "variant": 1
+        },
+        {
+          "col": 7,
+          "row": 6,
+          "terrainId": 102,
+          "variant": 0
+        },
+        {
+          "col": 8,
+          "row": 6,
+          "terrainId": 102,
+          "variant": 0
+        },
+        {
+          "col": 10,
+          "row": 6,
+          "terrainId": 103,
+          "variant": 0
+        },
+        {
+          "col": 11,
+          "row": 6,
+          "terrainId": 103,
+          "variant": 1
+        },
+        {
+          "col": 3,
+          "row": 7,
+          "terrainId": 101,
+          "variant": 0
+        },
+        {
+          "col": 4,
+          "row": 7,
+          "terrainId": 101,
+          "variant": 1
+        },
+        {
+          "col": 7,
+          "row": 7,
+          "terrainId": 102,
+          "variant": 0
+        },
+        {
+          "col": 8,
+          "row": 7,
+          "terrainId": 102,
+          "variant": 0
+        },
+        {
+          "col": 10,
+          "row": 7,
+          "terrainId": 103,
+          "variant": 0
+        },
+        {
+          "col": 11,
+          "row": 7,
+          "terrainId": 103,
+          "variant": 1
+        },
+        {
+          "col": 3,
+          "row": 8,
+          "terrainId": 101,
+          "variant": 0
+        },
+        {
+          "col": 4,
+          "row": 8,
+          "terrainId": 101,
+          "variant": 1
+        },
+        {
+          "col": 9,
+          "row": 9,
+          "terrainId": 101,
+          "variant": 1
+        },
+        {
+          "col": 10,
+          "row": 9,
+          "terrainId": 101,
+          "variant": 0
+        },
+        {
+          "col": 2,
+          "row": 10,
+          "terrainId": 103,
+          "variant": 1
+        },
+        {
+          "col": 3,
+          "row": 10,
+          "terrainId": 103,
+          "variant": 0
+        },
+        {
+          "col": 5,
+          "row": 10,
+          "terrainId": 102,
+          "variant": 1
+        },
+        {
+          "col": 6,
+          "row": 10,
+          "terrainId": 102,
+          "variant": 1
+        },
+        {
+          "col": 9,
+          "row": 10,
+          "terrainId": 101,
+          "variant": 1
+        },
+        {
+          "col": 10,
+          "row": 10,
+          "terrainId": 101,
+          "variant": 0
+        },
+        {
+          "col": 2,
+          "row": 11,
+          "terrainId": 103,
+          "variant": 1
+        },
+        {
+          "col": 3,
+          "row": 11,
+          "terrainId": 103,
+          "variant": 0
+        },
+        {
+          "col": 5,
+          "row": 11,
+          "terrainId": 102,
+          "variant": 1
+        },
+        {
+          "col": 6,
+          "row": 11,
+          "terrainId": 102,
+          "variant": 1
+        },
+        {
+          "col": 9,
+          "row": 12,
+          "terrainId": 104,
+          "variant": 1
+        },
+        {
+          "col": 10,
+          "row": 12,
+          "terrainId": 104,
+          "variant": 0
+        },
+        {
+          "col": 9,
+          "row": 13,
+          "terrainId": 104,
+          "variant": 1
+        },
+        {
+          "col": 10,
+          "row": 13,
+          "terrainId": 104,
+          "variant": 0
+        }
+      ]
+    }
+  ],
+  "validation": [
+    {
+      "mapId": 3,
+      "counts": {
+        "swamp": 8,
+        "water": 8,
+        "lava": 8,
+        "ice": 8
+      },
+      "groundReachableCells": 244,
+      "rotationallySymmetric": true,
+      "castleTwoRingsClear": true
+    }
+  ]
+}

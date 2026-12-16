@@ -1,0 +1,364 @@
+#include "ZBattle.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "UnrealClient.h"
+#include "ZBattleHUD.h"
+#include "ZTable.h"
+#include "ZMonkVisual.h"
+
+using namespace ZGame;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZMonkVisualTest, "ZGame.Landscape.SupportVisual",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZMonkVisualTest::RunTest(const FString&)
+{
+    const FWardDome Dome;
+    TestTrue(TEXT("The wider dome clears the old shell"), Dome.Radius > 32 && Dome.Crown > 38);
+    TestTrue(TEXT("The upper dome has a honeycomb"), Dome.Edges.Num() > 40);
+    for (const auto& E : Dome.Edges)
+        if (E.A.Y < 0 || E.B.Y < 0 || !Dome.Inside(E.A) || !Dome.Inside(E.B) || E.Normal.IsNearlyZero())
+            return false;
+    FSurface Ink, Glow;
+    const FMonkPaint FX{Ink, Glow, FVector::RightVector, FVector::UpVector};
+    FX.Ward(FVector::ZeroVector, 1, 0);
+    FSurface Later, Halo, Repeat, RepeatHalo;
+    FMonkPaint{Later, Halo, FX.X, FX.Y}.Ward(FVector::ZeroVector, 1, Dome.Period * .5f);
+    FMonkPaint{Repeat, RepeatHalo, FX.X, FX.Y}.Ward(FVector::ZeroVector, 1, Dome.Period);
+    TestTrue(TEXT("Only brightness changes with time"), Ink.P == Later.P && Ink.Colors != Later.Colors);
+    TestTrue(TEXT("Honeycomb returns to its original colour after a complete cycle"),
+             Ink.P == Repeat.P && Ink.Colors == Repeat.Colors);
+    TestTrue(TEXT("The crown brightens before the shoulders"),
+             Dome.Breath({-1, 0}, Dome.PhaseAt({0, Dome.Crown})) > Dome.Breath({-1, 0}, Dome.PhaseAt({30, 15})));
+    for (const auto& Cell : Dome.Cells)
+        TestTrue(TEXT("The lower half stays clear"), Cell.Center.Y - Dome.H > 0);
+    if (Dome.Cells.IsEmpty() || Ink.Colors.Num() != Later.Colors.Num())
+        return false;
+    float PeakDelta = 0;
+    for (int32 I = 0; I < Ink.Colors.Num(); ++I)
+        PeakDelta = FMath::Max(PeakDelta, Later.Colors[I].A - Ink.Colors[I].A);
+    TestTrue(TEXT("Grid contrast exceeds the subtle rim pulse"), PeakDelta > .4f);
+    auto CrossHeight = [&](float T)
+    {
+        FSurface Body, Light;
+        FMonkPaint{Body, Light, FX.X, FX.Y}.Heal(FVector::ZeroVector, T);
+        return Light.P.IsEmpty() ? -1. : Light.P[0].Z;
+    };
+    TestTrue(TEXT("Healing rises from below the belt to the head"),
+             CrossHeight(0) < 20 && CrossHeight(.5f) > 38 && CrossHeight(.9f) > 60);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZMonkTest, "ZGame.Landscape.Monk",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZMonkTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load())
+        return false;
+    const auto Index = [&](int32 Id)
+    {
+        return G.Cards.IndexOfByPredicate([=](const FCard& Card) { return Card.Id == Id; });
+    };
+    const int32 M = Index(1004);
+    if (!G.Cards.IsValidIndex(M))
+        return false;
+    auto& Card = G.Cards[M];
+    int32 C = 0;
+    auto Reset = [&](int32 Stars)
+    {
+        G.Start(G.MapFor(false), 312);
+        G.Tick = 0;
+        G.Gold[1] = 0;
+        Card.Stars = Stars;
+        Card.Advanced = false;
+        C = G.Rows / 2 * G.Cols + G.Cols / 2;
+        for (auto& Tile : G.Tiles)
+            Tile.Terrain = 0;
+    };
+    auto Add = [&](int32 Id, int32 Side, int32 D, bool Advanced = false) -> FSoldier&
+    {
+        TestTrue(TEXT("Spawn"), G.GMSpawn(Side, C + D, Index(Id), Advanced).IsEmpty());
+        auto& U = G.Army.Last();
+        U.Cooldown = 30;
+        return U;
+    };
+    auto Through = [&](int32 End)
+    {
+        while (G.Tick < End && G.Winner == -2)
+            G.Step();
+    };
+    Reset(1);
+    TestTrue(TEXT("Base and advanced skills read independent compiled rules"),
+             Card.Monk.Spells.Num() == 2 && Card.AdvancedSpec.Monk.Spells.Num() == 3 &&
+             Card.Monk.CastTicks == 12 && Card.Monk.ReleaseTicks == 6);
+    TestTrue(TEXT("Star-one health, no premature defense"),
+             Add(1004, 0, 0).HP == 121 && Card.Armor(1) == 1 && Card.Armor(2) == 1.1f);
+    G.Step();
+    TestTrue(TEXT("No target consumes no cooldown"), !G.Army[0].Monk.Slot && !G.Army[0].Monk.Ready(5));
+
+    Reset(1);
+    Add(1004, 0, 0);
+    Add(1001, 0, 0).HP = 140;
+    Add(1001, 0, 1).HP = 50;
+    Add(1001, 0, 2).HP = 1;
+    Through(6);
+    TestTrue(TEXT("Lowest ratio in range, held until release"),
+             G.Army[0].Monk.Slot == 5 && G.Army[0].Monk.Ready(5) == 31 &&
+             G.Army[0].Next == INDEX_NONE && G.Army[2].HP == 50);
+    G.Step();
+    TestTrue(TEXT("Exactly one 28 HP heal"), G.Army[2].HP == 78 && G.Army[1].HP == 140 && G.Army[3].HP == 1);
+    Reset(1);
+    Add(1004, 0, 0).HP -= 5;
+    Through(7);
+    TestTrue(TEXT("Self heal is capped and the number is actual recovery"), G.Army[0].HP == 121 && G.Army[0].Healed == 5);
+
+    for (int32 Stars : {2, 3})
+    {
+        Reset(Stars);
+        Add(1004, 0, 0);
+        auto& Ally = Add(1001, 0, 0);
+        Ally.Poison = Ally.Burn = {100, 101};
+        Ally.SpellBurns.Add({{}, 100, 101});
+        Ally.Frost.ChillUntil = 20;
+        Ally.Frost.Until = 20;
+        Through(7);
+        TestTrue(TEXT("Only star three can cleanse a full-health ally, without healing text"),
+                 Ally.Poison.Active(7) == (Stars < 3) && Ally.Burn.Active(7) == (Stars < 3) &&
+                 Ally.Frost.Frozen(7) == (Stars < 3) && Ally.Frost.Chilled(7) == (Stars < 3) &&
+                 Ally.SpellBurns.IsEmpty() == (Stars >= 3) && Ally.Healed == 0 && Ally.HP == 160);
+    }
+    for (int32 Scenario : {0, 1, 2})
+    {
+        Reset(3);
+        Add(1004, 0, 0);
+        const int32 Ally = Add(1001, 0, 1).Serial;
+        G.Army[1].HP = 54;
+        Through(6);
+        if (Scenario == 0)
+            G.Army[0].Frost.Until = 8;
+        else if (Scenario == 1)
+            G.Army[0].HP = 0;
+        else
+            G.Army[1].Cell = C + 3;
+        G.Step();
+        TestTrue(TEXT("Freeze, caster death and range loss cancel release"), G.Soldier(Ally) && G.Soldier(Ally)->HP == 54);
+    }
+
+    Reset(4);
+    Add(1004, 0, 0);
+    Add(1001, 0, 1).HP = 80;
+    Through(7);
+    TestTrue(TEXT("Heal takes priority over ward"), G.Army[1].HP == 108 && !G.Army[1].Ward.Active(7));
+    Through(19);
+    TestTrue(TEXT("Independent cooldowns and the shared staff gesture"),
+             G.Army[0].Monk.Ready(4) == 113 && G.Army[0].Monk.Ready(5) == 31 &&
+             Card.ActionTrack(G.Army[0], false, G.Army[0].MotionMs(G.Tick), 10000) >= 3);
+    const auto& Ward = G.Army[1].Ward;
+    TestTrue(TEXT("Ward prefers another ally and expires at ten seconds"),
+             Ward.Amount == 128 && Ward.Maximum == 128 && Ward.Active(118) && !Ward.Active(119));
+    for (float Absorb : {5.f, 20.f})
+    {
+        Reset(2);
+        Add(1004, 0, 0).Ward = {Absorb, Absorb, 100};
+        Add(2001, 1, 0).Cooldown = 0;
+        G.Cards[Index(2001)].Crit = 0;
+        G.Step();
+        TestTrue(TEXT("The skeleton's 11 damage spends ward before defense and reports only HP loss"),
+                 FMath::IsNearlyEqual(G.Army[0].HP, Absorb == 5 ? 116.1f : 121.f, .001f) &&
+                 G.Army[0].Ward.Amount == (Absorb == 5 ? 0 : 9) &&
+                 FMath::IsNearlyEqual(G.Reports[0][M].Taken, Absorb == 5 ? 4.9f : 0.f));
+    }
+    Reset(1);
+    auto& Protected = Add(1001, 0, 0);
+    Protected.Ward = {50, 50, 100};
+    Protected.Burn = {1, 10};
+    G.Step();
+    TestTrue(TEXT("Terrain damage spends ward too"), Protected.HP == 160 && Protected.Ward.Amount == 30);
+
+    Reset(4);
+    Add(1004, 0, 0, true).Monk.Ready(4) = 100;
+    Add(2001, 1, 1).Ward = {1000, 1000, 100};
+    Add(2002, 1, 1);
+    Add(2005, 1, 1);
+    Add(1001, 1, 1);
+    Add(2001, 0, 1);
+    Add(2001, 1, 2);
+    Through(6);
+    TestTrue(TEXT("Only the advanced form targets the nearest undead cell"),
+             G.Army[0].Monk.Slot == 6 && G.Army[0].Monk.Ready(6) == 81 && G.Army.Num() == 7);
+    const float SmiteHP = G.Army[1].HP + G.Army[2].HP;
+    G.Step();
+    TestTrue(TEXT("Smite bypasses ward, excluding elite, human, friendly and other cells"),
+             !G.Soldier(1) && !G.Soldier(2) && G.Army.Num() == 5 && G.Kills[0] == 2 &&
+             G.Reports[0][M].Damage == SmiteHP && G.Impacts.Num() == 2 && G.Impacts[0].Smite &&
+             G.Impacts[0].Projectile == EAttackProjectile::None && G.Deaths.Num() == 2 && G.Deaths[0].ContactMs == 700);
+    Reset(4);
+    Add(1004, 0, 0, true).Monk.Ready(4) = 100;
+    Add(2001, 1, 2);
+    Through(6);
+    G.Army[1].Cell = C + 1;
+    G.Step();
+    TestTrue(TEXT("Empty target cell produces no impact"), G.Army.Num() == 2 && G.Impacts.IsEmpty());
+
+    Reset(4);
+    Card.Advanced = true;
+    TestTrue(TEXT("Breakthrough is local to the player and explicit forms win"),
+             Card.BattleForm(0, EUnitForm::Standard) == EUnitForm::Advanced &&
+             Card.BattleForm(1, EUnitForm::Standard) == EUnitForm::Base &&
+             Card.BattleForm(0, EUnitForm::Base) == EUnitForm::Base);
+    if (!G.GMBuild(0, C, ESite::Camp, M).IsEmpty())
+        return false;
+    G.Tiles[C].CampForm = EUnitForm::Standard;
+    G.Tiles[C].Timer = Card.Spawn;
+    G.Step();
+    TestTrue(TEXT("A normal player camp produces a priest after breakthrough"),
+             G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced && G.Army[0].HP == 121);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZWardMatchTest, "ZGame.Landscape.WardMatch",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZWardMatchTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load())
+        return false;
+    const int32 M = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1004; });
+    if (!G.Deck[0].Contains(M))
+        return false;
+    // Let normal construction, spawning, targeting and casting run without GM or preview events.
+    for (const bool Advanced : {false, true})
+    {
+        G.Cards[M].Stars = 4;
+        G.Cards[M].Advanced = Advanced;
+        bool Protected = false;
+        for (const int32 Seed : {312, 456, 123})
+        {
+            G.Start(G.MapFor(false), Seed);
+            G.Auto = true;
+            while (G.Tick < 900 && G.Winner == -2)
+            {
+                G.Step();
+                const auto* Target = G.Army.FindByPredicate([&](const FSoldier& U)
+                {
+                    return U.Side == 0 && U.Ward.Fraction(G.Tick) > 0;
+                });
+                if (!Target)
+                    continue;
+                const auto* Caster = G.Army.FindByPredicate([&](const FSoldier& U)
+                {
+                    return U.Side == 0 && U.Card == M && U.Monk.Slot == FMonkSpell::Ward &&
+                           U.Monk.Targets.Contains(Target->Serial);
+                });
+                if (!Caster || !G.Tiles.IsValidIndex(Caster->Home))
+                    return false;
+                const auto& Camp = G.Tiles[Caster->Home];
+                TestTrue(TEXT("The caster belongs to an ordinary camp of the expected form"),
+                         !G.GMUsed && Camp.Site == ESite::Camp && Camp.Card == M &&
+                         Camp.CampForm == EUnitForm::Standard &&
+                         Caster->Form == (Advanced ? EUnitForm::Advanced : EUnitForm::Base));
+                const auto& Ward = Target->Ward;
+                TestTrue(TEXT("The live effect and the bar share the same lifetime"),
+                         Ward.Fraction(G.Tick) == 1 && Ward.Fraction(Ward.Until) == 0);
+                UE_LOG(LogTemp, Display, TEXT("Ward match: advanced %d, seed %d, tick %d, camp %d, target cell %d, ward %g"),
+                       Advanced, Seed, G.Tick, Caster->Home, Target->Cell, Ward.Amount);
+                Protected = true;
+                break;
+            }
+            if (Protected)
+                break;
+        }
+        TestTrue(TEXT("Four-star camp soldiers automatically cast ward in battle"), Protected);
+    }
+    return true;
+}
+
+// Inspect the real cast sequence and target effects without writing the player's profile.
+void AZBattleHUD::CheckMonkFX()
+{
+    const bool Drain = FParse::Param(FCommandLine::Get(), TEXT("ZWardDrain"));
+    if (!TestStep)
+    {
+        if (!Preview || !InBattle || !Game.Horizontal)
+        {
+            TestStep = INDEX_NONE;
+            UE_LOG(LogTemp, Error, TEXT("Monk preview requires landscape auto battle"));
+            return;
+        }
+        Speed = 0;
+        Game.Auto = false;
+        Game.Gold[1] = Game.Tick = 0;
+        Game.Army.Reset();
+        Table->March.Reset();
+        Table->Zoom = 1.7f;
+        const int32 Cell = (Game.Rows / 2 + 1) * Game.Cols + Game.Cols / 2 - 1;
+        const auto Mid = Table->Centers[Cell + 1];
+        Table->Pan = {Mid.Y, Mid.X + 100};
+        for (int32 Id : {1004, 1001, 2001, 2002})
+        {
+            const int32 Index = Game.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; });
+            const int32 At = Cell + (Id == 1004 ? 0 : Id == 1001 ? 1 : 2);
+            Game.Tiles[At].Terrain = 0;
+            if (!Game.GMSpawn(Id >= 2000, At, Index, Id == 1004).IsEmpty())
+            {
+                TestStep = INDEX_NONE;
+                UE_LOG(LogTemp, Error, TEXT("Monk preview spawn failed"));
+                return;
+            }
+            Game.Army.Last().Cooldown = 30;
+            if (Id != 1004)
+                Game.Cards[Index].Speed = 0;
+            else if (Drain)
+                Game.Cards[Index].AdvancedSpec.Speed = 0; // Keep the priest out of the ward close-up after smite.
+        }
+        Game.Army[1].HP -= 28;
+        Game.Army[1].Poison = {10, 30};
+        Game.Army[1].RevealHealth(0);
+    }
+    const int32 Frame = TestStep - 6;
+    if (Frame >= 0 && Frame % 3 == 0)
+        Game.Step();
+    Accumulator = FMath::Max(Frame, 0) % 3 / 30.f;
+    if (Frame == 120)
+    {
+        if (Game.Army.Num() != 2 || Game.Kills[0] != 2 || Game.Army[1].HP != 160 ||
+            Game.Army[1].Healed != 28 || Game.Army[1].Ward.Amount != 128)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Monk cast sequence failed"));
+            TestStep = INDEX_NONE;
+            return;
+        }
+        UE_LOG(LogTemp, Display, TEXT("Monk preview OK: heal 28, ward 128, smite 2"));
+        if (!Drain)
+        {
+            TestStep = INDEX_NONE;
+            return;
+        }
+    }
+    // Optional HUD review: use the real absorption path after the ordinary HP timer has expired.
+    if (Drain && Frame >= 120)
+    {
+        auto& Ally = Game.Army[1];
+        if (Frame == 129 || Frame == 159 || Frame == 189)
+            Ally.Ward.Absorb(Frame == 129 ? 64 : 32, Game.Tick);
+        const float Expected = Frame < 129 ? 128 : Frame < 159 ? 64 : Frame < 189 ? 32 : 0;
+        if (Ally.HP != 160 || Ally.ShowHealth(Game.Tick) || Ally.Ward.Amount != Expected)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Ward drain failed at frame %d"), Frame);
+            TestStep = INDEX_NONE;
+            return;
+        }
+        if (Frame == 210)
+        {
+            UE_LOG(LogTemp, Display, TEXT("Ward drain OK: 128, 64, 32, 0 with HP fixed at 160"));
+            TestStep = INDEX_NONE;
+            return;
+        }
+    }
+    if (Frame >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("MonkSkills-%s-%03d.png"),
+            Mobile ? TEXT("Mobile") : TEXT("Desktop"), Frame), true, false);
+    ++TestStep;
+}
+#endif

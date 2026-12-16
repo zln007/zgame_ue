@@ -1,0 +1,45 @@
+{
+  "name": "sonic",
+  "schemaVersion": 1,
+  "sourceUnit": "gargoyle",
+  "skillId": 1065,
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "wave": {
+    "file": "wave.png",
+    "frameCount": 8,
+    "frameMs": 45,
+    "loop": true,
+    "cols": 4,
+    "rows": 2,
+    "cellSize": [
+      48,
+      48
+    ],
+    "atlasSize": [
+      192,
+      96
+    ],
+    "facing": "+x"
+  },
+  "impact": {
+    "file": "impact.png",
+    "frameCount": 8,
+    "frameMs": 45,
+    "loop": false,
+    "cols": 4,
+    "rows": 2,
+    "cellSize": [
+      76,
+      76
+    ],
+    "atlasSize": [
+      304,
+      152
+    ]
+  }
+}

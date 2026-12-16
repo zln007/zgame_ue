@@ -1,0 +1,346 @@
+{
+  "style": "手绘暗黑哥特卡通地形，112×96连续抗锯齿轮廓；城墙沿用原资源",
+  "hex": {
+    "orientation": "pointy-top odd-r",
+    "native_pitch": [
+      56,
+      33
+    ],
+    "odd_row_shift": 28,
+    "scale": 2,
+    "note": "2x后列距112/行距66/奇数行右移56；Radius64时引擎缩放约0.99"
+  },
+  "import": "地形linear、无mipmap、不裁边、UV间距4px/边距2px；城墙保持原设置",
+  "groups": {
+    "tiles": "10类红蓝地形+废墟/主城地基，共24张112×96；格心(56,44)，斜边统一直线，完整物件独立内置",
+    "walls": "城墙，锚点=格心(66,74)，贴到所属格格心即可；E/SE/SW负责共享边，NE/NW/W备用"
+  },
+  "count": 36,
+  "assets": [
+    {
+      "category": "walls",
+      "name": "px45_wall_blue_e_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_blue_e_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_blue_ne_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_blue_ne_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_blue_nw_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_blue_nw_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_blue_se_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_blue_se_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_blue_sw_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_blue_sw_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_blue_w_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_blue_w_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_red_e_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_red_e_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_red_ne_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_red_ne_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_red_nw_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_red_nw_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_red_se_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_red_se_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_red_sw_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_red_sw_v1.png"
+    },
+    {
+      "category": "walls",
+      "name": "px45_wall_red_w_v1",
+      "size": [
+        132,
+        124
+      ],
+      "path": "assets/sub_package/textures/pixel45/walls/px45_wall_red_w_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_a_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_a_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_b_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_b_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_c_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_c_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_d_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_d_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_crack_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_crack_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_plot_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_plot_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_e_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_e_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_f_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_f_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_g_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_g_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_h_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_h_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_i_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_i_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_blue_j_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_blue_j_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_a_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_a_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_b_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_b_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_c_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_c_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_d_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_d_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_crack_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_crack_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_plot_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_plot_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_e_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_e_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_f_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_f_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_g_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_g_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_h_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_h_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_i_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_i_v1.png"
+    },
+    {
+      "category": "tiles",
+      "name": "px45_tile_red_j_v1",
+      "size": [
+        112,
+        96
+      ],
+      "path": "assets/sub_package/textures/pixel45/tiles/px45_tile_red_j_v1.png"
+    }
+  ],
+  "terrainRevision": "straight-rim-complete-props-v2-2026-11-26"
+}

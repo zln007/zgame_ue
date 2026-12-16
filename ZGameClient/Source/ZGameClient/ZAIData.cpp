@@ -1,0 +1,254 @@
+#include "ZUnitAI.h"
+#include "Misc/Crc.h"
+#include "Misc/FileHelper.h"
+
+namespace ZGame
+{
+namespace
+{
+struct FRuleReader
+{
+    TConstArrayView<uint8> Bytes;
+    int32 P = 0;
+    bool OK = true;
+    uint8 Byte()
+    {
+        if (Bytes.IsValidIndex(P))
+            return Bytes[P++];
+        OK = false;
+        return 0;
+    }
+    uint16 Short()
+    {
+        const uint16 Lo = Byte();
+        return Lo | (uint16(Byte()) << 8);
+    }
+    uint32 Word()
+    {
+        const uint32 Lo = Short();
+        return Lo | (uint32(Short()) << 16);
+    }
+    FString Text()
+    {
+        const int32 Len = Short();
+        if (Len > Bytes.Num() - P)
+        {
+            OK = false;
+            return {};
+        }
+        if (!Len)
+            return {};
+        FUTF8ToTCHAR Conv(reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + P), Len);
+        P += Len;
+        return FString(Conv.Length(), Conv.Get());
+    }
+    void Names(TMap<int32, FString>& Out, bool Wide)
+    {
+        for (int32 N = Byte(); N && OK; --N)
+        {
+            const int32 Id = Wide ? Short() : Byte();
+            if (Out.Contains(Id))
+                OK = false;
+            Out.Add(Id, Text());
+        }
+    }
+    FAIRef Ref(EAIBlock Block, const FAICatalog& Catalog)
+    {
+        FAIRef R{Short()};
+        const int32 Count = Byte();
+        const auto* Row = Catalog.Table(Block).Rows.Find(R.Id);
+        if ((R.Id && !Row) || Count != (Row ? Row->Params.Num() : 0))
+            OK = false;
+        for (int32 I = 0; I < Count && OK; ++I)
+        {
+            const uint8 Present = Byte();
+            const int32 V = int32(Word());
+            if (Present > 1 || (Present && !Row->Params[I].Options.Contains(V)))
+                OK = false;
+            if (Present)
+                (I == 0 ? R.A : R.B) = V;
+        }
+        return R;
+    }
+};
+
+int32 Arity(EAIBlock Block, int32 Id)
+{
+    static constexpr int32 Counts[] = {5, 4, 29, 20, 20};
+    if (Block == EAIBlock::Condition && FAIRef{Id}.Join())
+        return 0;
+    if (Id < 1 || Id > Counts[int32(Block)])
+        return -1;
+    switch (Block)
+    {
+    case EAIBlock::Trigger: return Id == 5;
+    case EAIBlock::Modifier: return Id != 1;
+    case EAIBlock::Condition:
+        if (Id == 2 || Id == 5 || Id == 13 || Id == 14 || Id == 29)
+            return 0;
+        return Id == 15 || Id == 17 || Id == 18 || Id == 20 || Id == 23 || Id == 24 || Id == 27 || Id == 28 ? 2 : 1;
+    case EAIBlock::Target: return Id == 6 || Id == 7 || Id == 10 || Id == 11;
+    default:
+        if (Id == 3 || Id == 4)
+            return 0;
+        return (Id >= 10 && Id <= 13) || Id >= 17 ? 2 : 1;
+    }
+}
+
+bool ReadCatalog(FRuleReader& R, FAICatalog& C)
+{
+    using B = EAIBlock;
+    if (R.Bytes.Num() < 20 || R.Word() != 0x5249415a || R.Short() != 2 || R.Short() != 20 ||
+        R.Word() != uint32(R.Bytes.Num()))
+        return false;
+    const uint32 Count = R.Word();
+    if (R.Word() != FCrc::MemCrc32(R.Bytes.GetData() + 20, R.Bytes.Num() - 20))
+        return false;
+    for (int32 I = 1; I <= 3; ++I)
+        R.Names(C.Names[I], I == 3);
+    for (int32 I = 0; I < 5; ++I)
+    {
+        auto& Table = C.Tables[I];
+        R.Names(Table.Groups, true);
+        for (int32 N = R.Short(); N && R.OK; --N)
+        {
+            const int32 Id = R.Short();
+            if (Table.Rows.Contains(Id))
+                return false;
+            auto& Row = Table.Rows.Add(Id);
+            Row.Name = R.Text();
+            Row.Tip = R.Text();
+            Row.Group = R.Short();
+            Row.Subgroup = R.Short();
+            const int32 Params = R.Byte();
+            if (Params != Arity(B(I), Id))
+                return false;
+            for (int32 K = 0; K < Params; ++K)
+            {
+                auto& Param = Row.Params.AddDefaulted_GetRef();
+                Param.Kind = R.Byte();
+                for (int32 M = R.Byte(); M && R.OK; --M)
+                    Param.Options.Add(int32(R.Word()));
+                if (Param.Kind > 3 || Param.Options.IsEmpty())
+                    return false;
+            }
+        }
+    }
+    TMap<int32, FAIRule> Rules;
+    if (Count != R.Short())
+        return false;
+    for (uint32 I = 0; I < Count && R.OK; ++I)
+    {
+        const int32 Id = R.Short();
+        if (!Id || Rules.Contains(Id))
+            return false;
+        auto& Rule = Rules.Add(Id);
+        Rule.Id = Id;
+        R.Text();
+        Rule.Trigger = R.Ref(B::Trigger, C);
+        Rule.Modifier = R.Ref(B::Modifier, C);
+        for (int32 N = R.Byte(); N && R.OK; --N)
+            Rule.Conditions.Add(R.Ref(B::Condition, C));
+        Rule.Target = R.Ref(B::Target, C);
+        Rule.Actions.Add(R.Ref(B::Action, C));
+        if (!Rule.Trigger.Id || !Rule.Actions[0].Id)
+            return false;
+    }
+    for (int32 N = R.Short(); N && R.OK; --N)
+    {
+        const int32 Id = R.Short();
+        if (!Id || C.Templates.Contains(Id))
+            return false;
+        C.Titles.Add(Id, R.Text());
+        auto& Program = C.Templates.Add(Id);
+        Program.TemplateId = Id;
+        for (int32 M = R.Byte(); M && R.OK; --M)
+        {
+            const auto* Rule = Rules.Find(R.Short());
+            if (!Rule)
+                return false;
+            Program.Rules.Add(*Rule);
+        }
+        if (!C.Validate(Program))
+            return false;
+    }
+    for (auto& Table : C.Tables)
+        Table.Tip = R.Text();
+    for (int32 Id = 1001; Id <= 1007; ++Id)
+        if (!C.Templates.Contains(Id))
+            return false;
+    return R.OK && R.P == R.Bytes.Num();
+}
+}
+
+bool FAICatalog::Validate(FAIProgram& Program) const
+{
+    using B = EAIBlock;
+    if (Program.Rules.Num() > 32 || (Program.TemplateId && !Templates.Contains(Program.TemplateId)))
+        return false;
+    for (auto& Rule : Program.Rules)
+    {
+        Rule.Complete = true;
+        auto Valid = [&](B Kind, const FAIRef& Ref)
+        {
+            const auto* Row = Table(Kind).Rows.Find(Ref.Id);
+            if (!Row)
+                return false;
+            for (int32 I = 0; I < 2; ++I)
+            {
+                const int32 Value = I ? Ref.B : Ref.A;
+                if (Value == INDEX_NONE)
+                    Rule.Complete &= !Row->Params.IsValidIndex(I);
+                else if (!Row->Params.IsValidIndex(I) || !Row->Params[I].Options.Contains(Value))
+                    return false;
+            }
+            return true;
+        };
+        if (Rule.Id < 0 || !Valid(B::Trigger, Rule.Trigger) || (Rule.Modifier.Id && !Valid(B::Modifier, Rule.Modifier)) ||
+            (Rule.Target.Id && !Valid(B::Target, Rule.Target)) || Rule.Actions.IsEmpty() || Rule.Actions.Num() > 4 ||
+            Rule.Conditions.Num() > 15)
+            return false;
+        bool Join = true;
+        for (const auto& Ref : Rule.Conditions)
+        {
+            if (!Valid(B::Condition, Ref) || (Join && Ref.Join()))
+                return false;
+            Join = Ref.Join();
+        }
+        if (Join && !Rule.Conditions.IsEmpty())
+            return false;
+        for (const auto& Ref : Rule.Actions)
+            if (!Valid(B::Action, Ref))
+                return false;
+    }
+    return true;
+}
+
+bool FAICatalog::Decode(TConstArrayView<uint8> Bytes)
+{
+    FRuleReader Reader{Bytes};
+    FAICatalog Parsed;
+    if (!ReadCatalog(Reader, Parsed))
+        return false;
+    *this = MoveTemp(Parsed);
+    return true;
+}
+
+bool FAICatalog::Load()
+{
+    TArray<uint8> Bytes;
+    const FString Path = FPaths::ProjectContentDir() / TEXT("B/config/AiRules.bin");
+    if (FFileHelper::LoadFileToArray(Bytes, *Path) && Decode(Bytes))
+        return true;
+    UE_LOG(LogTemp, Error, TEXT("Missing or invalid ZAIR v2 catalog: %s"), *Path);
+    return false;
+}
+
+const FAIProgram& FAICatalog::Default(int32 Job) const
+{
+    // AiProgram.defaultJobTemplate, indexed by property.xlsx job, never by deck position.
+    static constexpr int32 Ids[] = {0, 1002, 1001, 1004, 1005, 1007, 1006, 1003, 1002, 1005};
+    static const FAIProgram Empty;
+    return Job > 0 && Job < UE_ARRAY_COUNT(Ids) && Templates.Contains(Ids[Job]) ? Templates.FindChecked(Ids[Job]) : Empty;
+}
+}

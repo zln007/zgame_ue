@@ -1,0 +1,779 @@
+{
+  "schemaVersion": 7,
+  "career": 2005,
+  "canvas": 272,
+  "footY": 259,
+  "remoteBundle": "hotpatch_package",
+  "pathMatch": [
+    "buildings/high/2005_lv01",
+    "buildings/high/2005_lv02"
+  ],
+  "bodies": [
+    "buildings/vampire_castle/body_lv1",
+    "buildings/vampire_castle/body_lv2"
+  ],
+  "texture": "buildings/vampire_castle/idle",
+  "atlasSize": [
+    256,
+    108
+  ],
+  "imageCount": 3,
+  "frameCount": 4,
+  "cycleSeconds": 12.0,
+  "glowFloor": 0.25,
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "shared": {
+    "flames": {
+      "frameCount": 4,
+      "periodSeconds": 0.75,
+      "rects": [
+        [
+          150,
+          55,
+          20,
+          24
+        ],
+        [
+          172,
+          55,
+          20,
+          24
+        ],
+        [
+          194,
+          55,
+          20,
+          24
+        ],
+        [
+          216,
+          55,
+          20,
+          24
+        ]
+      ]
+    },
+    "bats": {
+      "frameCount": 4,
+      "flapPeriodSeconds": 0.4,
+      "rects": [
+        [
+          40,
+          83,
+          22,
+          16
+        ],
+        [
+          64,
+          83,
+          22,
+          16
+        ],
+        [
+          88,
+          83,
+          22,
+          16
+        ],
+        [
+          112,
+          83,
+          22,
+          16
+        ]
+      ]
+    },
+    "emberRect": [
+      193,
+      83,
+      10,
+      10
+    ],
+    "mistRects": {
+      "dark": [
+        2,
+        55,
+        76,
+        26
+      ],
+      "crimson": [
+        80,
+        55,
+        68,
+        24
+      ]
+    }
+  },
+  "forms": [
+    {
+      "body": "buildings/vampire_castle/body_lv1",
+      "bodyCrop": [
+        34,
+        4,
+        204,
+        255
+      ],
+      "occupancy": 204,
+      "iconScale": 1.84,
+      "braziers": [
+        {
+          "name": "brazier_left",
+          "canvasRect": [
+            118,
+            198,
+            20,
+            24
+          ],
+          "phaseOffset": 0,
+          "flipX": false
+        },
+        {
+          "name": "brazier_right",
+          "canvasRect": [
+            163,
+            188,
+            20,
+            24
+          ],
+          "phaseOffset": 2,
+          "flipX": true
+        }
+      ],
+      "batOrbits": [
+        {
+          "cx": 88.5,
+          "cy": 52.9,
+          "rx": 16.53,
+          "ry": 5.88,
+          "scale": 0.943,
+          "periodSeconds": 6.0,
+          "phase": 0.0,
+          "clockwise": true
+        },
+        {
+          "cx": 172.57,
+          "cy": 47.29,
+          "rx": 17.09,
+          "ry": 6.16,
+          "scale": 0.955,
+          "periodSeconds": 6.0,
+          "phase": 0.52,
+          "clockwise": false
+        },
+        {
+          "cx": 181.68,
+          "cy": 66.91,
+          "rx": 12.33,
+          "ry": 4.76,
+          "scale": 0.662,
+          "periodSeconds": 4.0,
+          "phase": 0.25,
+          "clockwise": true
+        },
+        {
+          "cx": 75.19,
+          "cy": 73.21,
+          "rx": 10.93,
+          "ry": 4.2,
+          "scale": 0.611,
+          "periodSeconds": 4.0,
+          "phase": 0.72,
+          "clockwise": false
+        }
+      ],
+      "glows": [
+        {
+          "name": "lv1_win_left_big",
+          "rect": [
+            2,
+            2,
+            29,
+            51
+          ],
+          "canvasRect": [
+            51,
+            171,
+            29,
+            51
+          ],
+          "periodSeconds": 3.0,
+          "phase": 0.0
+        },
+        {
+          "name": "lv1_win_left_rose",
+          "rect": [
+            136,
+            83,
+            15,
+            16
+          ],
+          "canvasRect": [
+            58,
+            147,
+            15,
+            16
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.25
+        },
+        {
+          "name": "lv1_win_tower_left",
+          "rect": [
+            238,
+            55,
+            13,
+            24
+          ],
+          "canvasRect": [
+            105,
+            99,
+            13,
+            24
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.55
+        },
+        {
+          "name": "lv1_win_balcony",
+          "rect": [
+            87,
+            2,
+            20,
+            40
+          ],
+          "canvasRect": [
+            136,
+            95,
+            20,
+            40
+          ],
+          "periodSeconds": 3.0,
+          "phase": 0.35
+        },
+        {
+          "name": "lv1_win_right",
+          "rect": [
+            109,
+            2,
+            13,
+            37
+          ],
+          "canvasRect": [
+            178,
+            172,
+            13,
+            37
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.75
+        },
+        {
+          "name": "lv1_bat_gem",
+          "rect": [
+            180,
+            83,
+            11,
+            13
+          ],
+          "canvasRect": [
+            145,
+            164,
+            11,
+            13
+          ],
+          "periodSeconds": 2.0,
+          "phase": 0.15
+        }
+      ],
+      "emberEmitters": [
+        {
+          "x": 127.31,
+          "y": 209.82,
+          "rise": 31.52,
+          "sway": 3.64,
+          "size": 8.97,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "x": 129.55,
+          "y": 207.02,
+          "rise": 35.03,
+          "sway": 4.2,
+          "size": 7.85,
+          "periodSeconds": 3.0,
+          "phase": 0.42
+        },
+        {
+          "x": 125.91,
+          "y": 211.22,
+          "rise": 27.32,
+          "sway": 3.08,
+          "size": 7.29,
+          "periodSeconds": 2.0,
+          "phase": 0.75
+        },
+        {
+          "x": 172.43,
+          "y": 200.01,
+          "rise": 31.52,
+          "sway": 3.64,
+          "size": 8.97,
+          "periodSeconds": 2.4,
+          "phase": 0.22
+        },
+        {
+          "x": 174.11,
+          "y": 197.21,
+          "rise": 35.03,
+          "sway": 3.92,
+          "size": 7.85,
+          "periodSeconds": 3.0,
+          "phase": 0.62
+        },
+        {
+          "x": 171.03,
+          "y": 201.41,
+          "rise": 27.32,
+          "sway": 3.08,
+          "size": 7.29,
+          "periodSeconds": 2.0,
+          "phase": 0.88
+        }
+      ],
+      "mistTracks": [
+        {
+          "kind": "dark",
+          "cx": 99.01,
+          "cy": 237.84,
+          "swayX": 18.21,
+          "swayY": 1.96,
+          "width": 87,
+          "height": 25,
+          "periodSeconds": 12.0,
+          "phase": 0.0,
+          "opacity": 0.52
+        },
+        {
+          "kind": "dark",
+          "cx": 176.07,
+          "cy": 230.14,
+          "swayX": 16.81,
+          "swayY": 1.68,
+          "width": 78,
+          "height": 23,
+          "periodSeconds": 6.0,
+          "phase": 0.35,
+          "opacity": 0.46
+        },
+        {
+          "kind": "crimson",
+          "cx": 143.85,
+          "cy": 242.05,
+          "swayX": 13.31,
+          "swayY": 1.4,
+          "width": 62,
+          "height": 18,
+          "periodSeconds": 6.0,
+          "phase": 0.7,
+          "opacity": 0.36
+        }
+      ]
+    },
+    {
+      "body": "buildings/vampire_castle/body_lv2",
+      "bodyCrop": [
+        27,
+        4,
+        217,
+        255
+      ],
+      "occupancy": 217,
+      "iconScale": 1.76,
+      "braziers": [
+        {
+          "name": "brazier_left",
+          "canvasRect": [
+            129,
+            201,
+            20,
+            24
+          ],
+          "phaseOffset": 0,
+          "flipX": false
+        },
+        {
+          "name": "brazier_right",
+          "canvasRect": [
+            171,
+            192,
+            20,
+            24
+          ],
+          "phaseOffset": 2,
+          "flipX": true
+        }
+      ],
+      "batOrbits": [
+        {
+          "cx": 90.61,
+          "cy": 50.38,
+          "rx": 16.55,
+          "ry": 5.7,
+          "scale": 0.937,
+          "periodSeconds": 6.0,
+          "phase": 0.0,
+          "clockwise": true
+        },
+        {
+          "cx": 176.73,
+          "cy": 46.31,
+          "rx": 17.36,
+          "ry": 5.97,
+          "scale": 0.949,
+          "periodSeconds": 6.0,
+          "phase": 0.48,
+          "clockwise": false
+        },
+        {
+          "cx": 184.87,
+          "cy": 65.98,
+          "rx": 12.75,
+          "ry": 4.88,
+          "scale": 0.666,
+          "periodSeconds": 4.0,
+          "phase": 0.22,
+          "clockwise": true
+        },
+        {
+          "cx": 77.32,
+          "cy": 70.73,
+          "rx": 11.39,
+          "ry": 4.34,
+          "scale": 0.604,
+          "periodSeconds": 4.0,
+          "phase": 0.68,
+          "clockwise": false
+        },
+        {
+          "cx": 166.29,
+          "cy": 57.57,
+          "rx": 11.12,
+          "ry": 3.8,
+          "scale": 0.567,
+          "periodSeconds": 3.0,
+          "phase": 0.82,
+          "clockwise": true
+        }
+      ],
+      "glows": [
+        {
+          "name": "lv2_win_left_far",
+          "rect": [
+            170,
+            2,
+            10,
+            27
+          ],
+          "canvasRect": [
+            41,
+            180,
+            10,
+            27
+          ],
+          "periodSeconds": 3.0,
+          "phase": 0.1
+        },
+        {
+          "name": "lv2_win_left_big",
+          "rect": [
+            33,
+            2,
+            23,
+            47
+          ],
+          "canvasRect": [
+            55,
+            175,
+            23,
+            47
+          ],
+          "periodSeconds": 3.0,
+          "phase": 0.0
+        },
+        {
+          "name": "lv2_win_left_rose",
+          "rect": [
+            153,
+            83,
+            12,
+            15
+          ],
+          "canvasRect": [
+            61,
+            155,
+            12,
+            15
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.25
+        },
+        {
+          "name": "lv2_win_left_front",
+          "rect": [
+            157,
+            2,
+            11,
+            30
+          ],
+          "canvasRect": [
+            86,
+            197,
+            11,
+            30
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.6
+        },
+        {
+          "name": "lv2_win_dormer_l",
+          "rect": [
+            15,
+            83,
+            10,
+            19
+          ],
+          "canvasRect": [
+            100,
+            149,
+            10,
+            19
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.4
+        },
+        {
+          "name": "lv2_win_tower_l",
+          "rect": [
+            2,
+            83,
+            11,
+            22
+          ],
+          "canvasRect": [
+            111,
+            83,
+            11,
+            22
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.55
+        },
+        {
+          "name": "lv2_win_balcony",
+          "rect": [
+            124,
+            2,
+            15,
+            35
+          ],
+          "canvasRect": [
+            138,
+            79,
+            15,
+            35
+          ],
+          "periodSeconds": 3.0,
+          "phase": 0.35
+        },
+        {
+          "name": "lv2_win_rose_mid",
+          "rect": [
+            58,
+            2,
+            27,
+            45
+          ],
+          "canvasRect": [
+            137,
+            122,
+            27,
+            45
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.15
+        },
+        {
+          "name": "lv2_win_dormer_r",
+          "rect": [
+            27,
+            83,
+            11,
+            18
+          ],
+          "canvasRect": [
+            175,
+            137,
+            11,
+            18
+          ],
+          "periodSeconds": 3.0,
+          "phase": 0.7
+        },
+        {
+          "name": "lv2_win_right",
+          "rect": [
+            141,
+            2,
+            14,
+            35
+          ],
+          "canvasRect": [
+            186,
+            177,
+            14,
+            35
+          ],
+          "periodSeconds": 2.4,
+          "phase": 0.8
+        },
+        {
+          "name": "lv2_bat_gem",
+          "rect": [
+            167,
+            83,
+            11,
+            14
+          ],
+          "canvasRect": [
+            156,
+            169,
+            11,
+            14
+          ],
+          "periodSeconds": 2.0,
+          "phase": 0.2
+        }
+      ],
+      "emberEmitters": [
+        {
+          "x": 138.62,
+          "y": 212.46,
+          "rise": 31.87,
+          "sway": 3.8,
+          "size": 8.95,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "x": 140.79,
+          "y": 209.74,
+          "rise": 35.94,
+          "sway": 4.34,
+          "size": 7.87,
+          "periodSeconds": 3.0,
+          "phase": 0.4
+        },
+        {
+          "x": 137.26,
+          "y": 213.81,
+          "rise": 27.12,
+          "sway": 3.25,
+          "size": 7.32,
+          "periodSeconds": 2.0,
+          "phase": 0.72
+        },
+        {
+          "x": 180.93,
+          "y": 203.5,
+          "rise": 31.87,
+          "sway": 3.8,
+          "size": 8.95,
+          "periodSeconds": 2.4,
+          "phase": 0.2
+        },
+        {
+          "x": 182.56,
+          "y": 200.79,
+          "rise": 35.94,
+          "sway": 4.07,
+          "size": 7.87,
+          "periodSeconds": 3.0,
+          "phase": 0.6
+        },
+        {
+          "x": 179.31,
+          "y": 204.86,
+          "rise": 27.12,
+          "sway": 3.25,
+          "size": 7.32,
+          "periodSeconds": 2.0,
+          "phase": 0.86
+        }
+      ],
+      "mistTracks": [
+        {
+          "kind": "dark",
+          "cx": 94.68,
+          "cy": 238.22,
+          "swayX": 19.67,
+          "swayY": 2.17,
+          "width": 92,
+          "height": 26,
+          "periodSeconds": 12.0,
+          "phase": 0.0,
+          "opacity": 0.62
+        },
+        {
+          "kind": "dark",
+          "cx": 181.48,
+          "cy": 230.76,
+          "swayX": 18.31,
+          "swayY": 1.9,
+          "width": 87,
+          "height": 25,
+          "periodSeconds": 6.0,
+          "phase": 0.32,
+          "opacity": 0.56
+        },
+        {
+          "kind": "crimson",
+          "cx": 148.25,
+          "cy": 241.61,
+          "swayX": 15.6,
+          "swayY": 1.63,
+          "width": 73,
+          "height": 21,
+          "periodSeconds": 6.0,
+          "phase": 0.65,
+          "opacity": 0.48
+        },
+        {
+          "kind": "dark",
+          "cx": 101.46,
+          "cy": 162.95,
+          "swayX": 17.63,
+          "swayY": 2.98,
+          "width": 71,
+          "height": 19,
+          "periodSeconds": 6.0,
+          "phase": 0.18,
+          "opacity": 0.38
+        },
+        {
+          "kind": "crimson",
+          "cx": 188.26,
+          "cy": 157.53,
+          "swayX": 15.6,
+          "swayY": 2.71,
+          "width": 65,
+          "height": 18,
+          "periodSeconds": 12.0,
+          "phase": 0.55,
+          "opacity": 0.34
+        }
+      ]
+    }
+  ]
+}

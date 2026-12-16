@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>尸王 · 动作核对</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1250px;background:#151423;color:#f5f1ff;font:16px/1.5 system-ui,sans-serif;padding:20px}
+h1{font-size:26px;color:#ffe299}h2{font-size:19px}small,p{color:#cbc3dd}
+header,nav,footer{display:flex;flex-wrap:wrap;gap:9px;align-items:center}header{justify-content:space-between}
+button,a{cursor:pointer;font:inherit;border:1px solid #514566;color:#f9f4ff;padding:7px 14px;text-decoration:none;border-radius:7px;background:#29253b}
+button:hover,a:hover,.on{border-color:#e6bf6d;background:#47384c;color:#ffe299}
+#board{margin-top:14px;border:1px solid #524b72;border-radius:10px;overflow:hidden;display:grid;grid-template-columns:minmax(300px,49%) 1fr;background:#232033}
+canvas{display:block;width:100%;height:auto;background:#302e40}section{padding:16px;display:flex;flex-direction:column;justify-content:center;gap:16px}
+output{font-weight:700;color:#ffe399}input{width:100%;accent-color:#d9ae66}
+#tiles{display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(106px,1fr))}
+#tiles button{padding:0 0 6px;font-size:13px}#tiles img{display:block;width:100%}.strip{width:100%;border-radius:6px}
+#hit{color:#b7ef94;height:24px}footer{margin:18px 0}#real{display:flex;gap:8px}#real img{width:49%;border-radius:6px}
+@media(max-width:760px){body{padding:12px}#board{grid-template-columns:1fr}#tiles{grid-template-columns:repeat(4,minmax(0,1fr))}button,a{padding:6px 9px}#real{display:block}#real img{width:100%}}
+</style>
+<header><h1>尸王 · 徒手动作</h1><nav id="tabs"></nav></header>
+<div id="board"><canvas width="500" height="410"></canvas><section>
+<output id="count"></output><input type="range" min="0" value="0" aria-label="逐帧查看" id="scrub">
+<nav><button id="back">上一帧</button><button id="play">暂停</button><button id="forward">下一帧</button></nav>
+<nav id="rates"></nav><div id="hit"></div><small>点击缩略图定格。左右方向键逐帧切换，空格键暂停或继续。</small></section></div>
+<h2>透明序列帧</h2><div id="tiles"></div>
+<footer><a id="gif">查看循环 GIF</a><a id="sheet">查看全部帧</a><a id="png">打开当前 PNG</a></footer>
+<div id="wrist"><h2>落拳细节 · 第 5 至 8 帧</h2><img class="strip" src="attack/wrist-05-08.png" alt="攻击动作的前臂、手腕与落拳接触点"></div>
+<div id="ue" hidden><h2>UE 战场渲染</h2><div id="real"></div></div>
+<script>
+const motions=__CLIPS__,game=__REAL__, names={attack:'攻击',run:'移动',idle:'待机'};
+const get=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const tabs=[],rates=[],imgs={};
+let action='attack',frame=0,ms=0,playing=true,rate=1,last=0,total=0,buttons=[];
+function button(parent,text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;get(parent).appendChild(b);return b}
+function display(){
+ const c=motions[action], f=c.frames[frame], art=imgs[action][frame];
+ const t=c.durationMs.slice(0,frame).reduce((s,n)=>s+n,0);
+ get('count').textContent=names[action]+'  ·  第 '+(frame+1)+' / '+c.frames.length+' 帧   ·   '+t+' / '+total+' ms';
+ get('hit').textContent=action==='attack' ? (frame===4?'落拳 · 160 ms':frame>=5&&frame<8?'触地缓冲，拳头保持原位':'第 5 帧落拳 · 160 ms'):'按原配表时长循环播放';
+ get('scrub').value=frame;get('play').textContent=playing?'暂停':'播放';
+ get('png').href=art.src; buttons.forEach((b,j)=>b.classList.toggle('on',j===frame));
+ ctx.clearRect(0,0,500,410);ctx.fillStyle='#242335';ctx.fillRect(0,346,500,64);
+ ctx.beginPath();ctx.ellipse(228,363,105,14,0,0,2*Math.PI);ctx.fillStyle='#100f1e';ctx.fill();
+ const k=2.28/c.density;
+ if(art.naturalWidth)ctx.drawImage(art,228-f.pivot[0]*k,363-f.pivot[1]*k,256*k,256*k);
+}
+function go(i){playing=false;frame=(i+buttons.length)%buttons.length;ms=motions[action].durationMs.slice(0,frame).reduce((s,n)=>s+n,0);display()}
+function select(key){
+ action=key;ms=frame=0;last=0;playing=true;const clip=motions[key];
+ total=clip.durationMs.reduce((s,n)=>s+n,0);get('scrub').max=clip.frames.length-1;
+ get('wrist').hidden=key!=='attack';get('tiles').replaceChildren();
+ buttons=imgs[key].map((img,i)=>{const b=button('tiles',(i+1)+' · '+clip.durationMs[i]+' ms',()=>go(i));b.prepend(img);return b});
+ tabs.forEach(b=>b.classList.toggle('on',b.textContent===names[key]));
+ get('gif').href=key+'/loop.gif';get('sheet').href=key+'/frames.png';
+ get('real').replaceChildren();get('ue').hidden=!game[key]?.length;
+ for(const src of game[key]||[]){const pic=new Image();pic.src=src;pic.alt=names[key]+' · UE 战场';get('real').appendChild(pic)}
+ display();
+}
+for(const key in names){
+ tabs.push(button('tabs',names[key],()=>select(key)));
+ imgs[key]=motions[key].frames.map((f,i)=>{const img=new Image();img.alt=names[key]+' '+(i+1);img.onload=()=>{if(action===key&&frame===i)display()};img.src=f.src;return img});
+}
+for (const r of [.25,.5,1]){const b=button('rates',r+'×',()=>{rate=r;rates.forEach(btn=>btn.classList.toggle('on',btn===b))});rates.push(b);if(r===1)b.classList.add('on')}
+get('back').onclick=()=>go(frame-1);get('forward').onclick=()=>go(frame+1);
+get('play').onclick=()=>{playing=!playing;last=0;display()};get('scrub').oninput=e=>go(Number(e.target.value));
+document.onkeydown=e=>{if(!['ArrowLeft','ArrowRight',' '].includes(e.key))return;e.preventDefault();if(e.key===' ')get('play').click();else go(frame+(e.key==='ArrowLeft'?-1:1))};
+function tick(now){
+ if(playing&&last){ms=(ms+Math.min(now-last,100)*rate)%total;let d=ms,j=0;
+ const durations=motions[action].durationMs;while(j<durations.length-1&&d>=durations[j]){d-=durations[j];j++}
+ if(frame!==j){frame=j;display()}}
+ last=now;requestAnimationFrame(tick)
+}
+select('attack');requestAnimationFrame(tick);
+</script></html>

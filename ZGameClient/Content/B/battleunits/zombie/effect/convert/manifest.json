@@ -1,0 +1,251 @@
+{
+  "name": "convert",
+  "schemaVersion": 1,
+  "sourceUnit": "zombie",
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "canvas": [
+    128,
+    78
+  ],
+  "exportScale": 1,
+  "origin": {
+    "x": 62.0,
+    "y": 75.2,
+    "note": "feet centre of the converted unit in the uncropped canvas (pixels, y down); the burst centre sits 38px above it (= half of the 76px unit canvas). The layer is cropped to the pixels it uses, so use layers.burst.origin inside that layer's own cell."
+  },
+  "note": "One-shot burst played when a unit dies while infected (Buff 105) and turns into a zombie: green flash, slime cloud blooming, then curling away. Sliced from SrcTexture/特效/感染/变丧尸.gif (640x360 dark background keyed out, scaled 3/8).",
+  "frameMs": 30,
+  "frames": 30,
+  "durationMs": 900,
+  "revealFrame": 7,
+  "layers": {
+    "burst": {
+      "file": "convert.png",
+      "columns": 6,
+      "rows": 5,
+      "cellWidth": 113,
+      "cellHeight": 78,
+      "origin": {
+        "x": 49.0,
+        "y": 75.2
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 2,
+          "x": 113,
+          "y": 0,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 3,
+          "x": 226,
+          "y": 0,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 4,
+          "x": 339,
+          "y": 0,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 5,
+          "x": 452,
+          "y": 0,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 6,
+          "x": 565,
+          "y": 0,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 7,
+          "x": 0,
+          "y": 78,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 8,
+          "x": 113,
+          "y": 78,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 9,
+          "x": 226,
+          "y": 78,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 10,
+          "x": 339,
+          "y": 78,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 11,
+          "x": 452,
+          "y": 78,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 12,
+          "x": 565,
+          "y": 78,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 13,
+          "x": 0,
+          "y": 156,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 14,
+          "x": 113,
+          "y": 156,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 15,
+          "x": 226,
+          "y": 156,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 16,
+          "x": 339,
+          "y": 156,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 17,
+          "x": 452,
+          "y": 156,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 18,
+          "x": 565,
+          "y": 156,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 19,
+          "x": 0,
+          "y": 234,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 20,
+          "x": 113,
+          "y": 234,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 21,
+          "x": 226,
+          "y": 234,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 22,
+          "x": 339,
+          "y": 234,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 23,
+          "x": 452,
+          "y": 234,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 24,
+          "x": 565,
+          "y": 234,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 25,
+          "x": 0,
+          "y": 312,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 26,
+          "x": 113,
+          "y": 312,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 27,
+          "x": 226,
+          "y": 312,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 28,
+          "x": 339,
+          "y": 312,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 29,
+          "x": 452,
+          "y": 312,
+          "w": 113,
+          "h": 78
+        },
+        {
+          "frame": 30,
+          "x": 565,
+          "y": 312,
+          "w": 113,
+          "h": 78
+        }
+      ]
+    }
+  }
+}

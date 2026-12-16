@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "clip": {
+    "durationMs": [
+      64,
+      40,
+      47,
+      51,
+      53,
+      53,
+      53,
+      48,
+      46,
+      43,
+      44,
+      47,
+      128,
+      44,
+      42,
+      42,
+      46,
+      52,
+      50,
+      52,
+      68
+    ],
+    "loop": false,
+    "releaseFrame": 13,
+    "releaseTimeMs": 589,
+    "frameCount": 21,
+    "frames": [
+      "1.png",
+      "2.png",
+      "3.png",
+      "4.png",
+      "5.png",
+      "6.png",
+      "7.png",
+      "8.png",
+      "9.png",
+      "10.png",
+      "11.png",
+      "12.png",
+      "13.png",
+      "14.png",
+      "15.png",
+      "16.png",
+      "17.png",
+      "18.png",
+      "19.png",
+      "20.png",
+      "21.png"
+    ],
+    "cropBox": [
+      21,
+      2,
+      85,
+      84
+    ],
+    "textureSize": [
+      64,
+      82
+    ],
+    "spriteOffset": [
+      1.0,
+      5.0
+    ],
+    "sourceCanvas": [
+      120,
+      91
+    ],
+    "canvasOrigin": [
+      -14,
+      -10
+    ]
+  }
+}

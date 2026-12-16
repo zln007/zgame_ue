@@ -1,0 +1,29 @@
+{
+  "name": "orb",
+  "schemaVersion": 1,
+  "sourceUnit": "ghost",
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "file": "orb.png",
+  "size": [
+    33,
+    33
+  ],
+  "ballDiameter": 23,
+  "glowColor": [
+    150,
+    240,
+    255
+  ],
+  "source": "SrcTexture/特效/幽灵球/image.png",
+  "sphere": [
+    322.8,
+    257.2,
+    148.4
+  ],
+  "note": "鬼魂（2003）普攻弹道：出手帧双掌前的蓄力光球飞出后的飞行体。球体取自源图拟合圆，不带左侧拖尾（弹道方向不定，球体对称无需旋转）；与 attack 第 6 帧烘进去的蓄力光球同一图层。"
+}

@@ -1,0 +1,464 @@
+{
+  "schemaVersion": 1,
+  "canvas": [
+    256,
+    256
+  ],
+  "footY": 244,
+  "scale": 0.2390608324439701,
+  "sourceTransform": [
+    0.2390608324439701,
+    3.807897545357534,
+    27.889007470651023
+  ],
+  "sides": {
+    "blue": {
+      "base": "buildings/undead_castle/blue_base",
+      "dim": "buildings/undead_castle/blue_dim",
+      "bright": "buildings/undead_castle/blue_bright",
+      "halo": "buildings/undead_castle/blue_halo",
+      "rim": "buildings/undead_castle/blue_rim",
+      "ringGlow": "buildings/undead_castle/blue_ringGlow",
+      "ringCore": "buildings/undead_castle/blue_ringCore",
+      "intact": "buildings/castle_blue",
+      "destroyed": "buildings/castle_blue_destroyed"
+    },
+    "red": {
+      "base": "buildings/undead_castle/red_base",
+      "dim": "buildings/undead_castle/red_dim",
+      "bright": "buildings/undead_castle/red_bright",
+      "halo": "buildings/undead_castle/red_halo",
+      "rim": "buildings/undead_castle/red_rim",
+      "ringGlow": "buildings/undead_castle/red_ringGlow",
+      "ringCore": "buildings/undead_castle/red_ringCore",
+      "intact": "buildings/castle_red",
+      "destroyed": "buildings/castle_red_destroyed"
+    }
+  },
+  "layout": {
+    "crystal": [
+      114.254,
+      55.6201,
+      24,
+      46
+    ],
+    "halo": [
+      99.9104,
+      41.2764,
+      53,
+      75
+    ],
+    "rim": [
+      99.9104,
+      41.2764,
+      53,
+      75
+    ],
+    "ringGlow": [
+      87.4792,
+      105.5838,
+      79,
+      39
+    ],
+    "ringCore": [
+      87.4792,
+      105.5838,
+      79,
+      39
+    ],
+    "pond": [
+      152.0256,
+      186.8645,
+      50,
+      46
+    ]
+  },
+  "crystalPivot": [
+    126.254,
+    78.62010000000001
+  ],
+  "bobAmplitude": 2.151547491995731,
+  "bobPeriod": 3,
+  "rockAmplitudeDegrees": 1.2,
+  "rockPeriod": 6,
+  "breathPeriod": 3,
+  "loopSeconds": 6,
+  "pond": {
+    "path": "buildings/undead_castle/pond_atlas",
+    "fps": 10,
+    "count": 60,
+    "rects": [
+      [
+        2,
+        2,
+        50,
+        46
+      ],
+      [
+        56,
+        2,
+        50,
+        46
+      ],
+      [
+        110,
+        2,
+        50,
+        46
+      ],
+      [
+        164,
+        2,
+        50,
+        46
+      ],
+      [
+        218,
+        2,
+        50,
+        46
+      ],
+      [
+        272,
+        2,
+        50,
+        46
+      ],
+      [
+        326,
+        2,
+        50,
+        46
+      ],
+      [
+        380,
+        2,
+        50,
+        46
+      ],
+      [
+        434,
+        2,
+        50,
+        46
+      ],
+      [
+        488,
+        2,
+        50,
+        46
+      ],
+      [
+        2,
+        52,
+        50,
+        46
+      ],
+      [
+        56,
+        52,
+        50,
+        46
+      ],
+      [
+        110,
+        52,
+        50,
+        46
+      ],
+      [
+        164,
+        52,
+        50,
+        46
+      ],
+      [
+        218,
+        52,
+        50,
+        46
+      ],
+      [
+        272,
+        52,
+        50,
+        46
+      ],
+      [
+        326,
+        52,
+        50,
+        46
+      ],
+      [
+        380,
+        52,
+        50,
+        46
+      ],
+      [
+        434,
+        52,
+        50,
+        46
+      ],
+      [
+        488,
+        52,
+        50,
+        46
+      ],
+      [
+        2,
+        102,
+        50,
+        46
+      ],
+      [
+        56,
+        102,
+        50,
+        46
+      ],
+      [
+        110,
+        102,
+        50,
+        46
+      ],
+      [
+        164,
+        102,
+        50,
+        46
+      ],
+      [
+        218,
+        102,
+        50,
+        46
+      ],
+      [
+        272,
+        102,
+        50,
+        46
+      ],
+      [
+        326,
+        102,
+        50,
+        46
+      ],
+      [
+        380,
+        102,
+        50,
+        46
+      ],
+      [
+        434,
+        102,
+        50,
+        46
+      ],
+      [
+        488,
+        102,
+        50,
+        46
+      ],
+      [
+        2,
+        152,
+        50,
+        46
+      ],
+      [
+        56,
+        152,
+        50,
+        46
+      ],
+      [
+        110,
+        152,
+        50,
+        46
+      ],
+      [
+        164,
+        152,
+        50,
+        46
+      ],
+      [
+        218,
+        152,
+        50,
+        46
+      ],
+      [
+        272,
+        152,
+        50,
+        46
+      ],
+      [
+        326,
+        152,
+        50,
+        46
+      ],
+      [
+        380,
+        152,
+        50,
+        46
+      ],
+      [
+        434,
+        152,
+        50,
+        46
+      ],
+      [
+        488,
+        152,
+        50,
+        46
+      ],
+      [
+        2,
+        202,
+        50,
+        46
+      ],
+      [
+        56,
+        202,
+        50,
+        46
+      ],
+      [
+        110,
+        202,
+        50,
+        46
+      ],
+      [
+        164,
+        202,
+        50,
+        46
+      ],
+      [
+        218,
+        202,
+        50,
+        46
+      ],
+      [
+        272,
+        202,
+        50,
+        46
+      ],
+      [
+        326,
+        202,
+        50,
+        46
+      ],
+      [
+        380,
+        202,
+        50,
+        46
+      ],
+      [
+        434,
+        202,
+        50,
+        46
+      ],
+      [
+        488,
+        202,
+        50,
+        46
+      ],
+      [
+        2,
+        252,
+        50,
+        46
+      ],
+      [
+        56,
+        252,
+        50,
+        46
+      ],
+      [
+        110,
+        252,
+        50,
+        46
+      ],
+      [
+        164,
+        252,
+        50,
+        46
+      ],
+      [
+        218,
+        252,
+        50,
+        46
+      ],
+      [
+        272,
+        252,
+        50,
+        46
+      ],
+      [
+        326,
+        252,
+        50,
+        46
+      ],
+      [
+        380,
+        252,
+        50,
+        46
+      ],
+      [
+        434,
+        252,
+        50,
+        46
+      ],
+      [
+        488,
+        252,
+        50,
+        46
+      ]
+    ],
+    "atlasSize": [
+      540,
+      300
+    ]
+  },
+  "sampling": "linear",
+  "mipmap": false,
+  "states": [
+    "intact",
+    "destroyed"
+  ],
+  "lowHealthStatic": false
+}

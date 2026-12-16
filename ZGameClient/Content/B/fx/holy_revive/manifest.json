@@ -1,0 +1,445 @@
+{
+  "name": "holy_revive",
+  "width": 144,
+  "height": 240,
+  "origin": {
+    "x": 72.0,
+    "y": 188.0,
+    "note": "ground centre of the circle in the full canvas (y down)"
+  },
+  "ringRadius": {
+    "x": 46.08,
+    "y": 25.344
+  },
+  "chargeRingRadius": {
+    "x": 64.0,
+    "y": 35.2
+  },
+  "pillarRadius": {
+    "x": 32.0,
+    "y": 17.6
+  },
+  "pillarHeight": 168.0,
+  "pillarOpacity": {
+    "body": 0.74,
+    "core": 0.22,
+    "rim": 0.95,
+    "note": "solid column; body/core are the flat and axial opacity so the unit inside stays readable"
+  },
+  "frameMs": 50,
+  "frames": 24,
+  "durationMs": 1200,
+  "reviveFrame": 10,
+  "reviveAtMs": 450,
+  "segments": {
+    "intro": {
+      "from": 1,
+      "count": 6
+    },
+    "burst": {
+      "from": 7,
+      "count": 4
+    },
+    "loop": {
+      "from": 11,
+      "count": 9
+    },
+    "outro": {
+      "from": 20,
+      "count": 5
+    }
+  },
+  "layerOrder": {
+    "ground": "behind units",
+    "air": "in front of units"
+  },
+  "layers": {
+    "ground": {
+      "file": "ground.png",
+      "columns": 8,
+      "rows": 3,
+      "cellWidth": 144,
+      "cellHeight": 210,
+      "origin": {
+        "x": 72.0,
+        "y": 158.0
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "segment": "intro",
+          "index": 0,
+          "x": 0,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 2,
+          "segment": "intro",
+          "index": 1,
+          "x": 144,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 3,
+          "segment": "intro",
+          "index": 2,
+          "x": 288,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 4,
+          "segment": "intro",
+          "index": 3,
+          "x": 432,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 5,
+          "segment": "intro",
+          "index": 4,
+          "x": 576,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 6,
+          "segment": "intro",
+          "index": 5,
+          "x": 720,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 7,
+          "segment": "burst",
+          "index": 0,
+          "x": 864,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 8,
+          "segment": "burst",
+          "index": 1,
+          "x": 1008,
+          "y": 0,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 9,
+          "segment": "burst",
+          "index": 2,
+          "x": 0,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 10,
+          "segment": "burst",
+          "index": 3,
+          "x": 144,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 11,
+          "segment": "loop",
+          "index": 0,
+          "x": 288,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 12,
+          "segment": "loop",
+          "index": 1,
+          "x": 432,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 13,
+          "segment": "loop",
+          "index": 2,
+          "x": 576,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 14,
+          "segment": "loop",
+          "index": 3,
+          "x": 720,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 15,
+          "segment": "loop",
+          "index": 4,
+          "x": 864,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 16,
+          "segment": "loop",
+          "index": 5,
+          "x": 1008,
+          "y": 210,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 17,
+          "segment": "loop",
+          "index": 6,
+          "x": 0,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 18,
+          "segment": "loop",
+          "index": 7,
+          "x": 144,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 19,
+          "segment": "loop",
+          "index": 8,
+          "x": 288,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 20,
+          "segment": "outro",
+          "index": 0,
+          "x": 432,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 21,
+          "segment": "outro",
+          "index": 1,
+          "x": 576,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 22,
+          "segment": "outro",
+          "index": 2,
+          "x": 720,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        },
+        {
+          "frame": 23,
+          "segment": "outro",
+          "index": 3,
+          "x": 864,
+          "y": 420,
+          "w": 144,
+          "h": 210
+        }
+      ]
+    },
+    "air": {
+      "file": "air.png",
+      "columns": 8,
+      "rows": 3,
+      "cellWidth": 144,
+      "cellHeight": 207,
+      "origin": {
+        "x": 72.0,
+        "y": 183.0
+      },
+      "cells": [
+        {
+          "frame": 7,
+          "segment": "burst",
+          "index": 0,
+          "x": 0,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 8,
+          "segment": "burst",
+          "index": 1,
+          "x": 144,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 9,
+          "segment": "burst",
+          "index": 2,
+          "x": 288,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 10,
+          "segment": "burst",
+          "index": 3,
+          "x": 432,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 11,
+          "segment": "loop",
+          "index": 0,
+          "x": 576,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 12,
+          "segment": "loop",
+          "index": 1,
+          "x": 720,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 13,
+          "segment": "loop",
+          "index": 2,
+          "x": 864,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 14,
+          "segment": "loop",
+          "index": 3,
+          "x": 1008,
+          "y": 0,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 15,
+          "segment": "loop",
+          "index": 4,
+          "x": 0,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 16,
+          "segment": "loop",
+          "index": 5,
+          "x": 144,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 17,
+          "segment": "loop",
+          "index": 6,
+          "x": 288,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 18,
+          "segment": "loop",
+          "index": 7,
+          "x": 432,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 19,
+          "segment": "loop",
+          "index": 8,
+          "x": 576,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 20,
+          "segment": "outro",
+          "index": 0,
+          "x": 720,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 21,
+          "segment": "outro",
+          "index": 1,
+          "x": 864,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 22,
+          "segment": "outro",
+          "index": 2,
+          "x": 1008,
+          "y": 207,
+          "w": 144,
+          "h": 207
+        },
+        {
+          "frame": 23,
+          "segment": "outro",
+          "index": 3,
+          "x": 0,
+          "y": 414,
+          "w": 144,
+          "h": 207
+        }
+      ]
+    }
+  },
+  "note": "layers are packed independently and cropped to the rows they use; a frame missing from layers.air.cells has no air pixels (intro) and must be skipped. Per-layer origin is the ground centre inside that layer cell. Rect = (x, y, w, h) in atlas pixels, y down."
+}

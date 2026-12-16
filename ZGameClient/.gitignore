@@ -1,0 +1,12 @@
+/Binaries/
+/Build/Mac/FileOpenOrder/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+*.xcworkspace/
+*.xcodeproj/
+.DS_Store
+
+/Build/IOS/UBTGenerated/
+/Build/IOS/*.PackageVersionCounter
+/Build/Mac/*.PackageVersionCounter

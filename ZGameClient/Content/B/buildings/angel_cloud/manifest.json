@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "career": 1008,
+  "canvas": 512,
+  "footY": 488,
+  "atlasSize": [
+    768,
+    512
+  ],
+  "texture": "buildings/angel_cloud/idle",
+  "imageCount": 3,
+  "sequenceFrameCount": 0,
+  "dynamicLayers": 4,
+  "baseRect": [
+    0,
+    0,
+    512,
+    512
+  ],
+  "layers": [
+    {
+      "name": "cloudLeft",
+      "rect": [
+        515,
+        3,
+        94,
+        89
+      ],
+      "position": [
+        32,
+        332
+      ]
+    },
+    {
+      "name": "cloudRight",
+      "rect": [
+        627,
+        3,
+        89,
+        93
+      ],
+      "position": [
+        391,
+        349
+      ]
+    },
+    {
+      "name": "door",
+      "rect": [
+        657,
+        130,
+        33,
+        92
+      ],
+      "position": [
+        188,
+        291
+      ]
+    },
+    {
+      "name": "halo",
+      "rect": [
+        515,
+        117,
+        132,
+        132
+      ],
+      "position": [
+        194,
+        34
+      ]
+    }
+  ],
+  "cycleSeconds": 6,
+  "lightCycleSeconds": 3,
+  "updateHz": 30,
+  "decorativeOnly": true,
+  "combatUnit": false
+}

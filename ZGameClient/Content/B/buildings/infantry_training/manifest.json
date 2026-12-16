@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 5,
+  "canvas": 384,
+  "footY": 366,
+  "flagCount": 4,
+  "frameCount": 4,
+  "pngCount": 3,
+  "cycleSeconds": 1.6,
+  "fps": 2.5,
+  "accentColor": "green",
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "roof": false,
+  "texture": "buildings/infantry_training/idle",
+  "atlasSize": [
+    152,
+    49
+  ],
+  "rects": [
+    [
+      2,
+      2,
+      34,
+      45
+    ],
+    [
+      40,
+      2,
+      34,
+      45
+    ],
+    [
+      78,
+      2,
+      34,
+      45
+    ],
+    [
+      116,
+      2,
+      34,
+      45
+    ]
+  ],
+  "bodies": [
+    "buildings/infantry_training/body_lv1",
+    "buildings/infantry_training/body_lv2"
+  ],
+  "sockets": [
+    [
+      [
+        211,
+        64,
+        1
+      ],
+      [
+        85,
+        116,
+        0
+      ],
+      [
+        330,
+        116,
+        2
+      ],
+      [
+        211,
+        172,
+        3
+      ]
+    ],
+    [
+      [
+        211,
+        64,
+        1
+      ],
+      [
+        85,
+        116,
+        0
+      ],
+      [
+        330,
+        116,
+        2
+      ],
+      [
+        211,
+        172,
+        3
+      ]
+    ]
+  ],
+  "remoteBundle": "hotpatch_package"
+}

@@ -1,0 +1,323 @@
+{
+  "name": "possess",
+  "schemaVersion": 1,
+  "sourceUnit": "ghost_v2",
+  "skillId": 1040,
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "exportScale": 1,
+  "frameMs": 55,
+  "launchFrame": 4,
+  "flight": {
+    "minMs": 240,
+    "maxMs": 460,
+    "speedPxPerSec": 320,
+    "arcMinPx": 24,
+    "arcRatio": 0.24,
+    "arcMaxPx": 56
+  },
+  "flash": {
+    "r": 205,
+    "g": 115,
+    "b": 255,
+    "seconds": 0.55,
+    "strength": 0.9
+  },
+  "note": "Wraith (ghost_v2) Possess (skill 1040) 3-stage purple mist FX: (1) mist erupts at dead wraith feet, (2) wisp arcs to nearest lower-rarity enemy, (3) impact swirls around target as camp flips.",
+  "layers": {
+    "mist": {
+      "file": "mist.png",
+      "frames": 12,
+      "columns": 4,
+      "rows": 3,
+      "cellWidth": 75,
+      "cellHeight": 82,
+      "canvas": [
+        92,
+        96
+      ],
+      "origin": {
+        "x": 37.0,
+        "y": 80.0
+      },
+      "canvasOrigin": {
+        "x": 46.0,
+        "y": 80.0
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 2,
+          "x": 75,
+          "y": 0,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 3,
+          "x": 150,
+          "y": 0,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 4,
+          "x": 225,
+          "y": 0,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 5,
+          "x": 0,
+          "y": 82,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 6,
+          "x": 75,
+          "y": 82,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 7,
+          "x": 150,
+          "y": 82,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 8,
+          "x": 225,
+          "y": 82,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 9,
+          "x": 0,
+          "y": 164,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 10,
+          "x": 75,
+          "y": 164,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 11,
+          "x": 150,
+          "y": 164,
+          "w": 75,
+          "h": 82
+        },
+        {
+          "frame": 12,
+          "x": 225,
+          "y": 164,
+          "w": 75,
+          "h": 82
+        }
+      ]
+    },
+    "wisp": {
+      "file": "wisp.png",
+      "frames": 8,
+      "columns": 4,
+      "rows": 2,
+      "cellWidth": 54,
+      "cellHeight": 24,
+      "canvas": [
+        66,
+        40
+      ],
+      "origin": {
+        "x": 40.0,
+        "y": 12.0
+      },
+      "canvasOrigin": {
+        "x": 44.0,
+        "y": 20.0
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 2,
+          "x": 54,
+          "y": 0,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 3,
+          "x": 108,
+          "y": 0,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 4,
+          "x": 162,
+          "y": 0,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 5,
+          "x": 0,
+          "y": 24,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 6,
+          "x": 54,
+          "y": 24,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 7,
+          "x": 108,
+          "y": 24,
+          "w": 54,
+          "h": 24
+        },
+        {
+          "frame": 8,
+          "x": 162,
+          "y": 24,
+          "w": 54,
+          "h": 24
+        }
+      ]
+    },
+    "impact": {
+      "file": "impact.png",
+      "frames": 12,
+      "columns": 4,
+      "rows": 3,
+      "cellWidth": 85,
+      "cellHeight": 88,
+      "canvas": [
+        94,
+        106
+      ],
+      "origin": {
+        "x": 43.0,
+        "y": 86.0
+      },
+      "canvasOrigin": {
+        "x": 47.0,
+        "y": 90.0
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 2,
+          "x": 85,
+          "y": 0,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 3,
+          "x": 170,
+          "y": 0,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 4,
+          "x": 255,
+          "y": 0,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 5,
+          "x": 0,
+          "y": 88,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 6,
+          "x": 85,
+          "y": 88,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 7,
+          "x": 170,
+          "y": 88,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 8,
+          "x": 255,
+          "y": 88,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 9,
+          "x": 0,
+          "y": 176,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 10,
+          "x": 85,
+          "y": 176,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 11,
+          "x": 170,
+          "y": 176,
+          "w": 85,
+          "h": 88
+        },
+        {
+          "frame": 12,
+          "x": 255,
+          "y": 176,
+          "w": 85,
+          "h": 88
+        }
+      ]
+    }
+  }
+}

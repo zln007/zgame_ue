@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 2,
+  "artRevision": "ghost-crypt-20261211-lv1-lv2-layered",
+  "cycleSeconds": 12.0,
+  "glowFloor": 0.22,
+  "remoteBundle": "hotpatch_package",
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "texture": "buildings/ghost_crypt/idle",
+  "atlasSize": [
+    154,
+    198
+  ],
+  "pathMatch": [
+    "buildings/low/2_2_2_lv1",
+    "buildings/low/2_2_2_lv2"
+  ],
+  "forms": [
+    {
+      "level": 1,
+      "canvas": 240,
+      "footY": 229,
+      "occupancy": 202,
+      "iconScale": 1.625,
+      "coverage": 0.9496,
+      "body": "buildings/ghost_crypt/body_lv1",
+      "bodyCrop": [
+        19,
+        1,
+        202,
+        228
+      ],
+      "layers": [
+        {
+          "name": "spirit",
+          "kind": "float",
+          "rect": [
+            2,
+            2,
+            78,
+            68
+          ],
+          "canvasRect": [
+            134,
+            139,
+            78,
+            68
+          ],
+          "amplitude": 2.0,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "name": "cover",
+          "kind": "cover",
+          "rect": [
+            50,
+            74,
+            45,
+            50
+          ],
+          "canvasRect": [
+            131,
+            134,
+            45,
+            50
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "name": "wisp",
+          "kind": "float",
+          "rect": [
+            118,
+            168,
+            15,
+            23
+          ],
+          "canvasRect": [
+            215,
+            136,
+            15,
+            23
+          ],
+          "amplitude": 2.6,
+          "periodSeconds": 3.0,
+          "phase": 0.25
+        },
+        {
+          "name": "lamp_left",
+          "kind": "glow",
+          "rect": [
+            33,
+            168,
+            26,
+            26
+          ],
+          "canvasRect": [
+            97,
+            156,
+            26,
+            26
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "name": "lamp_right",
+          "kind": "glow",
+          "rect": [
+            63,
+            168,
+            26,
+            26
+          ],
+          "canvasRect": [
+            198,
+            124,
+            26,
+            26
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 3.0,
+          "phase": 0.35
+        },
+        {
+          "name": "crystal",
+          "kind": "glow",
+          "rect": [
+            99,
+            74,
+            35,
+            39
+          ],
+          "canvasRect": [
+            104,
+            0,
+            35,
+            39
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.0,
+          "phase": 0.6
+        }
+      ]
+    },
+    {
+      "level": 2,
+      "canvas": 296,
+      "footY": 282,
+      "occupancy": 200,
+      "iconScale": 2.025,
+      "coverage": 0.95,
+      "body": "buildings/ghost_crypt/body_lv2",
+      "bodyCrop": [
+        48,
+        1,
+        200,
+        281
+      ],
+      "layers": [
+        {
+          "name": "door_glow",
+          "kind": "glow",
+          "rect": [
+            84,
+            2,
+            47,
+            65
+          ],
+          "canvasRect": [
+            158,
+            174,
+            47,
+            65
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 3.0,
+          "phase": 0.75
+        },
+        {
+          "name": "spirit",
+          "kind": "float",
+          "rect": [
+            2,
+            129,
+            49,
+            35
+          ],
+          "canvasRect": [
+            188,
+            195,
+            49,
+            35
+          ],
+          "amplitude": 2.4,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "name": "wisp",
+          "kind": "float",
+          "rect": [
+            137,
+            168,
+            15,
+            23
+          ],
+          "canvasRect": [
+            243,
+            190,
+            15,
+            23
+          ],
+          "amplitude": 2.8,
+          "periodSeconds": 3.0,
+          "phase": 0.25
+        },
+        {
+          "name": "lamp_left",
+          "kind": "glow",
+          "rect": [
+            117,
+            129,
+            28,
+            28
+          ],
+          "canvasRect": [
+            125,
+            209,
+            28,
+            28
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.4,
+          "phase": 0.0
+        },
+        {
+          "name": "lamp_right",
+          "kind": "glow",
+          "rect": [
+            2,
+            168,
+            27,
+            28
+          ],
+          "canvasRect": [
+            226,
+            177,
+            27,
+            28
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 3.0,
+          "phase": 0.35
+        },
+        {
+          "name": "crystal",
+          "kind": "glow",
+          "rect": [
+            2,
+            74,
+            44,
+            51
+          ],
+          "canvasRect": [
+            128,
+            0,
+            44,
+            51
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.0,
+          "phase": 0.6
+        },
+        {
+          "name": "crystal_left",
+          "kind": "glow",
+          "rect": [
+            86,
+            129,
+            27,
+            31
+          ],
+          "canvasRect": [
+            90,
+            41,
+            27,
+            31
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.0,
+          "phase": 0.15
+        },
+        {
+          "name": "crystal_mid",
+          "kind": "glow",
+          "rect": [
+            93,
+            168,
+            21,
+            23
+          ],
+          "canvasRect": [
+            132,
+            65,
+            21,
+            23
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.4,
+          "phase": 0.5
+        },
+        {
+          "name": "crystal_right",
+          "kind": "glow",
+          "rect": [
+            55,
+            129,
+            27,
+            32
+          ],
+          "canvasRect": [
+            180,
+            48,
+            27,
+            32
+          ],
+          "amplitude": 0.0,
+          "periodSeconds": 2.0,
+          "phase": 0.7
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+#include "ZBattle.h"
+
+namespace ZGame
+{
+namespace
+{
+using Spell = FMonkSpell;
+
+bool CanPurify(const FSoldier& T, int32 Tick)
+{
+    return T.Frost.Frozen(Tick) || T.Frost.Chilled(Tick) || T.Poison.Active(Tick) || T.Burn.Active(Tick) || !T.SpellBurns.IsEmpty();
+}
+
+// Built-in AI rule 1012 considers active skills first. Automatic traits run when it finds no cast.
+int32 Priority(const FMonkSpell& S)
+{
+    return (S.Active ? 0 : 10) + (S.Slot == Spell::Heal ? 0 : S.Slot == Spell::Smite ? 1 : 2);
+}
+}
+
+bool FMonkRules::Load(const FRow& Row, bool Advanced)
+{
+    const FRow* Config = nullptr;
+    if (!Row->TryGetObjectField(TEXT("monk"), Config))
+        return false;
+    const auto& Passives = (*Config)->GetObjectField(TEXT("passives"));
+    HPMul = Passives->GetNumberField(TEXT("hpMul"));
+    DefenseMul = Passives->GetNumberField(TEXT("defenseMul"));
+    ReleaseTicks = (*Config)->GetIntegerField(TEXT("releaseTicks"));
+    CastTicks = (*Config)->GetIntegerField(TEXT("castTicks"));
+    if (ReleaseTicks <= 0 || ReleaseTicks >= CastTicks || HPMul < 1 || DefenseMul < 1)
+        return false;
+    Spells.Reset();
+    for (const auto& Value : (*Config)->GetArrayField(TEXT("slots")))
+    {
+        const auto& Entry = Value->AsObject();
+        const auto& Data = Entry->GetObjectField(TEXT("monk"));
+        const auto Effect = Data->GetStringField(TEXT("effect"));
+        FMonkSpell S;
+        S.Slot = Entry->GetIntegerField(TEXT("slot"));
+        if (!Entry->TryGetBoolField(TEXT("active"), S.Active))
+            return false;
+        S.Range = Entry->GetNumberField(TEXT("range"));
+        S.Cooldown = FMath::CeilToInt(Entry->GetNumberField(TEXT("cooldown")) * 10 - 1.e-6);
+        if (S.Slot == Spell::Heal && Effect == TEXT("heal"))
+        {
+            S.Amount = Data->GetNumberField(TEXT("amount"));
+            S.Count = Data->GetIntegerField(TEXT("count"));
+            S.Self = Data->GetBoolField(TEXT("self"));
+            S.Cleanse = Data->GetBoolField(TEXT("cleanse"));
+        }
+        else if (S.Slot == Spell::Ward && Effect == TEXT("ward"))
+        {
+            S.Amount = Data->GetNumberField(TEXT("amount"));
+            S.Duration = FMath::CeilToInt(Data->GetNumberField(TEXT("seconds")) * 10 - 1.e-6);
+            if (S.Duration <= 0)
+                return false;
+        }
+        else if (!Advanced || S.Slot != Spell::Smite || Effect != TEXT("smite"))
+            return false;
+        if (S.Cooldown < 0 || S.Range < 0 || S.Count < 1 || (S.Slot != Spell::Smite && S.Amount <= 0) ||
+            Spells.ContainsByPredicate([&](const FMonkSpell& Other) { return Other.Slot == S.Slot; }))
+            return false;
+        Spells.Add(S);
+    }
+    Spells.Sort([](const FMonkSpell& A, const FMonkSpell& B) { return Priority(A) < Priority(B); });
+    // The shared compiler omits heal/ward when the table turns those AI-only slots off.
+    return !Advanced || Spells.ContainsByPredicate([](const FMonkSpell& S) { return S.Slot == Spell::Smite; });
+}
+
+bool FBattle::MonkTarget(const FSoldier& U, const FSoldier& T, const FMonkSpell& S) const
+{
+    if (T.HP <= 0 || Distance(U.Cell, T.Cell) > S.Range)
+        return false;
+    const auto& Card = Cards[T.Card];
+    if (S.Slot == Spell::Smite)
+        return T.Side != U.Side && !T.Invincible(Tick) && Card.RaceId == 2 && (Card.Rank == 1 || Card.Rank == 2);
+    if (T.Side != U.Side)
+        return false;
+    if (S.Slot == Spell::Ward)
+        return !T.Ward.Active(Tick);
+    const bool Purify = S.Cleanse && Cards[U.Card].BattleStars(U.Side, U.Form) >= 3;
+    return (S.Self || U.Serial != T.Serial) &&
+           (T.HP < MaxHP(T) || (Purify && CanPurify(T, Tick)));
+}
+
+bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
+{
+    auto& Cast = U.Monk;
+    const auto& Card = Cards[U.Card];
+    const auto& Spec = Card.Spec(U.Form);
+    const auto& Rules = Spec.Monk;
+    if (Cast.Slot)
+    {
+        if (Tick < Cast.Start + Rules.CastTicks)
+            return true;
+        if (U.SkillSlot == Cast.Slot)
+            U.SkillSlot = 0;
+        Cast.Slot = 0;
+        Cast.Targets.Reset();
+    }
+    if ((U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
+        return false;
+    const int32 Stars = Card.BattleStars(U.Side, U.Form);
+    for (const auto& S : Rules.Spells)
+    {
+        const bool Directed = Order.Kind == EAIIntent::Cast;
+        if (!Spec.AllowsCast(S.Slot, Stars, Order) || Tick < Cast.Ready(S.Slot))
+            continue;
+
+        // Track only the best N targets. Most spells have a single target even in a crowded fight.
+        TArray<const FSoldier*, TInlineAllocator<2>> Chosen;
+        auto Better = [&](const FSoldier& A, const FSoldier& B)
+        {
+            if (Directed && Order.Target.Kind != EAITarget::None)
+            {
+                auto ChosenByRule = [&](const FSoldier& V)
+                {
+                    return Order.Target.Kind == EAITarget::Cell ? V.Cell == Order.Target.Cell : V.Serial == Order.Target.Id;
+                };
+                if (ChosenByRule(A) != ChosenByRule(B))
+                    return ChosenByRule(A);
+            }
+            if (S.Slot == Spell::Ward && (&A == &U || &B == &U))
+                return &B == &U;
+            if (S.Slot != Spell::Smite)
+            {
+                const float HA = A.HP / MaxHP(A);
+                const float HB = B.HP / MaxHP(B);
+                if (HA != HB)
+                    return HA < HB;
+            }
+            const int32 DA = Distance(U.Cell, A.Cell), DB = Distance(U.Cell, B.Cell);
+            return DA != DB ? DA < DB : A.Serial < B.Serial;
+        };
+        for (const auto& T : Army)
+        {
+            if (!MonkTarget(U, T, S))
+                continue;
+            int32 I = 0;
+            while (I < Chosen.Num() && !Better(T, *Chosen[I]))
+                ++I;
+            if (I < S.Count)
+            {
+                if (Chosen.Num() == S.Count)
+                    Chosen.Pop(EAllowShrinking::No);
+                Chosen.Insert(&T, I);
+            }
+        }
+        if (Chosen.IsEmpty())
+            continue;
+        Cast.Start = Tick;
+        Cast.Slot = S.Slot;
+        Cast.Ready(S.Slot) = Tick + S.Cooldown;
+        for (const auto* T : Chosen)
+            Cast.Targets.Add(S.Slot == Spell::Smite ? T->Cell : T->Serial);
+        U.AimCell = Chosen[0]->Cell;
+        U.PlaySkill(S.Slot, Tick);
+        return true;
+    }
+    return false;
+}
+
+void FBattle::Heal(FSoldier& T, float Amount)
+{
+    const float Gain = FMath::Min(MaxHP(T) - T.HP, Amount);
+    if (T.HP <= 0 || Gain <= 0)
+        return;
+    T.HP += Gain;
+    if (T.HealedAt != Tick)
+        T.Healed = 0;
+    T.Healed += Gain;
+    T.HealedAt = Tick;
+    T.RevealHealth(Tick);
+}
+
+void FBattle::ReleaseMonkCast(FSoldier& U)
+{
+    const auto& Cast = U.Monk;
+    const auto& Card = Cards[U.Card];
+    const auto* S = Card.Spec(U.Form).Monk.Spells.FindByPredicate(
+        [&](const FMonkSpell& Def) { return Def.Slot == Cast.Slot; });
+    if (!S)
+        return;
+    for (int32 I = 0; I < Army.Num(); ++I)
+    {
+        auto& T = Army[I];
+        if (!Cast.Targets.Contains(Cast.Slot == Spell::Smite ? T.Cell : T.Serial) || !MonkTarget(U, T, *S))
+            continue;
+        if (Cast.Slot == Spell::Smite)
+        {
+            // Re-scan the chosen cell at release. Execution bypasses the ward and defense.
+            Strike(I, T.HP, 0, &U, false, INDEX_NONE, true);
+        }
+        else if (Cast.Slot == Spell::Ward)
+            T.Ward = {S->Amount, S->Amount, Tick + S->Duration};
+        else
+        {
+            Heal(T, S->Amount);
+            if (S->Cleanse && Card.BattleStars(U.Side, U.Form) >= 3 && CanPurify(T, Tick))
+            {
+                T.SpellBurns.Reset();
+                T.Poison = T.Burn = {};
+                T.Frost.ChillUntil = INDEX_NONE;
+                // Preserve paused motion time. Staying on hazardous terrain starts a fresh stay next step.
+                if (T.Frost.Frozen(Tick))
+                {
+                    T.Frost.Until = Tick;
+                    T.Frost.Entered = T.Frost.NextFreeze = INDEX_NONE;
+                }
+            }
+        }
+    }
+}
+}

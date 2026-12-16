@@ -1,0 +1,62 @@
+#pragma once
+
+#include "ZBattle.h"
+
+namespace ZGame
+{
+// Heights are in design pixels above the ground, independent of atlas density.
+struct FRunHeights
+{
+    TArray<float> Lift;
+    void Measure(const TArray<FVector2D>& BodyAndFoot);
+    float Offset(float Phase, int32 Index, const TArray<int32>& Ends) const;
+};
+
+// The ready pose is visual only. Extending ActionTrack would lock pathfinding for two seconds.
+struct FAngelStance
+{
+    static constexpr int32 LandDurationMs = 140, RiseDurationMs = 280;
+    int32 LandMs = 0, RiseMs = INDEX_NONE;
+    void Advance(int32 ClockMs, int32 AttackMs, int32 DurationMs, bool Interrupted);
+    float Drop(int32 ClockMs) const;
+    float GroundFraction(int32 ClockMs) const { return FMath::SmoothStep(0.f, 1.f, Drop(ClockMs)); }
+    bool Ready(int32 ClockMs) const { return RiseMs != INDEX_NONE && ClockMs < RiseMs; }
+};
+
+// View state only. The simulation still owns each cell, reservation and arrival tick.
+struct FMarchPose
+{
+    int32 Serial = INDEX_NONE, From = INDEX_NONE, To = INDEX_NONE;
+    int32 Slot = INDEX_NONE, Destination = INDEX_NONE;
+    float Begin = 0, End = 0, FormScale = 1.f;
+    bool Mirrored = false, AttackMirrored = false;
+    float Phase = 0, Cycles = 0;
+    FAngelStance Angel;
+    // A camp arrival leaves a short-lived mark at the first planted foot.
+    static constexpr int32 SpawnDurationMs = 540;
+    int32 SpawnTick = INDEX_NONE;
+    FVector SpawnPoint = FVector::ZeroVector;
+    int32 SpawnAgeMs(int32 NowMs) const { return SpawnTick == INDEX_NONE ? MAX_int32 : NowMs - SpawnTick * 100; }
+    float RunPhase(float Alpha) const { return FMath::Frac(Phase + Cycles * Alpha); }
+    bool Holding = false;
+    bool OnEdge() const { return To != INDEX_NONE; }
+    bool Moving() const { return OnEdge() && !Holding; }
+    FVector Foot(const TArray<FVector>& Centers, const FSoldier& Unit, float Alpha, bool Flying) const;
+    // Keep the original single-unit size, including when sharing or reserving a cell.
+    static constexpr float BaseSize = 1.18f;
+    float Size() const { return BaseSize * FormScale; }
+};
+
+struct FMarch
+{
+    void Reset();
+    void Advance(const FBattle& G, const TArray<FVector>& Centers);
+    const FMarchPose& operator[](int32 I) const { return Poses[I]; }
+
+  private:
+    int32 Tick = INDEX_NONE;
+    TArray<FMarchPose> Poses, Previous;
+    TMap<int32, int32> BySerial;
+    TArray<uint8> Slots;
+};
+}

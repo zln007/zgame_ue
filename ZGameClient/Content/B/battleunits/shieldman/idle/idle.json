@@ -1,0 +1,30 @@
+{
+  "durationMs": [
+    300,
+    300,
+    300,
+    300
+  ],
+  "loop": true,
+  "frameCount": 4,
+  "frames": [
+    "1.png",
+    "2.png",
+    "3.png",
+    "4.png"
+  ],
+  "cropBox": [
+    6,
+    2,
+    69,
+    74
+  ],
+  "textureSize": [
+    63,
+    72
+  ],
+  "spriteOffset": [
+    -0.5,
+    0.0
+  ]
+}

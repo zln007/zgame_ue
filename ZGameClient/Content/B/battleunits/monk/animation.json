@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "unitDirectory": "monk",
+  "package": "hotpatch_package",
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "actions": {
+    "idle": {
+      "durationMs": [
+        360,
+        360,
+        360,
+        360
+      ],
+      "loop": true,
+      "frameCount": 4,
+      "frames": [
+        "1.png",
+        "2.png",
+        "3.png",
+        "4.png"
+      ],
+      "cropBox": [
+        25,
+        13,
+        88,
+        86
+      ],
+      "textureSize": [
+        63,
+        73
+      ],
+      "spriteOffset": [
+        0.5,
+        0.5
+      ],
+      "sourceCanvas": [
+        114,
+        94
+      ],
+      "canvasOrigin": [
+        -18,
+        -12
+      ]
+    },
+    "run": {
+      "durationMs": [
+        80,
+        84,
+        84,
+        88,
+        88,
+        88,
+        84,
+        76
+      ],
+      "loop": true,
+      "frameCount": 8,
+      "frames": [
+        "1.png",
+        "2.png",
+        "3.png",
+        "4.png",
+        "5.png",
+        "6.png",
+        "7.png",
+        "8.png"
+      ],
+      "cropBox": [
+        32,
+        13,
+        90,
+        85
+      ],
+      "textureSize": [
+        58,
+        72
+      ],
+      "spriteOffset": [
+        5.0,
+        1.0
+      ],
+      "sourceCanvas": [
+        114,
+        94
+      ],
+      "canvasOrigin": [
+        -18,
+        -12
+      ]
+    },
+    "attack": {
+      "durationMs": [
+        66,
+        42,
+        45,
+        58,
+        40,
+        36,
+        32,
+        32,
+        54,
+        52,
+        55,
+        35,
+        33,
+        38,
+        52,
+        57,
+        56,
+        70
+      ],
+      "loop": false,
+      "releaseFrame": 9,
+      "releaseTimeMs": 351,
+      "frameCount": 18,
+      "frames": [
+        "1.png",
+        "2.png",
+        "3.png",
+        "4.png",
+        "5.png",
+        "6.png",
+        "7.png",
+        "8.png",
+        "9.png",
+        "10.png",
+        "11.png",
+        "12.png",
+        "13.png",
+        "14.png",
+        "15.png",
+        "16.png",
+        "17.png",
+        "18.png"
+      ],
+      "cropBox": [
+        14,
+        15,
+        111,
+        86
+      ],
+      "textureSize": [
+        97,
+        71
+      ],
+      "spriteOffset": [
+        6.5,
+        -0.5
+      ],
+      "sourceCanvas": [
+        114,
+        94
+      ],
+      "canvasOrigin": [
+        -18,
+        -12
+      ]
+    }
+  }
+}

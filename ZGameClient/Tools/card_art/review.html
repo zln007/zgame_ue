@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>占城大师 · 高清卡牌</title>
+<style>
+*{box-sizing:border-box}body{margin:22px auto;max-width:1620px;padding:0 22px;background:#151224;color:#f4f0ff;font:16px/1.5 system-ui}
+header,nav,section{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{justify-content:space-between}
+h1,h2{color:#ffdd84;font-weight:600;margin:16px 0}h1{font-size:26px;margin:0}h2{font-size:20px}
+small,span,p{color:#bfb4d8;font-size:14px}article{border-top:1px solid #48415d;margin-top:22px}
+.frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:9px}
+.frames a{display:grid;text-decoration:none;text-align:center;border-radius:8px;background:#363248;padding:6px}
+.frames a:first-child{outline:2px solid #e4b45b}img{width:100%;display:block}.frames a:hover{background:#777285}
+#assets{display:grid;grid-template-columns:1fr 1fr;gap:16px}#assets img{max-height:420px;object-fit:contain}
+#controls{margin:12px 0}button,nav a{font:inherit;font-size:14px;padding:6px 12px;cursor:pointer;border:1px solid #544965;background:#2a2440;border-radius:6px;color:#e9deff;text-decoration:none}
+button:hover,nav a:hover,button[aria-pressed=true]{color:#ffde90;border-color:#ffcf60;background:#43324b}
+#picture{max-height:74vh;object-fit:contain}#capture a{cursor:zoom-in}
+.comparisons{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 42px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,256px));gap:6px;text-align:center}
+.pair a{background:#363248;border-radius:10px;padding-bottom:8px;text-decoration:none;overflow:hidden}
+.pair a:last-child{outline:2px solid #e4b45b}.pair a:last-child span{color:#ffdd84}
+@media(max-width:900px){#assets{grid-template-columns:1fr}body{padding:0 12px}.frames{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}}
+</style>
+<header><h1>占城大师 · 高清卡牌</h1><nav><a href="#assets">人物与图标</a><a href="#idle">逐帧核对</a></nav></header>
+<p>__COUNTS__</p>
+__COMPARE__
+<div id="capture" hidden>
+<section id="controls"><button id="mode">切换至移动预览</button></section>
+<a id="full" target="_blank"><img id="picture" alt="游戏截图"></a>
+<p>UE 演示阵容 · 点击截图查看原始尺寸</p>
+</div>
+<div id="assets">
+<a href="Units.png"><h2>兵种与进阶形态</h2><img src="Units.png" alt="兵种总览"></a>
+<a href="Icons.png"><h2>界面图标</h2><img src="Icons.png" alt="高清图标"></a>
+</div>
+<h2 id="idle">待机序列</h2>
+<p>金框内为循环 GIF，点击单帧查看 256 × 256 透明 PNG 原图。下方标注帧号和显示时长。</p>
+__GROUPS__
+<script>
+const shots=__SHOTS__;
+if(shots.length){
+ const byId=id=>document.getElementById(id);
+ const buttons=shots.map(({name},i)=>{
+   const b=document.createElement('button');b.textContent=name;
+   b.onclick=()=>{index=i;display()};byId('controls').appendChild(b);return b;
+ });
+ let index=0,mobile=false;
+ function display(){
+   const s=shots[index],p=mobile?s.mobile:s.desktop;
+   byId('picture').src=p;byId('full').href=p;byId('picture').alt=s.name;
+   byId('mode').textContent=mobile?'切换至桌面预览':'切换至移动预览';
+   buttons.forEach((b,j)=>b.setAttribute('aria-pressed',index===j));
+ }
+ byId('mode').onclick=()=>{mobile=!mobile;display()};
+ display();byId('capture').hidden=false;
+}
+</script>
+</html>

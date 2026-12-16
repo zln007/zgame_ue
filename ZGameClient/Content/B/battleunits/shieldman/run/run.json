@@ -1,0 +1,42 @@
+{
+  "durationMs": [
+    125,
+    83.33333333333333,
+    125,
+    125,
+    83.33333333333333,
+    125
+  ],
+  "loop": true,
+  "sourceCanvas": [
+    76,
+    80
+  ],
+  "canvasOrigin": [
+    0,
+    -4
+  ],
+  "frameCount": 6,
+  "frames": [
+    "1.png",
+    "2.png",
+    "3.png",
+    "4.png",
+    "5.png",
+    "6.png"
+  ],
+  "cropBox": [
+    7,
+    4,
+    66,
+    78
+  ],
+  "textureSize": [
+    59,
+    74
+  ],
+  "spriteOffset": [
+    -1.5,
+    1.0
+  ]
+}

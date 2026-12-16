@@ -1,0 +1,456 @@
+{
+  "style": "地图：像素俯视海岛/草地/浅色石岸；建筑单位UI：原临时卡通素材",
+  "hex": {
+    "R": 42,
+    "tile": [
+      74,
+      84
+    ],
+    "orientation": "pointy-top odd-r"
+  },
+  "count": 44,
+  "assets": [
+    {
+      "category": "tiles",
+      "name": "hex_blue",
+      "size": [
+        113,
+        128
+      ],
+      "desc": "我方像素草地（蓝青窄边）",
+      "path": "assets/sub_package/textures/temp/tiles/hex_blue.png"
+    },
+    {
+      "category": "tiles",
+      "name": "hex_red",
+      "size": [
+        113,
+        128
+      ],
+      "desc": "敌方像素草地（暖红窄边）",
+      "path": "assets/sub_package/textures/temp/tiles/hex_red.png"
+    },
+    {
+      "category": "tiles",
+      "name": "hex_highlight",
+      "size": [
+        113,
+        128
+      ],
+      "desc": "像素黄色可建造边框",
+      "path": "assets/sub_package/textures/temp/tiles/hex_highlight.png"
+    },
+    {
+      "category": "tiles",
+      "name": "hex_ruin",
+      "size": [
+        113,
+        128
+      ],
+      "desc": "像素碎石废墟",
+      "path": "assets/sub_package/textures/temp/tiles/hex_ruin.png"
+    },
+    {
+      "category": "markers",
+      "name": "marker_mine",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "金矿标识 50 金",
+      "path": "assets/sub_package/textures/temp/markers/marker_mine.png"
+    },
+    {
+      "category": "markers",
+      "name": "marker_tower",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "防御塔标识 100 金",
+      "path": "assets/sub_package/textures/temp/markers/marker_tower.png"
+    },
+    {
+      "category": "markers",
+      "name": "marker_barracks_50",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "兵营标识 50 金（1 星）",
+      "path": "assets/sub_package/textures/temp/markers/marker_barracks_50.png"
+    },
+    {
+      "category": "markers",
+      "name": "marker_barracks_100",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "兵营标识 100 金（2 星）",
+      "path": "assets/sub_package/textures/temp/markers/marker_barracks_100.png"
+    },
+    {
+      "category": "markers",
+      "name": "marker_barracks_250",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "兵营标识 250 金（3 星）",
+      "path": "assets/sub_package/textures/temp/markers/marker_barracks_250.png"
+    },
+    {
+      "category": "markers",
+      "name": "marker_mystery",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "? 神秘标识 25 金",
+      "path": "assets/sub_package/textures/temp/markers/marker_mystery.png"
+    },
+    {
+      "category": "buildings",
+      "name": "castle_blue",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "blue 方主城",
+      "path": "assets/sub_package/buildings/castle_blue.png"
+    },
+    {
+      "category": "buildings",
+      "name": "tower_blue",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "blue 方箭塔",
+      "path": "assets/sub_package/buildings/tower_blue.png"
+    },
+    {
+      "category": "buildings",
+      "name": "castle_red",
+      "size": [
+        96,
+        96
+      ],
+      "desc": "red 方主城",
+      "path": "assets/sub_package/buildings/castle_red.png"
+    },
+    {
+      "category": "buildings",
+      "name": "tower_red",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "red 方箭塔",
+      "path": "assets/sub_package/buildings/tower_red.png"
+    },
+    {
+      "category": "buildings",
+      "name": "mine",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "金矿",
+      "path": "assets/sub_package/buildings/mine.png"
+    },
+    {
+      "category": "buildings",
+      "name": "barracks_common",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "common 品级兵营",
+      "path": "assets/sub_package/buildings/barracks_common.png"
+    },
+    {
+      "category": "buildings",
+      "name": "barracks_rare",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "rare 品级兵营",
+      "path": "assets/sub_package/buildings/barracks_rare.png"
+    },
+    {
+      "category": "buildings",
+      "name": "barracks_epic",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "epic 品级兵营",
+      "path": "assets/sub_package/buildings/barracks_epic.png"
+    },
+    {
+      "category": "buildings",
+      "name": "barracks_legend",
+      "size": [
+        72,
+        72
+      ],
+      "desc": "legend 品级兵营",
+      "path": "assets/sub_package/buildings/barracks_legend.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_footman",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U01 步兵 人类 普通 近战",
+      "path": "assets/sub_package/textures/temp/units/unit_footman.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_skeleton",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U02 骷髅兵 亡灵 普通 近战",
+      "path": "assets/sub_package/textures/temp/units/unit_skeleton.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_archer",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U03 弓箭手 人类 稀有 远程",
+      "path": "assets/sub_package/textures/temp/units/unit_archer.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_skeleton_mage",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U04 骷髅法师 亡灵 稀有 远程",
+      "path": "assets/sub_package/textures/temp/units/unit_skeleton_mage.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_knight",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U05 骑士 人类 史诗 近战",
+      "path": "assets/sub_package/textures/temp/units/unit_knight.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_whelp",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U06 幼龙 亡灵 史诗 远程飞行",
+      "path": "assets/sub_package/textures/temp/units/unit_whelp.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_archmage",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U07 大法师 人类 传奇 远程",
+      "path": "assets/sub_package/textures/temp/units/unit_archmage.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_demon",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "U08 大恶魔 亡灵 传奇 近战",
+      "path": "assets/sub_package/textures/temp/units/unit_demon.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_ring_blue",
+      "size": [
+        64,
+        24
+      ],
+      "desc": "blue 方单位脚下阵营圈",
+      "path": "assets/sub_package/textures/temp/units/unit_ring_blue.png"
+    },
+    {
+      "category": "units",
+      "name": "unit_ring_red",
+      "size": [
+        64,
+        24
+      ],
+      "desc": "red 方单位脚下阵营圈",
+      "path": "assets/sub_package/textures/temp/units/unit_ring_red.png"
+    },
+    {
+      "category": "fx",
+      "name": "fx_arrow",
+      "size": [
+        32,
+        32
+      ],
+      "desc": "木杆铁头箭（朝上，运行时旋转）",
+      "path": "assets/sub_package/textures/temp/fx/fx_arrow.png"
+    },
+    {
+      "category": "fx",
+      "name": "fx_fireball",
+      "size": [
+        32,
+        32
+      ],
+      "desc": "火球投射物（朝上）",
+      "path": "assets/sub_package/textures/temp/fx/fx_fireball.png"
+    },
+    {
+      "category": "fx",
+      "name": "fx_meteor",
+      "size": [
+        128,
+        128
+      ],
+      "desc": "大法师陨石（从右上落下）",
+      "path": "assets/sub_package/textures/temp/fx/fx_meteor.png"
+    },
+    {
+      "category": "fx",
+      "name": "fx_hit",
+      "size": [
+        48,
+        48
+      ],
+      "desc": "命中火花",
+      "path": "assets/sub_package/textures/temp/fx/fx_hit.png"
+    },
+    {
+      "category": "fx",
+      "name": "fx_capture",
+      "size": [
+        74,
+        84
+      ],
+      "desc": "格子变色闪光（叠加后淡出）",
+      "path": "assets/sub_package/textures/temp/fx/fx_capture.png"
+    },
+    {
+      "category": "ui",
+      "name": "icon_gold",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "金币图标",
+      "path": "assets/sub_package/textures/temp/ui/icon_gold.png"
+    },
+    {
+      "category": "ui",
+      "name": "icon_timer",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "倒计时图标",
+      "path": "assets/sub_package/textures/temp/ui/icon_timer.png"
+    },
+    {
+      "category": "ui",
+      "name": "btn_artifact_horn",
+      "size": [
+        64,
+        64
+      ],
+      "desc": "神器按钮：冲锋号角",
+      "path": "assets/sub_package/textures/temp/ui/btn_artifact_horn.png"
+    },
+    {
+      "category": "ui",
+      "name": "card_frame_common",
+      "size": [
+        120,
+        150
+      ],
+      "desc": "common 卡框（中间透明放单位图，底部名称条）",
+      "path": "assets/sub_package/textures/temp/ui/card_frame_common.png"
+    },
+    {
+      "category": "ui",
+      "name": "card_frame_rare",
+      "size": [
+        120,
+        150
+      ],
+      "desc": "rare 卡框（中间透明放单位图，底部名称条）",
+      "path": "assets/sub_package/textures/temp/ui/card_frame_rare.png"
+    },
+    {
+      "category": "ui",
+      "name": "card_frame_epic",
+      "size": [
+        120,
+        150
+      ],
+      "desc": "epic 卡框（中间透明放单位图，底部名称条）",
+      "path": "assets/sub_package/textures/temp/ui/card_frame_epic.png"
+    },
+    {
+      "category": "ui",
+      "name": "card_frame_legend",
+      "size": [
+        120,
+        150
+      ],
+      "desc": "legend 卡框（中间透明放单位图，底部名称条）",
+      "path": "assets/sub_package/textures/temp/ui/card_frame_legend.png"
+    },
+    {
+      "category": "ui",
+      "name": "panel_result_win",
+      "size": [
+        600,
+        400
+      ],
+      "desc": "结算面板 胜 利",
+      "path": "assets/sub_package/textures/temp/ui/panel_result_win.png"
+    },
+    {
+      "category": "ui",
+      "name": "panel_result_lose",
+      "size": [
+        600,
+        400
+      ],
+      "desc": "结算面板 失 败",
+      "path": "assets/sub_package/textures/temp/ui/panel_result_lose.png"
+    },
+    {
+      "category": "bg",
+      "name": "bg_battle",
+      "size": [
+        750,
+        1334
+      ],
+      "desc": "俯视像素海水底图，运行时地图大小和岸沿来自MapInfo配置",
+      "path": "assets/sub_package/textures/temp/bg/bg_battle.png"
+    }
+  ],
+  "terrainSource": "outputs/pixel-map/terrain-atlas-source.png",
+  "terrainImporter": "tools/import_pixel_terrain.py"
+}

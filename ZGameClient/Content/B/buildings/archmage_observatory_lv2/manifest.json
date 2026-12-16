@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 2,
+  "career": 1007,
+  "level": 2,
+  "canvas": 256,
+  "footY": 244,
+  "base": "buildings/archmage_observatory_lv2/body",
+  "texture": "buildings/archmage_observatory_lv2/light",
+  "atlasSize": [
+    148,
+    68
+  ],
+  "sourceTransform": [
+    0.255859375,
+    -3,
+    0
+  ],
+  "pieces": [
+    {
+      "name": "halo",
+      "rect": [
+        3,
+        3,
+        29,
+        29
+      ],
+      "sourceRect": [
+        -56,
+        -56,
+        112,
+        112
+      ]
+    },
+    {
+      "name": "orb",
+      "rect": [
+        36,
+        3,
+        14,
+        14
+      ],
+      "sourceRect": [
+        -28,
+        -28,
+        56,
+        56
+      ]
+    },
+    {
+      "name": "eyes",
+      "rect": [
+        3,
+        36,
+        16,
+        11
+      ],
+      "sourceRect": [
+        594,
+        571,
+        64,
+        44
+      ]
+    },
+    {
+      "name": "pages",
+      "rect": [
+        53,
+        3,
+        90,
+        59
+      ],
+      "sourceRect": [
+        347,
+        240,
+        352,
+        232
+      ]
+    }
+  ],
+  "cycleSeconds": 4,
+  "updateHz": 30,
+  "imageCount": 2,
+  "sequenceFrameCount": 0
+}

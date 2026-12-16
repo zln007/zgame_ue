@@ -1,0 +1,169 @@
+{
+  "name": "charge",
+  "schemaVersion": 1,
+  "sourceUnit": "ghost",
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "attackFrames": 6,
+  "sockets": [
+    [
+      45.25,
+      43.91
+    ],
+    [
+      43.34,
+      46.47
+    ],
+    [
+      42.13,
+      47.41
+    ],
+    [
+      42.2,
+      48.13
+    ],
+    [
+      44.92,
+      47.51
+    ],
+    [
+      59.44,
+      38.7
+    ]
+  ],
+  "ballDiameter": [
+    7,
+    10,
+    13,
+    16,
+    19,
+    23
+  ],
+  "glowRadius": [
+    12,
+    15,
+    18,
+    21,
+    24,
+    32
+  ],
+  "glowColor": [
+    150,
+    240,
+    255
+  ],
+  "source": "SrcTexture/特效/幽灵球/image.png",
+  "note": "鬼魂（2003）attack 蓄力特效：第 1~5 帧胸口由小变大，第 6 帧（出手）落到双掌前；运行时按 attack 帧索引同步 sockets，播到出手帧后隐藏，弹道交给 effect/orb。orb 画在兵身之上，glow 叠在 orb 之上。",
+  "layerOrder": {
+    "orb": "在兵身之上（Icon 之上）",
+    "glow": "叠在 orb 之上"
+  },
+  "layers": {
+    "orb": {
+      "file": "orb.png",
+      "columns": 6,
+      "rows": 1,
+      "cellWidth": 40,
+      "cellHeight": 40,
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "frame": 2,
+          "x": 40,
+          "y": 0,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "frame": 3,
+          "x": 80,
+          "y": 0,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "frame": 4,
+          "x": 120,
+          "y": 0,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "frame": 5,
+          "x": 160,
+          "y": 0,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "frame": 6,
+          "x": 200,
+          "y": 0,
+          "w": 40,
+          "h": 40
+        }
+      ]
+    },
+    "glow": {
+      "file": "glow.png",
+      "columns": 6,
+      "rows": 1,
+      "cellWidth": 64,
+      "cellHeight": 64,
+      "cells": [
+        {
+          "frame": 1,
+          "x": 0,
+          "y": 0,
+          "w": 64,
+          "h": 64
+        },
+        {
+          "frame": 2,
+          "x": 64,
+          "y": 0,
+          "w": 64,
+          "h": 64
+        },
+        {
+          "frame": 3,
+          "x": 128,
+          "y": 0,
+          "w": 64,
+          "h": 64
+        },
+        {
+          "frame": 4,
+          "x": 192,
+          "y": 0,
+          "w": 64,
+          "h": 64
+        },
+        {
+          "frame": 5,
+          "x": 256,
+          "y": 0,
+          "w": 64,
+          "h": 64
+        },
+        {
+          "frame": 6,
+          "x": 320,
+          "y": 0,
+          "w": 64,
+          "h": 64
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "directories": {
+    "shieldman": "hotpatch_package",
+    "shieldman_v2": "hotpatch_package",
+    "archer": "hotpatch_package",
+    "archer_v2": "hotpatch_package",
+    "pikeman": "hotpatch_package",
+    "pikeman_v2": "hotpatch_package",
+    "monk": "hotpatch_package",
+    "monk_v2": "hotpatch_package",
+    "deathsworn": "hotpatch_package",
+    "deathsworn_v2": "hotpatch_package",
+    "knight": "hotpatch_package",
+    "knight_v2": "hotpatch_package",
+    "archmage": "hotpatch_package",
+    "archmage_v2": "hotpatch_package",
+    "angel": "hotpatch_package",
+    "angel_v2": "hotpatch_package",
+    "oni_samurai": "hotpatch_package",
+    "oni_samurai_v2": "hotpatch_package",
+    "skeleton": "hotpatch_package",
+    "skeleton_v2": "hotpatch_package",
+    "zombie": "hotpatch_package",
+    "zombie_v2": "hotpatch_package",
+    "ghost": "hotpatch_package",
+    "ghost_v2": "hotpatch_package",
+    "gargoyle": "hotpatch_package",
+    "gargoyle_v2": "hotpatch_package",
+    "vampire": "hotpatch_package",
+    "vampire_v2": "hotpatch_package"
+  },
+  "skillDirectories": {
+    "shieldman_v2": "hotpatch_package"
+  }
+}

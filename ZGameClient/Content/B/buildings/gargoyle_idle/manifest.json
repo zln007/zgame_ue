@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "artRevision": "gargoyle-idle-v1",
+  "canvas": 256,
+  "footY": 244,
+  "frameCount": 4,
+  "imageCount": 3,
+  "texture": "buildings/gargoyle_idle/idle",
+  "atlasSize": [
+    520,
+    520
+  ],
+  "rects": [
+    [
+      2,
+      2,
+      256,
+      256
+    ],
+    [
+      262,
+      2,
+      256,
+      256
+    ],
+    [
+      2,
+      262,
+      256,
+      256
+    ],
+    [
+      262,
+      262,
+      256,
+      256
+    ]
+  ],
+  "pathMatch": [
+    "buildings/low/2_7_2_lv1",
+    "buildings/low/2_7_2_lv2"
+  ],
+  "sequence": [
+    0,
+    1,
+    2,
+    3,
+    2,
+    1,
+    0
+  ],
+  "durationMs": [
+    1100,
+    350,
+    550,
+    350,
+    450,
+    350,
+    850
+  ],
+  "cycleMs": 4000,
+  "decorativeOnly": true,
+  "combatUnit": false,
+  "staticPose": 0
+}

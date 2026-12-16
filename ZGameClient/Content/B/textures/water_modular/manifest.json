@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "parts": 6,
+  "combinationsStored": 0,
+  "dimensions": [
+    224,
+    192
+  ],
+  "directions": [
+    "NE",
+    "E",
+    "SE",
+    "SW",
+    "W",
+    "NW"
+  ],
+  "binary": "WaterParts",
+  "format": "WSM2:20byte header+baseRGBA+6 landDistanceQ8/biasedWaterlineQ8/RGB/moving/coast/alpha records10",
+  "cornerJoin": "v28 static rock and v27 straight bank fields preserved; v29 foam-only boundary distance/type and coherent pulse join across water tiles",
+  "runtimeCache": "on-demand at map creation; released with renderer",
+  "waterPeriod": 8,
+  "foamPeriod": 4,
+  "bankStyle": {
+    "revision": "continuous-joint-rock-v28",
+    "wallLayerRevision": "normalized-plane-depth-v28",
+    "wallDepthRule": "clip(max((plane-BANK_CAP)/planeHeight),0,1); normalize before selection; crest and toe unchanged",
+    "faceStyle": "white top shoulder / gray-white angular chipped rock planes / short kinked fissures / wet rock toe",
+    "coverageRule": "solid E over NE and solid W over NW inside Y22to66 after crest selection; otherwise minimum signed waterline; no water/AA over solid rock",
+    "material": "white-limestone",
+    "detailStyle": "sparse hand-painted angular planes, short kinked cracks, no masonry grid or granular noise",
+    "rockTextureRevision": "chipped-planes-v17",
+    "rockTextureScope": "RGB only; static cliff face",
+    "perspectiveRevision": "straight-visible-v27",
+    "nearShallowVisibility": "deep RGB inside20px, fade20to26px; selected visible far toe only locally exempt within8px, fade8to12px; actual near rim clearance0.5to2px",
+    "nearWaveHighlightFadeDesignPx": [
+      18,
+      24
+    ],
+    "foamVisibility": "v29 B=far/A=side boundary blend, physical E/W toe continues across water edges without local22to66Y gate; SE/SW hidden; bedAlpha owns coverage",
+    "runtimeShoreChannels": "R=moving,G=toe-distance/24,B=far-foam,A=E/W-straight-foam",
+    "rightFoamAnimation": "4-second broken contact pulse; no constant rim; no near-wave highlight exemption",
+    "nearRimRgb": [
+      246,
+      248,
+      243
+    ],
+    "nearFaceRgb": [
+      184,
+      201,
+      211
+    ],
+    "nearFaceRetain": 0.82,
+    "shoreGeometry": "max of six shifted supporting planes; miter joins; no Euclidean circular endpoint caps",
+    "foamShaderBaseline": "v29 coherent side/far contact pulse; ordinary wavelet formula unchanged",
+    "foamRevision": "continuous-cross-tile-v29",
+    "sideFoamRevision": "short-side-contact-v30",
+    "sideShallowRevision": "authored-side-shelf-v32",
+    "sideShallowJoinRevision": "lower-join-hidden-v33",
+    "sideShallowJoinRule": "W+SW hides left water-side shelf; E+SE hides right water-side shelf; upper joins keep authored shelf; foam/rock/coverage unchanged",
+    "sideShallowRule": "reuse original paint_water RGB from enabled shore parts; identical diagonal shelf palette93/183/223-mid48/156/210-deep35/128/190, depth smoothstep0to20; boundary-side weights not foam A; rock/coverage/foam unchanged",
+    "sideFoamRule": "add broken water-side contact wash; 2.05px falloff; shared phase; only A-positive visible side shore; rock and ordinary waves unchanged",
+    "foamDistanceRule": "Euclidean distance to unchanged mitered shore polygons for foam only; boundary type mix within6px; no tile-local Y cutoff",
+    "foamSideTintRule": "pure moving water on true side toes stays deep blue, fade20to26px; static rock RGB and sprite alpha unchanged",
+    "rockFacetCountPerPeriod": 4,
+    "rockFissureCountPerPeriod": 3,
+    "detailPeriodDesignPx": 37,
+    "rockUpperRgb": [
+      240,
+      242,
+      236
+    ],
+    "rockMiddleRgb": [
+      194,
+      207,
+      211
+    ],
+    "rockLowerRgb": [
+      150,
+      172,
+      185
+    ],
+    "rockFootRgb": [
+      67,
+      100,
+      120
+    ],
+    "heightRangeDesignPx": [
+      8,
+      30
+    ],
+    "capWidthDesignPx": 1.65,
+    "contactShadowWidthDesignPx": 4.5,
+    "contactShadowStrength": 0.4,
+    "rimRevision": "thin-v12",
+    "rimHighlightWidthDesignPx": 0.7,
+    "rimHighlightRgb": [
+      246,
+      248,
+      243
+    ],
+    "rimColorRevision": "uniform-six-direction-v34",
+    "rimColorRule": "constant rimHighlightRgb on all six rims; unchanged0.70px highlight/AA profile; directional shading applies only to cliff face",
+    "sideShallowSoftRevision": "water-rgb-feather-v35",
+    "sideShallowSoftRule": "creation-time normalized pure-water RGB binomial feather radius8designpx; visible side only; hidden lower joins, rock, AA, alpha, foam unchanged",
+    "shallowJointRevision": "own-side-cross-tile-v36",
+    "shallowJointRule": "lower-join hide applies only to own W/E authored segment, not NE/NW continuation; visible far+side water RGB blended continuously before feather; geometry/foam unchanged"
+  }
+}

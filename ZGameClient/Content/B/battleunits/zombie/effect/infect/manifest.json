@@ -1,0 +1,314 @@
+{
+  "name": "infect",
+  "schemaVersion": 1,
+  "buffId": 105,
+  "sourceUnit": "zombie",
+  "package": "hotpatch_package",
+  "decorativeOnly": true,
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "canvas": [
+    96,
+    120
+  ],
+  "exportScale": 1,
+  "origin": {
+    "x": 48.0,
+    "y": 104.0,
+    "note": "feet centre of the unit in the uncropped canvas pixels (y down); 1x logical origin = (48, 104). Each layer is cropped to the pixels it uses, so use layers.<name>.origin inside that layer's own cell."
+  },
+  "note": "Looping infection status on the target unit: slime strands dripping from head / shoulders, slime patches, falling drops, rising bubbles, ground slime pool and toxic mist behind the unit. Reproduces the loop of SrcTexture/特效/感染/image.gif; no burst.",
+  "frameMs": 90,
+  "frames": 16,
+  "durationMs": 1440,
+  "layerOrder": {
+    "back": "behind the unit (ground slime pool + toxic mist)",
+    "front": "in front of the unit (slime cap, strands, patches, drops, bubbles)"
+  },
+  "layers": {
+    "back": {
+      "file": "back.png",
+      "columns": 4,
+      "rows": 4,
+      "cellWidth": 86,
+      "cellHeight": 115,
+      "origin": {
+        "x": 44.0,
+        "y": 104.0
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "index": 0,
+          "x": 0,
+          "y": 0,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 2,
+          "index": 1,
+          "x": 86,
+          "y": 0,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 3,
+          "index": 2,
+          "x": 172,
+          "y": 0,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 4,
+          "index": 3,
+          "x": 258,
+          "y": 0,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 5,
+          "index": 4,
+          "x": 0,
+          "y": 115,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 6,
+          "index": 5,
+          "x": 86,
+          "y": 115,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 7,
+          "index": 6,
+          "x": 172,
+          "y": 115,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 8,
+          "index": 7,
+          "x": 258,
+          "y": 115,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 9,
+          "index": 8,
+          "x": 0,
+          "y": 230,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 10,
+          "index": 9,
+          "x": 86,
+          "y": 230,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 11,
+          "index": 10,
+          "x": 172,
+          "y": 230,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 12,
+          "index": 11,
+          "x": 258,
+          "y": 230,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 13,
+          "index": 12,
+          "x": 0,
+          "y": 345,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 14,
+          "index": 13,
+          "x": 86,
+          "y": 345,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 15,
+          "index": 14,
+          "x": 172,
+          "y": 345,
+          "w": 86,
+          "h": 115
+        },
+        {
+          "frame": 16,
+          "index": 15,
+          "x": 258,
+          "y": 345,
+          "w": 86,
+          "h": 115
+        }
+      ]
+    },
+    "front": {
+      "file": "front.png",
+      "columns": 4,
+      "rows": 4,
+      "cellWidth": 67,
+      "cellHeight": 102,
+      "origin": {
+        "x": 34.0,
+        "y": 101.0
+      },
+      "cells": [
+        {
+          "frame": 1,
+          "index": 0,
+          "x": 0,
+          "y": 0,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 2,
+          "index": 1,
+          "x": 67,
+          "y": 0,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 3,
+          "index": 2,
+          "x": 134,
+          "y": 0,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 4,
+          "index": 3,
+          "x": 201,
+          "y": 0,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 5,
+          "index": 4,
+          "x": 0,
+          "y": 102,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 6,
+          "index": 5,
+          "x": 67,
+          "y": 102,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 7,
+          "index": 6,
+          "x": 134,
+          "y": 102,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 8,
+          "index": 7,
+          "x": 201,
+          "y": 102,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 9,
+          "index": 8,
+          "x": 0,
+          "y": 204,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 10,
+          "index": 9,
+          "x": 67,
+          "y": 204,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 11,
+          "index": 10,
+          "x": 134,
+          "y": 204,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 12,
+          "index": 11,
+          "x": 201,
+          "y": 204,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 13,
+          "index": 12,
+          "x": 0,
+          "y": 306,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 14,
+          "index": 13,
+          "x": 67,
+          "y": 306,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 15,
+          "index": 14,
+          "x": 134,
+          "y": 306,
+          "w": 67,
+          "h": 102
+        },
+        {
+          "frame": 16,
+          "index": 15,
+          "x": 201,
+          "y": 306,
+          "w": 67,
+          "h": 102
+        }
+      ]
+    }
+  }
+}
