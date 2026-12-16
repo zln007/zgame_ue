@@ -49,7 +49,7 @@ bool FZSkeletonTest::RunTest(const FString&)
         G.Army[0].Next = Cell + 1;
         G.Step();
         TestEqual(TEXT("1008 changes actual travel only at four stars"),
-                  G.Army[0].Progress, Stars == 4 ? .143f : .13f, .0001f);
+                  G.Army[0].Progress, (Stars == 4 ? 1.43f : 1.3f) * BattleTime::Seconds, .0001f);
     }
 
     Reset(4);
@@ -59,9 +59,13 @@ bool FZSkeletonTest::RunTest(const FString&)
     Camp.Side = 0;
     Camp.Card = Index;
     Camp.HP = Camp.MaxHP = Card.BuildingHP;
-    Camp.Timer = Card.Spawn;
+    G.Deck[0] = G.Deck[1];
+    G.Gold[0] = Card.CampUpgradePrice;
+    if (!G.Upgrade(0, Cell).IsEmpty())
+        return false;
+    Camp.Timer = Card.AdvancedSpec.Spawn;
     G.Step();
-    if (!TestTrue(TEXT("Normal camp honors the player's breakthrough"),
+    if (!TestTrue(TEXT("Upgraded camp produces a skeleton warrior"),
                   G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced))
         return false;
     const auto& Warrior = Card.Spec(G.Army[0].Form);

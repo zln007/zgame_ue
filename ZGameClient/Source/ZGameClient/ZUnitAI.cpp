@@ -42,7 +42,11 @@ bool Debuff(const FSoldier& U, int32 Id, int32 Now)
     case 101: return U.Burn.Active(Now) || !U.SpellBurns.IsEmpty();
     case 102: return U.Frost.Frozen(Now);
     case 104: return U.Poison.Active(Now);
+    case 105: return U.Infection.Active(Now);
+    case 107: return U.Diseased(Now);
     case 108: return U.Frost.OnIce() || U.Frost.Chilled(Now);
+    case 119: return U.Bats.Active(Now);
+    case 118: return U.Sealed(Now);
     default: return false;
     }
 }
@@ -55,6 +59,10 @@ ECastMode FUnitSpec::CastMode(int32 Slot, int32 Stars) const
     if (Slot < 1 || Slot > 6 || (Slot <= 4 && Slot > Stars))
         return ECastMode::Unavailable;
     auto Native = [](bool Active) { return Active ? ECastMode::AI : ECastMode::Automatic; };
+    if (Slot == Vampire.Slot || (Slot == 6 && Vampire.Revive > 0))
+        return ECastMode::Automatic;
+    if ((Slot == 5 && Gargoyle.Duration) || Slot == Ghost.SealSlot)
+        return ECastMode::AI;
     if (Fireball.Enabled())
     {
         if (Slot == Blizzard.Slot)
@@ -124,7 +132,7 @@ void FUnitBrain::Scan()
     if (Scanned)
         return;
     Scanned = true;
-    const float Range = FMath::Max(1.f, G.Cards[U.Card].Spec(U.Form).Range);
+    const float Range = FMath::Max(1.f, G.AttackRange(U));
     const FVector Position = G.UnitPosition(U);
     for (int32 I = 0; I < G.Army.Num(); ++I)
     {
@@ -155,7 +163,7 @@ bool FUnitBrain::Condition(const FAIRef& R)
     auto& T = State.Selected;
     auto Gain = [&](const FSoldier& V)
     {
-        return (!V.Side && G.Tick < G.Haste) || V.Ward.Active(G.Tick) || V.Invincible(G.Tick) || V.Angel.Sword(G.Tick) ||
+        return (G.Tick >= 0 && G.Tick < G.HasteEnd(V.Side)) || V.Ward.Active(G.Tick) || V.Invincible(G.Tick) || V.Angel.Sword(G.Tick) ||
                V.Mage.Marks(G.Tick) > 0 || G.ArcaneAura(V) > 0;
     };
     switch (Id)
@@ -194,7 +202,7 @@ bool FUnitBrain::Condition(const FAIRef& R)
         if (R.A && R.A != S.Slot)
             continue;
         const int32 Remaining = FMath::Max(0, S.ReadyAt - G.Tick);
-        const bool Ready = !Remaining && S.TargetCount() > 0 && (R.A || S.DefaultReady);
+        const bool Ready = !U.Sealed(G.Tick) && !Remaining && S.TargetCount() > 0 && (R.A || S.DefaultReady);
         const float Percent = S.Cooldown > 0 ? 100.f * Remaining / S.Cooldown : 0.f;
         if ((Id == 21 && Ready) || (Id == 22 && !Ready) || (Id == 23 && Percent >= R.B) ||
             (Id == 24 && Percent < R.B) || (Id == 27 && S.TargetCount() < R.B) ||
@@ -247,7 +255,7 @@ bool FUnitBrain::Matches(const FAIRef& R, int32 Cell) const
     return false;
 }
 
-FAITarget FUnitBrain::Pick(const FAIRef& R, const FAIAbility* Skill)
+FAITarget FUnitBrain::Pick(const FAIRef& R, const FAIAbility* Skill, bool Attack)
 {
     auto Random = [&](int32 Count) { return G.UnitRandom.RandRange(0, Count - 1); };
     if (R.Id >= 12)
@@ -256,7 +264,7 @@ FAITarget FUnitBrain::Pick(const FAIRef& R, const FAIAbility* Skill)
         {
             return Cell >= 0 && (!Skill || Skill->Cells.Contains(Cell) || Skill->Eligible.ContainsByPredicate([&](int32 I) { return G.Army[I].Cell == Cell; }));
         };
-        const int32 Range = Skill ? int32(Skill->Range) : FMath::Max(1, int32(G.Cards[U.Card].Spec(U.Form).Range));
+        const int32 Range = Skill ? int32(Skill->Range) : FMath::Max(1, int32(G.AttackRange(U)));
         if (R.Id == 13 || R.Id == 16)
         {
             const int32 Cell = R.Id == 13 ? State.SelectedCell : U.Cell;
@@ -270,6 +278,7 @@ FAITarget FUnitBrain::Pick(const FAIRef& R, const FAIAbility* Skill)
                 continue;
             if (R.Id >= 17 && !G.Tiles[Cell].Occupants.ContainsByPredicate([&](int32 I)
                 { const auto& V = G.Army[I]; return &V != &U && V.HP > 0 && (V.Side == U.Side || !V.Invincible(G.Tick)) &&
+                    (!Attack || G.CanAttack(U, V)) &&
                     (V.Side != U.Side) == (R.Id <= 18); }))
                 continue;
             Options.Add(Cell);
@@ -302,9 +311,17 @@ FAITarget FUnitBrain::Pick(const FAIRef& R, const FAIAbility* Skill)
             Candidates.Add(UnitTarget(G, U, I));
         Candidates.Sort(Nearer);
     }
+    else if (Attack)
+    {
+        // Keep the full scan for count conditions. Only the attack selector filters immunity.
+        Scan();
+        for (const auto& T : Enemies)
+            if (T.Kind != Kind::Unit || G.CanAttack(U, G.Army[T.Index]))
+                Candidates.Add(T);
+    }
     else
         Scan();
-    const auto& Pool = Skill ? Candidates : Enemies;
+    const auto& Pool = Skill || Attack ? Candidates : Enemies;
     if (Pool.IsEmpty())
         return {};
     if (R.Id == 1)
@@ -333,9 +350,9 @@ bool FUnitBrain::Approach(FAIOrder& Order)
     if (!Valid(T))
         return false;
     const auto* Other = T.Kind == Kind::Unit ? &G.Army[T.Index] : nullptr;
-    if (Other && Other->Side == U.Side)
+    if (Other && !G.CanAttack(U, *Other))
         return false;
-    const float Range = G.Cards[U.Card].Spec(U.Form).Range;
+    const float Range = G.AttackRange(U);
     const float Reach = Other ? Range : FMath::Max(1.f, Range);
     const bool Stand = G.Tiles[U.Cell].Site == ESite::Empty;
     Order.Step = INDEX_NONE;
@@ -398,6 +415,8 @@ FAIOrder FUnitBrain::Resolve(const FAIRule& Rule, const FAIRef& A)
     }
     if (A.Id == 1)
     {
+        if (U.Sealed(G.Tick))
+            return {};
         Gather();
         for (const auto& S : Abilities)
         {
@@ -421,7 +440,7 @@ FAIOrder FUnitBrain::Resolve(const FAIRule& Rule, const FAIRef& A)
         }
         return {};
     }
-    auto T = Rule.Target.Id || A.Id == 3 ? Pick(Rule.Target) : FAITarget{};
+    auto T = Rule.Target.Id || A.Id == 3 ? Pick(Rule.Target, nullptr, A.Id == 3) : FAITarget{};
     if (Rule.Target.Id && T.Kind == Kind::None)
         return {};
     const int32 SelectedCell = T.Kind == Kind::Cell ? T.Cell : -1;
@@ -434,7 +453,7 @@ FAIOrder FUnitBrain::Resolve(const FAIRule& Rule, const FAIRef& A)
             for (int32 I : G.Tiles[SelectedCell].Occupants)
             {
                 const auto& V = G.Army[I];
-                if (V.Side == U.Side || V.HP <= 0 || V.Invincible(G.Tick))
+                if (!G.CanAttack(U, V))
                     continue;
                 const auto Candidate = UnitTarget(G, U, I);
                 if (T.Kind == Kind::None || Nearer(Candidate, T))
@@ -458,14 +477,14 @@ FAIOrder FUnitBrain::Resolve(const FAIRule& Rule, const FAIRef& A)
 
 FAIOrder FUnitBrain::Fallback()
 {
-    const float Range = G.Cards[U.Card].Spec(U.Form).Range;
+    const float Range = G.AttackRange(U);
     if (U.Next >= 0 && Range <= 0)
         return {};
     FPool Pool;
     for (int32 I = 0; I < G.Army.Num(); ++I)
     {
         const auto& V = G.Army[I];
-        if (V.Side == U.Side || V.HP <= 0 || V.Invincible(G.Tick))
+        if (!G.CanAttack(U, V))
             continue;
         const auto T = UnitTarget(G, U, I);
         if (T.Distance <= FMath::Max(2.f, Range) + Eps)
@@ -528,6 +547,8 @@ FAIOrder FUnitBrain::Decide(bool IsDead)
             const auto& Action = Rule.Actions[State.Action];
             Keep = Action.Id == 5 || Matches(Action, Order.Target.Cell);
         }
+        if (Keep && Order.Kind == Intent::Cast && U.Sealed(G.Tick))
+            Keep = false;
         if (Keep && Order.Kind == Intent::Cast)
         {
             Gather();
@@ -562,7 +583,7 @@ FAIOrder FUnitBrain::Decide(bool IsDead)
             if (Trigger.Id == 5)
             {
                 const uint32 Mask = 1u << I;
-                if ((State.Fired & Mask) || G.Tick - State.Born < Trigger.A * 10)
+                if ((State.Fired & Mask) || G.Tick - State.Born < Trigger.A * BattleTime::Hz)
                     continue;
                 State.Fired |= Mask;
             }
@@ -583,12 +604,42 @@ FAIOrder FUnitBrain::Decide(bool IsDead)
                 State.Action = J;
                 State.Order = Order;
                 State.Left = Mod.Id == 4 ? Mod.A : -1;
-                State.Until = Mod.Id == 2 ? G.Tick + Mod.A * 10 : -1;
+                State.Until = Mod.Id == 2 ? G.Tick + Mod.A * BattleTime::Hz : -1;
             }
             return Record(I, Order);
         }
     }
     return Dead ? FAIOrder{} : Record(-1, Fallback());
+}
+
+void FUnitBrain::Run()
+{
+    const bool Choose = State.NextDecision < 0 || G.Tick >= State.NextDecision;
+    FAIOrder Action;
+    if (Choose)
+    {
+        State.NextDecision = G.Tick + BattleTime::DecisionPeriod;
+        Action = Decide();
+        State.Plan = Action;
+    }
+    else
+    {
+        Action = State.Plan;
+        // Recheck range, reservation and serial after movement, deaths or a change of allegiance.
+        // No target picking, rule evaluation or new AI random roll on the intermediate step.
+        if (Action.Kind == Intent::Attack && !Approach(Action))
+            Action = {};
+        if (Action.Kind == Intent::Move && !G.Tiles.IsValidIndex(Action.Target.Cell))
+            Action = {};
+    }
+    const EAIOutcome Result = G.Execute(U, Action, Choose);
+    // A continuing move/attack can land on either step. A hold counts once per decision.
+    if (Choose || ((Action.Kind == Intent::Move || Action.Kind == Intent::Attack) && Result != EAIOutcome::None))
+        Report(Result);
+    if (Action.Kind == Intent::Cast || Result == EAIOutcome::Invalid || Result == EAIOutcome::Arrived ||
+        Result == EAIOutcome::Cast || (State.Locked < 0 && Program.Rules.IsValidIndex(State.Current) &&
+        Program.Rules[State.Current].Modifier.Id && Result == EAIOutcome::Attacked))
+        State.Plan = {};
 }
 
 void FUnitBrain::Report(EAIOutcome Result)
@@ -602,7 +653,7 @@ void FUnitBrain::Report(EAIOutcome Result)
     if (Mod.Id == 3 && Effective)
     {
         State.Cooldowns.SetNumZeroed(Program.Rules.Num());
-        State.Cooldowns[State.Current] = G.Tick + Mod.A * 10;
+        State.Cooldowns[State.Current] = G.Tick + Mod.A * BattleTime::Hz;
     }
     if (State.Locked == State.Current &&
         (Result == E::Invalid || (Mod.Id == 1 && (Result == E::Arrived || Result == E::Cast)) ||
@@ -620,9 +671,26 @@ void FUnitBrain::Gather()
     Gathered = true;
     const auto& Card = G.Cards[U.Card];
     const auto& C = Card.Spec(U.Form);
-    const int32 Stars = Card.BattleStars(U.Side, U.Form);
+    const int32 Stars = Card.BattleStars(U.RosterSide(), U.Form);
     const bool CanStart = Dead || ((U.Next < 0 || U.HoldEdge) && !G.MovementLocked(U));
     auto Active = [&](int32 Slot) { return C.CastMode(Slot, Stars) == ECastMode::AI; };
+    if (C.Gargoyle.Duration && Active(5))
+    {
+        auto& S = Abilities.Add_GetRef({5, U.StoneReady, C.Gargoyle.Cooldown, 0, false});
+        S.DefaultReady = U.HP * 100 < G.MaxHP(U) * C.Gargoyle.Trigger;
+        if (!Dead && G.CanLand(U))
+            S.Eligible.Add(int32(&U - G.Army.GetData()));
+        return;
+    }
+    if (C.Ghost.SealSlot && Active(C.Ghost.SealSlot))
+    {
+        auto& S = Abilities.Add_GetRef({C.Ghost.SealSlot, U.SealReady, C.Ghost.Cooldown, C.Range, false});
+        if (CanStart)
+            for (int32 I = 0; I < G.Army.Num(); ++I)
+                if (G.SealTarget(U, G.Army[I]))
+                    S.Eligible.Add(I);
+        return;
+    }
     if (C.Bomber.Enabled() || C.ChargeMs)
     {
         const int32 Slot = C.Bomber.Enabled() ? (Dead ? FBomberRules::OnDeath : C.Bomber.LiveSlot(Stars)) : C.Cavalry.Slot;
@@ -703,8 +771,11 @@ void FUnitBrain::OnDeath()
     FSoldier Source{U.Side, U.Card, U.Cell, U.Home, 0};
     Source.Serial = U.Serial;
     Source.Form = U.Form;
+    Source.PossessedAt = U.PossessedAt;
     const auto& C = G.Cards[U.Card].Spec(U.Form);
-    if (C.Angel.Enabled() && G.TryAngelCast(Source, Order))
+    if (C.Ghost.SealSlot)
+        G.TrySeal(Source, Order);
+    else if (C.Angel.Enabled() && G.TryAngelCast(Source, Order))
         G.ReleaseAngelCast(Source);
     else if (C.Id == 1004 && G.TryMonkCast(Source, Order))
         G.ReleaseMonkCast(Source);

@@ -87,7 +87,7 @@ bool FZUnitMotionTest::RunTest(const FString&)
                         return false;
                     for (int32 S : Skill.Slots)
                     {
-                        U.PlaySkill(S, -30, Skill.Finish);
+                        U.PlaySkill(S, -BattleTime::Countdown, Skill.Finish);
                         TestEqual(*Dir, C.Sample(U, Moving, 0, 0, 0).Track, K);
                     }
                 }
@@ -145,7 +145,7 @@ bool FZUnitCueTest::RunTest(const FString&)
                 G.Army[0].Cell = G.Tiles[Cell].Adjacent[0];
                 G.Army[0].Next = Cell;
                 G.Army[0].Progress = .999f;
-                G.Army[0].ChargeTicks = Spec.ChargeMs / 100 - 1;
+                G.Army[0].ChargeTicks = Spec.ChargeMs / BattleTime::Ms - 1;
                 G.Step();
                 TestEqual(TEXT("Charge loop on approach"), G.Army[0].SkillSlot, 5);
             }
@@ -158,12 +158,12 @@ bool FZUnitCueTest::RunTest(const FString&)
                     G.Step();
                 TestNull(TEXT("Bomber removed on time"), G.Soldier(1));
                 TestEqual(TEXT("Detonation still visible"), G.TerminalAttacks.Num(), 1);
-                for (int32 I = 0; I < 12; ++I)
+                for (int32 I = 0; I < BattleTime::FromTenths(12); ++I)
                     G.Step();
                 TestTrue(TEXT("Cleanup after last frame"), G.TerminalAttacks.IsEmpty());
                 continue;
             }
-            const auto Sample = Spec.Sample(G.Army[0], false, 0, (G.Tick + 30) * 100, 0);
+            const auto Sample = Spec.Sample(G.Army[0], false, 0, (G.Tick + BattleTime::Countdown) * BattleTime::Ms, 0);
             TestEqual(TEXT("Charge finish or sonic strike"), Spec.Action(Sample.Track),
                       FString(Id == 1006 ? TEXT("skill/skill5_1") : Form == EUnitForm::Base ? TEXT("skill/skill1") : TEXT("attack")));
         }
@@ -209,14 +209,14 @@ bool FZAngelStanceTest::RunTest(const FString&)
         TestFalse(TEXT("Idle at the boundary"), Pose.Ready(Recovery + 2000));
         TestEqual(TEXT("Hover resumes"), Pose.GroundFraction(Recovery + 2280), 0.f);
     }
-    for (int32 I = 1; I <= 10; ++I)
+    for (int32 I = 1; I <= BattleTime::Hz; ++I)
     {
         ++G.Tick;
-        G.Army[0].AttackAge = I == 10 ? 0 : I * .1f;
-        G.Army[1].AttackAge = I * .1f;
+        G.Army[0].AttackAge = I == BattleTime::Hz ? 0 : I * BattleTime::Seconds;
+        G.Army[1].AttackAge = I * BattleTime::Seconds;
         G.Army[2].AttackAge = G.Army[0].AttackAge;
-        G.Army[3].AttackAge = G.Army[4].AttackAge = I * .1f;
-        if (I == 9)
+        G.Army[3].AttackAge = G.Army[4].AttackAge = I * BattleTime::Seconds;
+        if (I == BattleTime::Hz - 1)
         {
             TestFalse(TEXT("Ready does not lock movement"), G.MovementLocked(G.Army[1]));
             G.Army[1].Next = 1;
@@ -282,19 +282,20 @@ bool FZActionStopTest::RunTest(const FString&)
         const int32 Side = Id == 1003 ? 1 : 0;
         G.Army[0].Side = Side;
         if (Id == 1006)
-            G.Army[0].ChargeTicks = Spec.ChargeMs / 100;
+            G.Army[0].ChargeTicks = Spec.ChargeMs / BattleTime::Ms;
         G.Army.Add_GetRef(FSoldier{1 - Side, 0, Cell, -1, 1}).Serial = 2;
         G.IndexArmy();
         View.Advance(G, Centers);
         const auto Foot = View[0].Foot(Centers, G.Army[0], 1, Spec.Flying);
         Step();
-        if (!TestEqual(TEXT("Target died on first hit"), G.Army.Num(), 1))
+        if (!TestTrue(TEXT("Target died on first hit and only a king leaves an allied conversion"),
+            !G.Soldier(2) && G.Army.Num() == (Id == 2002 ? 2 : 1) &&
+            (Id != 2002 || (G.Army.Last().Side == Side && G.Army.Last().ConvertedAt == G.Tick))))
             return false;
         const auto& U = G.Army[0];
-        const auto* Skin = Card.Motion(Side, U.Form);
-        const int32 Track = Spec.Sample(U, false, 0, U.MotionMs(G.Tick), 0).Track;
-        const int32 Duration = Skin ? Skin->Ends[2].Last() : Spec.Ends(Track).Last();
-        for (int32 Ms = 0; Ms < Duration; Ms += 100)
+        const int32 Duration = Spec.RecoveryTicks(U.Form, Id == 1006) * BattleTime::Ms;
+        TestEqual(TEXT("Recovery is owned by combat"), U.Recovery * BattleTime::Ms, Duration);
+        for (int32 Ms = 0; Ms < Duration; Ms += BattleTime::Ms)
         {
             if (!TestTrue(*Spec.Dir, U.Cell == Cell && U.Next == INDEX_NONE && U.Progress == 0 &&
                           View[0].Foot(Centers, U, 0, Spec.Flying).Equals(Foot) &&
@@ -314,9 +315,11 @@ bool FZActionStopTest::RunTest(const FString&)
     if (!TestTrue(TEXT("Caster is mid-step"), Next >= 0 && Progress > 0))
         return false;
     const auto Foot = View[0].Foot(Centers, Mage, 1, false);
-    Mage.PlaySkill(1, G.Tick + 1);
-    const int32 Duration = G.Cards[Mage.Card].SkillClips[0].Ends.Last();
-    for (int32 Ms = 0; Ms < Duration; Ms += 100)
+    // The cast clock owns the movement lock even when the shared gesture ends sooner.
+    Mage.Fireball = {Next, G.Tick + 1, G.Tick + 100};
+    Mage.PlaySkill(FFireballRules::Slot, Mage.Fireball.Start);
+    const int32 CastTicks = G.Cards[Mage.Card].Fireball.CastTicks;
+    for (int32 CastTick = 0; CastTick < CastTicks; ++CastTick)
     {
         Step();
         if (!TestTrue(TEXT("Cast holds the edge, slot, and foot position"),

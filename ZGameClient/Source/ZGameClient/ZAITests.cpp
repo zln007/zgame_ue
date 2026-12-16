@@ -107,8 +107,11 @@ bool FZAIRulesTest::RunTest(const FString&)
              G.Army[0].AI.Selected.Id == G.Army[2].Serial && G.Army[2].HP < 30);
     G.Army[1].HP = 5;
     G.Step();
+    TestEqual(TEXT("No intervening policy scan"), G.Army[0].AI.Decisions, 1);
+    G.Step();
     TestTrue(TEXT("Selection survives cooldown"), G.Army[0].AI.LastRule == 1001 && G.Army[0].AI.Locked >= 0);
     G.Army.RemoveAt(2);
+    G.Step();
     G.Step();
     TestTrue(TEXT("Target death releases lock"), G.Army[0].AI.Selected.Id == G.Army[1].Serial && G.Army[0].AI.Locked < 0);
     const int32 Mage = AICard(G, 1007);
@@ -129,7 +132,8 @@ bool FZAIRulesTest::RunTest(const FString&)
     AIDuel(G, 1001, 2001, 1);
     G.Step();
     TestTrue(TEXT("No skill falls through to second action, successful hold starts cooldown"),
-             G.Army[0].AI.Last == EAIIntent::Hold && G.Army[0].AI.Cooldowns[0] == G.Tick + 10);
+             G.Army[0].AI.Last == EAIIntent::Hold && G.Army[0].AI.Cooldowns[0] == G.Tick + BattleTime::Hz);
+    G.Step();
     G.Step();
     TestTrue(TEXT("Next rule runs in cooldown"), G.Army[0].AI.LastRule == 43 && G.Army[0].Next == C + 1);
     P.Rules[0].Conditions[0].A = INDEX_NONE;
@@ -280,7 +284,7 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
         auto& U = G.Army[0];
         U.Next = U.Cell + 1;
         ++G.Tiles[U.Next].Count[0];
-        U.ChargeTicks = Rider.ChargeMs / 100 - 1;
+        U.ChargeTicks = Rider.ChargeMs / BattleTime::Ms - 1;
         if (Directed)
             Rule(5);
         G.Step();
@@ -353,7 +357,7 @@ bool FZAIEditorTest::RunTest(const FString&)
             UI.Advance();
         TestTrue(TEXT("Focus rule used"), UI.Matches.ContainsByPredicate([](int32 Count) { return Count > 0; }));
     }
-    TestTrue(TEXT("Preview cannot modify the live battle"), G.Army.IsEmpty() && G.Tick == -30 &&
+    TestTrue(TEXT("Preview cannot modify the live battle"), G.Army.IsEmpty() && G.Tick == -BattleTime::Countdown &&
              G.Random.GetCurrentSeed() == Seed && G.ProgramFor(0, Card).Rules[0].Actions.Num() == 2);
     return true;
 }
@@ -371,11 +375,12 @@ bool FZAIStateTest::RunTest(const FString&)
     Program.Rules.Add({3, {2}, {}, {}, {}, {{2, 0}}});
     if (!G.AI.Validate(Program))
         return false;
-    for (int32 I = 1; I <= 21; ++I)
+    for (int32 I = 1; I <= 2 * BattleTime::Hz + 2; ++I)
     {
         G.Step();
+        TestEqual(TEXT("AI cadence"), G.Army[0].AI.Decisions, (I + 1) / 2);
         TestEqual(TEXT("Birth, repeat, elapsed trigger and duration lock"),
-            G.Army[0].AI.LastRule, I <= 2 ? 1 : I >= 10 && I < 20 ? 2 : 3);
+            G.Army[0].AI.LastRule, I <= 4 ? 1 : I > BattleTime::Hz && I <= 2 * BattleTime::Hz ? 2 : 3);
     }
     for (int32 Side = 0; Side < 2; ++Side)
     {

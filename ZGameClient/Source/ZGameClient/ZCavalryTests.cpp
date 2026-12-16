@@ -71,12 +71,12 @@ bool FZCavalryTest::RunTest(const FString&)
     {
         Reset(4);
         const auto& C = Card.Spec(Royal ? EUnitForm::Advanced : EUnitForm::Base);
-        const int32 Ticks = Royal ? 20 : 25;
+        const int32 Ticks = BattleTime::FromTenths(Royal ? 20 : 25);
         const float Speed = Royal ? 3.f : 2.f, Damage = Royal ? 2.5f : 2.f;
         if (!G.GMSpawn(0, Cell - 8, Rider, Royal).IsEmpty())
             return false;
         int32 Moved = 0;
-        for (int32 I = 0; I < 60 && Moved < Ticks; ++I)
+        for (int32 I = 0; I < 3 * BattleTime::Hz + 10 && Moved < Ticks; ++I)
         {
             const auto& U = G.Army[0];
             const int32 Start = U.Cell;
@@ -84,12 +84,13 @@ bool FZCavalryTest::RunTest(const FString&)
             G.Step();
             if (U.Cell != Start || U.Progress > Progress)
                 ++Moved;
-            if (!TestTrue(TEXT("Only actual movement counts across tiles, no early charge"),
+            if (!TestTrue(*FString::Printf(TEXT("Only moving ticks count across tiles: tick %d, moved %d, charge %d, next %d, slot %d"),
+                                          G.Tick, Moved, U.ChargeTicks, U.Next, U.SkillSlot),
                           U.ChargeTicks == Moved && (U.SkillSlot == 5) == (Moved == Ticks)))
                 return false;
         }
         TestTrue(TEXT("The form selects one charge, multiplied by the star-two speed"),
-                 Moved == Ticks && C.ChargeMs == Ticks * 100 && Near(G.MoveRate(G.Army[0]), 1.15f * Speed));
+                 Moved == Ticks && C.ChargeMs == Ticks * BattleTime::Ms && Near(G.MoveRate(G.Army[0]), 1.15f * Speed));
         G.Army[0].Frost.Until = G.Tick + 2;
         G.Step();
         TestTrue(TEXT("Freeze clears a charged run but does not spend it"),
@@ -106,7 +107,7 @@ bool FZCavalryTest::RunTest(const FString&)
                  Near(1000 - G.Army[1].HP, 32.2f * Damage * 1.3f - Armor) &&
                  G.Impacts.Num() == 1 && G.Impacts[0].DelayMs == 190);
         const float HP = G.Army[1].HP;
-        for (int32 I = 0; I < 15 && G.Army[1].HP == HP; ++I)
+        for (int32 I = 0; I < BattleTime::FromTenths(15) && G.Army[1].HP == HP; ++I)
             G.Step();
         TestTrue(TEXT("Follow-up is an ordinary strike, keeping the job bonus"),
                  Near(HP - G.Army[1].HP, 32.2f * 1.3f - Armor) && !G.Impacts.IsEmpty() && G.Impacts.Last().DelayMs == C.ImpactMs);
@@ -133,8 +134,10 @@ bool FZCavalryTest::RunTest(const FString&)
     Card.Advanced = true;
     if (!G.GMBuild(0, Cell, ESite::Camp, Rider).IsEmpty())
         return false;
-    G.Tiles[Cell].CampForm = EUnitForm::Standard;
-    G.Tiles[Cell].Timer = Card.Spawn;
+    G.Gold[0] = Card.CampUpgradePrice;
+    if (!G.Upgrade(0, Cell).IsEmpty())
+        return false;
+    G.Tiles[Cell].Timer = Card.AdvancedSpec.Spawn;
     G.Step();
     TestTrue(TEXT("Promoted camp deploys a royal rider without promoting the opponent or explicit GM base form"),
              G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced &&

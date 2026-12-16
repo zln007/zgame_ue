@@ -44,6 +44,7 @@ struct FAITable
 };
 struct FAICatalog
 {
+    uint32 SourceHash = 0;
     TMap<int32, FString> Names[4]; // 1 job, 2 race, 3 debuff
     FAITable Tables[5];
     TMap<int32, FString> Titles;
@@ -83,6 +84,9 @@ struct FAIState
     TArray<int32> Cooldowns;
     int32 Locked = INDEX_NONE, Action = 0, Until = INDEX_NONE, Left = INDEX_NONE;
     FAIOrder Order;
+    // Strategic selection runs at 10 Hz. Carry intent, never an unchecked unit index, to the next step.
+    int32 NextDecision = INDEX_NONE;
+    FAIOrder Plan;
 };
 struct FAIAbility
 {
@@ -105,6 +109,7 @@ struct FUnitBrain
     FAIState& State;
     FUnitBrain(FBattle& Battle, FSoldier& Soldier);
     FAIOrder Decide(bool Dead = false);
+    void Run();
     void Report(EAIOutcome Outcome);
     void OnDeath();
 
@@ -121,7 +126,7 @@ struct FUnitBrain
     bool Condition(const FAIRef& Ref);
     bool Conditions(const FAIRule& Rule);
     bool Approach(FAIOrder& Order);
-    FAITarget Pick(const FAIRef& Ref, const FAIAbility* Skill = nullptr);
+    FAITarget Pick(const FAIRef& Ref, const FAIAbility* Skill = nullptr, bool Attack = false);
     FAIOrder Resolve(const FAIRule& Rule, const FAIRef& Action);
     FAIOrder Fallback();
     FAIOrder Record(int32 Index, const FAIOrder& Order);

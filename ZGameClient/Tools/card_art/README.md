@@ -21,9 +21,16 @@ npm run review
 
 ## 徒手尸王的战场动作
 
-`npm run zombie` 用 `SrcTexture/character2/尸王/card_hd_decay.png` 和 `decay_rig.cjs` 的骨架姿势生成战场用图。待机 6 帧，移动 8 帧，攻击 14 帧。前臂绷带跟随同一个腕部支点，攻击第 5 至 8 帧保持落拳位置。时长取自原来的 `zombie_v2/animation.json`，第 5 帧从 160 毫秒开始。扬尘由 UE 战场表现层绘制，伤害时机沿用战斗逻辑。
+`npm run zombie` 用 `card_hd_decay.png` 和 `decay_rig.cjs` 生成待机 6 帧、移动 8 帧，普攻单独从 `SrcTexture/character2/尸王/attack.mp4` 抽取。只重做普攻时，在 UE 工程目录运行以下命令。需要 Python 3、NumPy、SciPy、Pillow 和 imageio-ffmpeg，也可通过 `FFMPEG` 指定解码器。两步都可追加 `--check` 校验。
 
-透明 PNG 和时序写入 `assets/hotpatch_package/battleunit/zombie_v2/decay` 以及 `Content/B/battleunits/zombie_v2/decay`。UE 在我方丧尸完成突破后选用这组动作，保留基础丧尸和敌方的默认外观。原有动作目录和瘟疫光环继续保留。每张 256 × 256 的贴图都要配合清单里的 `pivot`、`density` 和 `box` 使用，避免按画布居中导致跳动。
+```sh
+python3 Tools/prepare_zombie_attack.py
+node Tools/export_battle_137.cjs zombie_v2/decay
+```
+
+普攻 14 帧共 840 毫秒。原片第 69 帧（零基 68）对应动作第 5 帧的 160 毫秒。第 5 至 8 帧从同一落拳姿势取干净脚底，剥离原片地面黑圈。原片结束时尚未起身，第 9、10 帧分层转动躯干，后续用起手姿势倒序收招。`ZZombieSlam.h` 在双拳下方绘制 260 毫秒的闪光、碎石、地裂和冲击波，伤害由战斗逻辑决定。
+
+原片索引、配准帧和时序存放在 `SrcTexture/character2/尸王/animation_source_registered/decay/`。UE 使用 `Content/B/battleunits/zombie_v2/decay/frames137`。同一目录上一级的 256 × 256 备用贴图从 343 × 343 高清配准帧按固定窗口无损裁取。保留基础丧尸、旧版尸王和瘟疫光环。
 
 使用 `-game -ZAutoBattle -ZCheckUI -ZCheckZombieMotion -ZCaptureUI` 在 UE 演示场景中逐帧验证，添加 `-ZMobile` 可检查移动布局。之后运行 `npm run zombie:review`，从 `Saved/Review/ZombieKing/index.html` 查看原速、慢放、落拳细节与战场取样。
 

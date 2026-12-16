@@ -169,7 +169,7 @@ bool FAIEditor::Simulate(const FBattle& G, int32 Card, int32 Index)
     Sandbox = Copy;
     Preset = Index;
     Panel = EAIPanel::Sandbox;
-    Duration = Field->GetIntegerField(TEXT("duration")) * 10;
+    Duration = Field->GetIntegerField(TEXT("duration")) * BattleTime::Hz;
     Clock = 0;
     Paused = false;
     Matches.Init(0, Draft.Rules.Num());

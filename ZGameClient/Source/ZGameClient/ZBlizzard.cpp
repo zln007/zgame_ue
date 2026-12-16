@@ -7,7 +7,7 @@ bool FBlizzardRules::Load(const FRow& Row)
     const FRow* Mage = nullptr;
     if (!Row->TryGetObjectField(TEXT("mage"), Mage))
         return false;
-    ReleaseTicks = (*Mage)->GetIntegerField(TEXT("releaseTicks"));
+    ReleaseTicks = BattleTime::FromTenths((*Mage)->GetIntegerField(TEXT("releaseTicks")));
     for (const auto& Value : (*Mage)->GetArrayField(TEXT("slots")))
     {
         const auto& S = Value->AsObject();
@@ -16,12 +16,12 @@ bool FBlizzardRules::Load(const FRow& Row)
         const auto& Effect = S->GetObjectField(TEXT("mage"));
         Slot = S->GetIntegerField(TEXT("slot"));
         Range = S->GetNumberField(TEXT("range"));
-        Cooldown = FMath::RoundToInt(10 * S->GetNumberField(TEXT("cooldown")));
+        Cooldown = BattleTime::FromSeconds(S->GetNumberField(TEXT("cooldown")));
         Damage = Effect->GetNumberField(TEXT("damage"));
         Waves = Effect->GetIntegerField(TEXT("seconds"));
-        ChillTicks = FMath::RoundToInt(10 * Effect->GetNumberField(TEXT("chillSeconds")));
+        ChillTicks = BattleTime::FromSeconds(Effect->GetNumberField(TEXT("chillSeconds")));
         FreezeAfter = FMath::CeilToInt(Effect->GetNumberField(TEXT("freezeAfter")));
-        FreezeTicks = FMath::RoundToInt(10 * Effect->GetNumberField(TEXT("freezeSeconds")));
+        FreezeTicks = BattleTime::FromSeconds(Effect->GetNumberField(TEXT("freezeSeconds")));
         MoveMul = Effect->GetNumberField(TEXT("moveMul"));
         AttackMul = Effect->GetNumberField(TEXT("attackMul"));
         return S->TryGetBoolField(TEXT("active"), Active) &&
@@ -41,7 +41,7 @@ bool FBattle::TryBlizzard(FSoldier& U, int32 TargetCell)
     }
     const auto& Card = Cards[U.Card];
     const auto& S = Card.Spec(U.Form).Blizzard;
-    if (Tick < U.BlizzardReady || (U.Next >= 0 && !U.HoldEdge) || Card.BattleStars(U.Side, U.Form) < S.Slot ||
+    if (Tick < U.BlizzardReady || (U.Next >= 0 && !U.HoldEdge) || Card.BattleStars(U.RosterSide(), U.Form) < S.Slot ||
         U.Fireball.Cell != INDEX_NONE || MovementLocked(U))
         return false;
     const FSoldier* Target = nullptr;
@@ -64,14 +64,14 @@ bool FBattle::TryBlizzard(FSoldier& U, int32 TargetCell)
     U.BlizzardReady = Tick + MageCooldown(U, S.Cooldown);
     U.PlaySkill(S.Slot, Tick);
     const int32 Release = Tick + S.ReleaseTicks;
-    Blizzards.Add(FBlizzard{U.Serial, Target->Cell, Release, Release + 10 * S.Waves});
+    Blizzards.Add(FBlizzard{U.Serial, Target->Cell, Release, Release + BattleTime::Hz * S.Waves});
     return true;
 }
 
 void FBattle::TickBlizzards()
 {
     // Keep only the visual tail after stopping. A dead caster need not remain in Army.
-    Blizzards.RemoveAll([&](const FBlizzard& B) { return B.Stopped != INDEX_NONE && Tick >= B.Stopped + 6; });
+    Blizzards.RemoveAll([&](const FBlizzard& B) { return B.Stopped != INDEX_NONE && Tick >= B.Stopped + BattleTime::FromTenths(6); });
     for (auto& B : Blizzards)
     {
         if (B.Stopped != INDEX_NONE)
@@ -96,7 +96,7 @@ void FBattle::TickBlizzards()
                         B.Hits.Remove(T.Serial);
                         continue;
                     }
-                    if (Age % 10)
+                    if (Age % BattleTime::Hz)
                         continue;
                     const float Before = T.HP;
                     Strike(I, S.Damage, 0.f, U); // Type 105 is pure ice. Wards still absorb it.

@@ -12,7 +12,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCombatVisualTest, "ZGame.Landscape.CombatVisu
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZCombatVisualTest::RunTest(const FString&)
 {
-    FImpact Hit{1, 3, 4, 12, false, 8};
+    FImpact Hit{2, 3, 4, 12, false, 8};
     Hit.DelayMs = 80;
     auto Reaction = [&](int32 Age)
     {
@@ -31,7 +31,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     Crit.Critical = true;
     Volley.Observe(Crit, 270);
     TestTrue(TEXT("A simultaneous volley only starts once"), Volley.Critical && Volley.AgeMs == 90);
-    ++Crit.Tick;
+    Crit.Tick += BattleTime::FromTenths(1);
     Volley.Observe(Crit, 370);
     TestTrue(TEXT("Next strike restarts with a stronger kick"), Volley.AgeMs == 0 && Volley.Recoil() == 5);
 
@@ -69,7 +69,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     auto Duel = [&](int32 AttackId)
     {
         G.Start(G.MapFor(false), 312);
-        G.Tick = 2;
+        G.Tick = BattleTime::FromTenths(3) - 1;
         const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
         G.Tiles[Cell].Terrain = 0;
         const int32 A = G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == AttackId; });
@@ -84,7 +84,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     TestTrue(TEXT("Lethal hit removes the victim now, but shatters on the contact frame"),
              !G.Soldier(92) && G.Deaths[0].Unit.Serial == 92 && G.Impacts[0].Source == 91 &&
              G.Impacts[0].DelayMs == 80 && G.Deaths[0].ContactMs == 380);
-    for (int32 I = 0; I < 8; ++I)
+    for (int32 I = 0; I < BattleTime::FromTenths(8); ++I)
         G.Step();
     TestTrue(TEXT("Death expires independently of the damage number"), G.Deaths.IsEmpty() && !G.Impacts.IsEmpty());
     for (const auto Form : {EUnitForm::Base, EUnitForm::Advanced})
@@ -182,7 +182,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
         const auto& Body = G.Cards[G.Army[0].Card].Spec(Form);
         if (!Body.Frames[2].IsValidIndex(8))
             return false;
-        const int32 Release = (G.Tick + 1) * 100 + Body.Frames[2][7]; // Beginning of attack pose 9.
+        const int32 Release = (G.Tick + 1) * BattleTime::Ms + Body.Frames[2][7]; // Beginning of attack pose 9.
         const int32 Contact = Release + 120;
         G.Step();
         if (G.Impacts.Num() != 1 || G.Deaths.Num() != 1)
@@ -218,7 +218,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("Mage orb leaves on the attack socket frame and travels for 150 ms"),
              G.Impacts.Num() == 1 && G.Impacts[0].Projectile == EAttackProjectile::MageOrb &&
-             G.Impacts[0].LaunchMs() == G.Tick * 100 + G.Cards[G.Army[0].Card].ImpactMs &&
+             G.Impacts[0].LaunchMs() == G.Tick * BattleTime::Ms + G.Cards[G.Army[0].Card].ImpactMs &&
              G.Impacts[0].FlightMs() == 150);
     Duel(1005);
     G.Army[1].Cooldown = 10;
@@ -227,13 +227,13 @@ bool FZCombatVisualTest::RunTest(const FString&)
         G.Step();
     TestTrue(TEXT("Self destruction uses only its authored clip"),
              G.TerminalAttacks.Num() == 1 && G.Deaths.Num() == 1 && G.Deaths[0].Unit.Serial == 92 &&
-             G.Deaths[0].ContactMs == G.Tick * 100);
+             G.Deaths[0].ContactMs == G.Tick * BattleTime::Ms);
     Duel(1001);
     TestTrue(TEXT("Rematch clears death cues"), G.Deaths.IsEmpty() && G.TerminalAttacks.IsEmpty());
-    G.Tick = 9;
+    G.Tick = BattleTime::Hz - 1;
     G.Army.RemoveAt(0);
     G.Tiles[G.Army[0].Cell].Terrain = 103;
-    G.Army[0].Burn = {10, MAX_int32};
+    G.Army[0].Burn = {BattleTime::Hz, MAX_int32};
     G.Step();
     if (G.Impacts.Num() != 1 || G.Deaths.Num() != 1)
         return false;
@@ -336,8 +336,7 @@ void AZBattleHUD::CheckCombatFX()
         if (N == 39)
             Game.Army[1].HP = Game.Army[3].HP = 1;
     }
-    if (N >= 0 && N % 3 == 0)
-        Game.Step();
+    SamplePreview(N);
     if (Holy && (N == 9 || N == 39))
     {
         const auto& Shots = Game.Impacts;
@@ -361,7 +360,6 @@ void AZBattleHUD::CheckCombatFX()
         if (N == 9)
             Game.Army[0].Cooldown = Game.Army[2].Cooldown = 30;
     }
-    Accumulator = FMath::Max(N, 0) % 3 / 30.f;
     if (N == 40 && (Game.Deaths.Num() != 2 || Table->Units.Num() != 2))
     {
         UE_LOG(LogTemp, Error, TEXT("Combat preview: death or pick cleanup failed"));

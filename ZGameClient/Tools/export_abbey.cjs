@@ -10,11 +10,13 @@ const content = path.join(__dirname, '../Content/B');
 const surfaces = {cloister:[2048,682], paving:[1024,1024], ice:[512,512], water:[512,512],
                   lava:[512,512], marsh:[512,512], column:[192,576], rubble:[512,170],
                   marsh_skull:[36,32], marsh_skull_sunk:[36,32]};
-const buildings = ['keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
-                   'sanctum_lv2','stables','stables_lv2','archery','archery_lv2','belfry','bastion','orb','lantern','ossuary','roost','manor',
-                   'nighthall','pagoda','cathedral','cathedral_lv2'];
+const buildings = ['keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','crypt_lv2','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
+                   'sanctum_lv2','stables','stables_lv2','archery','archery_lv2','belfry','bastion','orb','lantern','ossuary','ossuary_lv2','roost','roost_lv2','blood_manor','blood_manor_lv2',
+                   'nighthall','pagoda','cathedral','cathedral_lv2','belfry_ghost_graveyard','belfry_ghost_graveyard_lv2'];
 async function exportTexture(name, check) {
-  const source = path.join(originals, name + '.png');
+  const source = name === 'blood_manor' ? path.join(originals, '../vampire_manor_v1/master.png') :
+                 name === 'blood_manor_lv2' ? path.join(originals, '../vampire_manor_v1/advanced/master_lv2.png') :
+                 path.join(originals, name + '.png');
   const spec = surfaces[name];
   const dir = path.join(content, spec ? 'textures/abbey' : 'buildings/abbey');
   if (!check) fs.mkdirSync(dir, {recursive:true});

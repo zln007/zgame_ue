@@ -36,7 +36,7 @@ struct FMarchPose
     static constexpr int32 SpawnDurationMs = 540;
     int32 SpawnTick = INDEX_NONE;
     FVector SpawnPoint = FVector::ZeroVector;
-    int32 SpawnAgeMs(int32 NowMs) const { return SpawnTick == INDEX_NONE ? MAX_int32 : NowMs - SpawnTick * 100; }
+    int32 SpawnAgeMs(int32 NowMs) const { return SpawnTick == INDEX_NONE ? MAX_int32 : NowMs - SpawnTick * BattleTime::Ms; }
     float RunPhase(float Alpha) const { return FMath::Frac(Phase + Cycles * Alpha); }
     bool Holding = false;
     bool OnEdge() const { return To != INDEX_NONE; }
@@ -57,6 +57,6 @@ struct FMarch
     int32 Tick = INDEX_NONE;
     TArray<FMarchPose> Poses, Previous;
     TMap<int32, int32> BySerial;
-    TArray<uint8> Slots;
+    TArray<uint16> Slots;
 };
 }

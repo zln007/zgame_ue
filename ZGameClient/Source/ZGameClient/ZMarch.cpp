@@ -6,7 +6,9 @@ namespace
 {
 // Lateral distance from the center line and depth relative to the lead soldier.
 // Each side owns its half from the start, even before the other side reserves this cell.
-const FVector2D Formation[] = {{27, 0}, {45, 30}, {10, -30}, {45, -20}, {10, 42}};
+// A conversion can add up to five bodies to a full tile without displacing existing soldiers.
+const FVector2D Formation[] = {{27, 0}, {45, 30}, {10, -30}, {45, -20}, {10, 42},
+                               {26, -46}, {10, 13}, {48, 5}, {27, 49}, {29, 24}};
 
 // Approximate ground travel of a complete run loop, in the artwork's 1x design pixels.
 // The short boot cycles, gallop and two long steps of the zombie king have different reaches.
@@ -31,7 +33,7 @@ float StrideLength(const FCard& Card, const FSoldier& U)
     }
 }
 
-int32 Claim(uint8& Mask, int32 Preferred)
+int32 Claim(uint16& Mask, int32 Preferred)
 {
     if (Preferred < 0 || (Mask & (1 << Preferred)))
     {
@@ -147,7 +149,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
         P.To = U.Next;
         P.Holding = U.HoldEdge && P.OnEdge();
         const auto* Index = BySerial.Find(U.Serial);
-        const auto* Old = Index && U.TeleportedAt != G.Tick ? &Previous[*Index] : nullptr;
+        const auto* Old = Index && U.TeleportedAt != G.Tick && U.PossessedAt != G.Tick ? &Previous[*Index] : nullptr;
         // An arrival pose spans exactly one tick. Reusing a completed leg would mask idle and attack forever.
         const bool Arrived = Old && Old->To == U.Cell && Old->End < 1 && U.Next < 0;
         P.Mirrored = Old ? Old->Mirrored : U.Side == 1;
@@ -160,7 +162,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
             P.SpawnTick = G.Tick;
         if (Old)
         {
-            if (Old->SpawnAgeMs(G.Tick * 100) < FMarchPose::SpawnDurationMs)
+            if (Old->SpawnAgeMs(G.Tick * BattleTime::Ms) < FMarchPose::SpawnDurationMs)
             {
                 P.SpawnTick = Old->SpawnTick;
                 P.SpawnPoint = Old->SpawnPoint;
@@ -196,7 +198,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
         else if (P.OnEdge())
         {
             P.Begin = Old && Old->To == U.Next ? Old->End : U.Progress;
-            const float Delta = G.Cards[U.Card].Spec(U.Form).Speed * G.MoveRate(U) * .1f;
+            const float Delta = G.Cards[U.Card].Spec(U.Form).Speed * G.MoveRate(U) * BattleTime::Seconds;
             // Redistribute only the remaining distance if the rate changes.
             // Include the arrival interval, and never extrapolate past the next center.
             const int32 Steps = Delta > 0 ? FMath::Max(1, FMath::CeilToInt((1 - U.Progress) / Delta - .00001f)) : 0;
@@ -209,7 +211,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
             const auto& Attack = Card.Spec(Card.BattleForm(U.Side, U.Form)).Frames[2];
             if (Old)
                 P.Angel = Old->Angel;
-            const int32 Age = FMath::RoundToInt(U.AttackAge * 1000) + (U.Frost.Frozen(G.Tick) ? 100 : 0);
+            const int32 Age = FMath::RoundToInt(U.AttackAge * 1000) + (U.Frost.Frozen(G.Tick) ? BattleTime::Ms : 0);
             if (!Attack.IsEmpty())
                 P.Angel.Advance(U.MotionMs(G.Tick), Age, Attack.Last(), P.Moving() || U.Angel.Slot != 0);
         }
@@ -234,7 +236,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
         if (P.Slot < 0)
             P.Slot = Claim(Slots[P.From * 2 + Side], 0);
         if (P.OnEdge() && P.Destination < 0)
-            P.Destination = Claim(Slots[P.To * 2 + Side], P.Slot);
+            P.Destination = Claim(Slots[P.To * 2 + Side], P.Slot < 5 ? P.Slot : 0);
         if (P.SpawnTick != INDEX_NONE && P.SpawnTick == G.Tick && !SameTick)
             P.SpawnPoint = P.Foot(Centers, U, 0, G.Cards[U.Card].Flying);
 

@@ -19,6 +19,36 @@
 - 在 Mac UE 5.8.2 上跑无界面测试时，用 `-unattended -NullRHI -ExecCmds="Automation RunTests ZGame.Landscape" -TestExit="Automation Test Queue Empty"`，检查日志里每项测试的结果。加上 `-NoShaderCompile` 可能使编辑器启动时在 `FEditorAnalyticsSessionSummary` 中崩溃。离屏截战斗画面时保留默认的异步着色器编译，强制设为 `bAllowAsynchronousShaderCompiling=False` 曾触发待处理任务数断言。
 - 验证水位热重载时，在编辑器里输入 `z.WaterHeight -6`，连续热重载三次。每次加载完成后输入 `z.WaterHeight` 确认仍为 −6，最后调回 −8 并正常关闭编辑器。检查进程退出后没有新增崩溃报告，旧版崩溃发生在日志关闭之后。
 
+## 战斗逻辑帧、录像和双人直连
+
+### 使用方法
+
+完整打完一局本地对战，回到大厅点顶栏的 **上局回放**。也可以用 `-game -ZReplay` 启动。支持暂停、继续、倍速和自由镜头。播放时禁止下达战斗指令和使用 GM，返回大厅后还原玩家原来的阵容、养成、AI 和地图。录像只保留最近一局，路径为 `Saved/Replays/Last.zrp`。预览、回放、中途退出及使用 GM 的对局不会覆盖它。
+
+双人模式适用于受信任的局域网。两台机器需运行相同战斗规则和配置。在独立游戏启动参数中分别加入以下选项。
+
+| 角色 | 参数 | 行为 |
+| --- | --- | --- |
+| 主机 · 蓝方 | `-game -ZHost=27650 -ZMap=102 -ZSeed=456` | 监听 TCP 端口，等待一名玩家。地图与种子可省略 |
+| 客机 · 红方 | `-game -ZJoin=192.168.1.20:27650` | 将示例地址换成主机 IPv4 地址，使用主机的地图和种子 |
+| 同机验证 | 主机追加 `-ZLoopback -ZNetAuto`，客机用 `-game -ZJoin=127.0.0.1:27650` | 只监听本机，开局双方托管。请先启动主机 |
+
+直连使用默认双方卡组、四星基础形态和默认 AI。双方各自控制建造、升级、指挥技能和托管。菜单不暂停在线对战，不能单机加速。主机保存整局录像，双方均不写入单机战绩。不要加 `-ZAutoBattle`，该参数用于不写存档的预览。
+
+当前直连只支持两端。主机负责定帧，客机按主机下发的帧执行。协议没有账号认证、加密、公网匹配或断线重连。校验失败时停止对战并提示，断线或长时间无响应时返回大厅。不要将端口暴露到公网。
+
+### 维护与验证
+
+- 独立游戏默认以 **60 FPS** 为显示目标。可用 `-ZRenderFPS=30` 降低开销，或用 `-ZRenderFPS=120` 请求高刷。移动平台检查设备支持的档位。PIE 沿用编辑器帧率，`-benchmark -fps=30` 等验收参数保留原有时间轴。显示档位不改变模拟速度。
+- iOS 在 `Config/DefaultEngine.ini` 的 `IOSRuntimeSettings` 中用 `FrameRateLock=PUFRL_60` 设置启动帧率。UE 5.8 默认值为 30，单看游戏日志中的目标帧率无法判断实测值。用开发包在真机运行 `-ZAutoBattle -ZMap=102 -ZSeed=312 -csvCaptureFrames=1800 -csvCompression=0`，从应用容器的 `Documents/ZGameClient/Saved/Profiling/CSV/` 读取 `FrameTime`（毫秒），跳过开场 3 秒，用 1000 除以平均帧耗时计算 FPS。
+- `ZBattleTime.h` 定义战斗时钟。倒计时 3 秒共 60 步，正式战斗最长 180 秒共 3600 步。每名可行动士兵每 100 毫秒最多选择一次策略，间隔帧继续移动、检查已选目标的编号和射程、执行到期攻击并结算技能与状态。死亡触发仍在当步处理。沙盘单步推进 50 毫秒。
+- 本轮战斗规则版本为 **4**，兵营出兵形态由建筑等级决定。旧规则录像与旧端连接会被拒绝，重新完成一局可生成新版录像。现有 `Landscape.json` 中的 `releaseTicks`、`castTicks`、`impactTicks` 等保留原始十分之一秒单位，在读取时换算为 20 Hz。新增定时优先用秒或毫秒表达并在加载时换算一次。
+- `ZMatchWorld.h` 在 UE 世界更新时调用 `FMatchSession`。单机、录像和主机按 20 Hz 推进，每步 50 毫秒，每次最多追 8 步，剩余时间保留。客机只推进主机确认的帧。渲染端读取战斗状态、表现事件和帧内余量，按显示帧率插值。
+- `FBattle::Load(false)` 跳过美术资源加载，适合无画面验证。普攻收招由 `FUnitSpec::RecoveryTicks` 定义，技能使用规则中的释放和施法帧数。改变动作文件不能改变下次行动时间。特效挂点、受击演出和飘字不参与战斗摘要。
+- 输入在目标逻辑帧开始前按序执行。指令含帧号、阵营、同帧序号、类型和参数。同帧每方最多 16 条。录像记录地图、种子、双方阵容、星级与突破、AI 覆盖、托管初值、指令和每帧摘要。文件有长度上限和 CRC 校验。
+- 修改战斗语义时更新 `FMatchSetup::RulesVersion`，修改录像布局时更新 `ZReplay.cpp` 的格式标记。数值配置和 AI 规则有指纹，不兼容的录像会拒绝加载。新增可影响未来帧的状态时同步维护 `ZBattleHash.cpp`，避免依赖结构体内存布局、容器地址或无序遍历。
+- 运行 `Automation RunTests ZGame.Landscape.Frames` 检查 20 Hz 战斗与 10 Hz 决策、60 FPS 插值时基、无画面与六图动作替换、30/60/120 FPS 播放调度、卡顿补帧、存取与损坏检测、首个分歧帧和 TCP 双端一致性。不同 CPU 和平台上的浮点一致性还需要真机验证。
+
 ## 玩法与操作
 
 - 桌面默认进入裂谷要塞，22 × 14 格。iOS 和 Android 默认进入迷雾海峡，16 × 10 格。两端均可从大厅选择沉沙古关或原来的三张地图。双方均无全场兵力上限，单营出兵上限和每格每方五人的站位规则仍生效。
@@ -27,7 +57,8 @@
 - 对局结束前，点 **GM → 直接放兵 / 建造建筑**。在右侧选我方或敌方，再选基础兵、进阶兵或建筑。点地图格子可连续放置，再点已选项取消。拖动移屏，滚轮或双指缩放，点“完成”退出。倒计时和暂停期间也能布置。成功放置或升级后，本局不计战绩，卡组和养成不变。
 - 放兵可选全部已启用兵种，不占兵营名额。建筑格、本方满五人或地面兵点到水地时自动就近放置，金色圆环标出实际落点。进阶兵使用进阶属性，缺少进阶动作时沿用基础动作。
 - 建筑可选金矿、三种一级塔和指定兵种的兵营。建造免费，不限领地，无需标识，不会刷新邻格。普通地格和废墟可用，已有建筑、敌军占据或正进入的格子不可用。“兵营升一级”可将任一方的一级兵营免费升为二级，后续改产进阶兵，已出兵的形态不变。
-- “备选卡牌”和“选择换入”区域支持上下拖动、鼠标滚轮和触控板双指滚动，也可点击页码跳转。切换卡组、种族或品阶会回到列表顶部。
+- 移动端在大厅左侧点“所有卡牌”，可按配置顺序浏览全部已启用的兵种。点击卡牌查看右侧详情，当前卡组内的牌会标注“出战中”或“本组中”。先点组内卡牌选定卡位，再点组外卡牌和“对比换入”，确认后才会替换。点“卡牌军团”返回八张卡的阵容页。
+- “所有卡牌”“备选卡牌”和“选择换入”区域支持上下拖动、鼠标滚轮和触控板双指滚动，也可点击页码跳转。切换卡组、种族或品阶会回到列表顶部。
 - 每组八张牌不重复，传说卡最多上阵两张，其他品阶不限。读取旧存档时按卡位顺序保留前两张传说卡，超出的卡位用未入组的非传说卡补齐。
 - 桌面端可以从上方卡位直接拖到下方备选卡牌，松手后将目标卡换入原卡位。也可点击备选卡牌查看详情，长按约 0.25 秒或先横向拖动再拖到上方换入。组内已有的兵种会互换位置。若要先看对比，可点“替换卡牌”后选择兵种，或选中备选卡牌后点“对比换入”。
 - 兵营只在当前阵容拥有的品阶之间按配置权重抽取，同品阶内等概率选兵。神秘地块的落空率保持不变。如果该档所有可抽品阶均缺失，成功时从八张卡里等概率选兵。战场概率条和详情表按当前出战阵容显示。
@@ -36,9 +67,10 @@
 - 在卡牌详情的星级或徽章下方点“高阶”或“基础”，可切换选中卡的名称、立绘、九项属性和属性气泡。未突破的高阶卡面置灰，详情保留彩色预览。预览不会消耗材料、解锁特性或改变出战形态。换选兵种、切换卡组或进入换卡对比后恢复实际形态。
 - 右侧依次列出基础特性、1–4 星技能和进阶特性，直接展示完整说明。绿色表示已解锁，灰色表示未解锁，黄色数字是表格变量。说明较长时可上下拖动或使用滚轮，升星和突破后会自动显示新解锁的条目。
 - 右侧详情中，点击蓝色下划线的 Buff 或金色下划线的玩法词条可直接查看解释，未解锁的技能也能查看。点击星级、技能名或普通正文不会弹出技能气泡。属性和特性保留整项说明，飞行单位的移速旁显示双翼。气泡内的下划线词条可继续点击，点外部逐层返回。
-- 升星消耗碎片，每升一星点亮对应技能。四星后点击“突破”消耗该兵种的突破材料，解锁进阶卡面、属性和特性。突破前后品阶和卡框颜色保持一致，例如吸血鬼和吸血鬼伯爵都使用紫色史诗框。旧版星级和碎片存档可直接读取，第一次保存后会同时记录突破状态和剩余材料。此处的突破用于局外养成，战场兵营出兵沿用现有规则。
+- 升星消耗碎片，每升一星点亮对应技能。四星后点击“突破”消耗该兵种的突破材料，解锁进阶卡面、属性和特性。突破前后品阶和卡框颜色保持一致，例如吸血鬼和吸血鬼伯爵都使用紫色史诗框。旧版星级和碎片存档可直接读取，第一次保存后会同时记录突破状态和剩余材料。突破后，局内可用金币升级对应兵营。
 - 普通战斗默认隐藏全图格线，只有被对方占领的原属地保留阵营细边。只有建造模式或手动俯视时，己方带建造标记的空地才显示金色六边形。选中的建筑和地形用圆环标出。点桌面战场右下角或移动端左上角的“建造”，镜头临时抬到 42°，建筑缩小，格内显示类型和价格。每次扣费并刷新地块后，只要余额够建全图任意一个己方可建造格（含刚好够用），就保留建造模式。没有可负担的格子时自动返回战斗，也可随时点“返回战斗”恢复原镜头和缩放。手动开启 42° 俯视时，直接在战场点格建造，不显示“建造”按钮，建成后继续俯视。
-- 倒计时结束后，点金矿、兵营、神秘格的建造标记立即扣费建造。在建造模式下点己方已建的一级金矿，可查看费用并确认升级或取消。升级后仍可继续建造。塔位显示一级塔最低价，点塔位后在旁边选择箭塔、炮塔或魔法塔，选中即建。金币不足时保留选址，拖动地图不会购买。Esc 可收起塔种选择或退出临时建造。选址时战斗继续。
+- 倒计时结束后，点金矿、兵营、神秘格的建造标记立即扣费建造。在建造模式下点己方已建的一级金矿或兵营，可查看升级条件并确认升级或取消。升级后仍可继续建造。塔位显示一级塔最低价，点塔位后在旁边选择箭塔、炮塔或魔法塔，选中即建。金币不足时保留选址，拖动地图不会购买。Esc 可收起塔种选择或退出临时建造。选址时战斗继续。
+- 一级兵营只产基础兵。点击己方一级兵营，未满足突破条件时按钮显示“未突破”。突破后按 `building.xlsx` 的“建筑Lv2”页签读取该兵种的升级费用，金币不足时费用显示为红色。确认付费后该营升至二级，后续改产进阶兵，保留建筑生命和出兵进度。原有士兵保持原形态，两种形态共享驻军上限。
 - 蓝方在左，红方在右。建筑从地面弹出，0.48 秒回稳，传说兵营还有独立金光。点己方可升级建筑，在建筑旁的气泡中确认花费或取消。选中详情显示兵营驻军和出兵进度，或金矿每次产量和产金进度。金矿可升二级，塔升四级时需选择分支。兵营按费用对应的概率从出战阵容抽取兵种，随后自动出兵。摧毁主城获胜，180 秒到时先比领地，再比主城生命。
 - 防御塔和普通兵营升级时，建筑在脚点回弹，格面亮起两圈六边形金光，背后升起光柱，建筑表面闪白并散出碎光。整段持续 0.82 秒，暂停时使用 GM 升级也可播放。
 - 天使营（1008）通过 GM「兵营升一级」变为炽天使营，贴图从 `cathedral.png` 切换到 `cathedral_lv2.png`。二级日轮背后保留光柱，前方飘落光尘，红宝石和日轮随战斗时钟明灭。`ZSeraphLight.h` 在升级时用 0.82 秒依次点亮三对羽翼。炽天使出兵时，金光按实际到场的 0.54 秒节奏重放。满员等待时只保留待机光效。运行 `node Tools/export_abbey.cjs cathedral_lv2` 单独重导，追加 `--check` 核对贴图。
@@ -47,6 +79,11 @@
 - 自爆兵营（1005）使用 `foundry.png`，升级为死士营后切换至 `foundry_lv2.png`。两级各用一张 256 × 256 透明图，脚线 Y=248。二级炉塔向上延伸 32 像素，门灯、入口和地基沿用一级的位置。`ZFoundryLight.h` 按战斗时钟绘制余烬和炉光。新兵到场后，火球徽记沿裂纹亮起，二级增加炉心火焰和由内向外的金翼扫光。两级共用 540 毫秒的到场计时。用 `node Tools/export_abbey.cjs foundry foundry_lv2` 重导，追加 `--check` 可只读校验。
 - 重装骑兵营（1006）用 `stables.png`，升级为皇家骑兵营时切换到 `stables_lv2.png`。出兵时，银光掠过马首，左右门灯亮起。二级增加月桂与金冠扫光、少量金色光点。`ZCavalryLight.h` 复用新兵实际到场的 540 毫秒计时，暂停时保持当前画面。两级各一张 256 × 256 透明图，脚线 Y=248。运行 `node Tools/export_abbey.cjs stables stables_lv2` 重导，追加 `--check` 核对 PNG。
 - 大法师营（1007）沿用 `spire.png`。用 GM「兵营升一级」升级为占星师营后，切换到 `spire_lv2.png`，后续产出占星师。二级星核和金环上的光点随战斗时间循环，出兵时星光经中央星窗落到门徽。`ZObservatoryLight.h` 共用 540 毫秒的出兵计时，特效无需单独的贴图。可运行 `node Tools/export_abbey.cjs spire_lv2` 重导二级图，追加 `--check` 核对 PNG。
+- 骷髅营（2001）使用露天墓园 `crypt.png`。升级为骷髅战士营后使用带双角铁盔的 `crypt_lv2.png`。`ZCryptLight.h` 按战斗时钟驱动石棺魂火、墓碑旁的游火和树灯，复用 `buildings/fx/smoke` 绘制低雾。一级有一团游火，二级有两团。新兵到场的 540 毫秒内，石棺魂火升高，骷髅眼窝亮起。用 `node Tools/export_abbey.cjs crypt crypt_lv2` 重导两级图，追加 `--check` 核对 PNG。
+- 丧尸营（2002）使用乱葬岗 `ossuary.png`，升级为尸王营后使用缝合墓堆 `ossuary_lv2.png`。两级共用 `ZOssuaryMist.h` 和 `buildings/fx/smoke`。黄绿色薄雾沿墓底飘散，二级的雾更厚。新兵到场时，棺口在 540 毫秒内亮起、喷雾并散出孢子。满员等待时只保留循环效果。用 `node Tools/export_abbey.cjs ossuary ossuary_lv2` 重导，追加 `--check` 复核两张 PNG。
+- 石像鬼兵营（2004）使用 `roost.png`，升级到黑曜石像鬼营后切换到 `roost_lv2.png`。`ZRoostLight.h` 以战斗时钟驱动眼睛、门灯和二级水晶翼脉，每 3.2 秒循环。实际出兵时，门前光翼随出兵动作展开并在 540 毫秒内消散。两级共用几何光效，无额外贴图。运行 `node Tools/export_abbey.cjs roost roost_lv2 --check` 校验贴图，运行 `ZGame.Landscape.RoostLight` 检查光效，兵营预览加 `-ZRoost` 查看两级出兵。
+- 鬼魂营（2003）使用 `belfry_ghost_graveyard.png`，升级为怨灵营后使用 `belfry_ghost_graveyard_lv2.png`。`ZGraveyardLight.h` 按战斗时钟驱动掌心魂火、双眼、墓前薄雾和飘起的光点，四秒一轮，按格子错开。二级的双塔紫焰交替明灭。出兵时门内魂雾向两侧散开，落点光圈和火花沿用兵种的青色或紫色，持续 540 毫秒。用 `node Tools/export_abbey.cjs belfry_ghost_graveyard belfry_ghost_graveyard_lv2` 重导，追加 `--check` 复核。
+- 吸血鬼兵营（2005）使用血爵庄园 `blood_manor.png`，升级后使用血月王庭 `blood_manor_lv2.png`。`ZManorLight.h` 以战斗时间驱动血滴宝石、门灯和上升的余烬，四秒一轮。二级增加血月环光与王冠流光。实际出兵时门缝亮起，蝙蝠向两侧散开，落点出现红色光圈，整段持续 540 毫秒。用 `node Tools/export_abbey.cjs blood_manor blood_manor_lv2` 重导两级图，追加 `--check` 校验。光效测试为 `ZGame.Landscape.ManorLight`，兵营预览加 `-ZManor`，近景加 `-ZScenic`。
 - 金矿一级使用露天矿簇 `mine.png`，二级使用宽顶主矿核 `mine_lv2.png`。两图均在 `Content/B/buildings/abbey/`，可用 `node Tools/export_abbey.cjs mine mine_lv2` 单独重导。`ZGoldOreLight.h` 在矿石棱角绘制星芒、暖光和金色光粒，二级增加切面扫光。光效每 4 秒循环，跟随战斗暂停和倍速，升级时保留独立的爆亮效果。
 - 普通格易主时，格面按新归属亮起，我方浅蓝、敌方浅红。以每局开局归属为准。夺下对方原属地时，亮光在 0.3 秒内淡为细边和贴地底色，士兵离开后保留。收复己方原属地时，旧标记立即清除，新归属色只闪一次，0.3 秒后边线和底色全部消失。石板常驻边线不透明度为 15%，沉沙古关为 36%，沙地底色相应加深。初始领地和中立地形不画标记。同方重复踩格、切换视角不会重播。建造和选中提示覆盖在标记上方。
 - 熔岩使地面兵燃烧，每秒扣 20 点生命。沼泽使地面兵和飞行兵中毒，每秒扣最大生命的 8%，移速降低 30%。伤害从进格起计时，相邻同类格子连续累计，离开后保留 3 秒。两种伤害独立结算，环境致死不给任何一方增加击杀。
@@ -84,9 +121,10 @@
 - 天使默认使用回复职业的 AI。普通复活从两格内选一名阵亡友军，四星时由自动触发的高级复活替代，复活所选格内的全部合格友军。复活遵守单营及单格人数上限，原格站不下时尝试邻格。复活光柱在返场时达到峰值。
 - 一星圣盾优先保护生命比例最低的友军，受保护者免伤且敌方会切换目标。二星常驻生命和防御强化，出场时显示短暂盾徽。三星神圣之光在目标格形成光阵，每秒治疗友军并对敌方亡灵造成等量圣属性伤害。同格光阵刷新持续时间。
 - 天使和炽天使普攻时落地，各自的普攻结束后若无其他动作，保持末帧战斗姿态 2 秒，再升空。移动和施法会结束停留，连续普攻会延长落地时间。用 `-ZCheckAngelReady` 检查普通天使，追加 `-ZSeraph` 检查炽天使。
-- 炽天使普攻自带蓝白刀锋。开启圣光剑后，普攻命中目标格内所有敌兵，对亡灵增伤，按实扣生命吸血。蓄力从护手移向剑尖，释放成功后显示金色羽翼与流光，刀锋外沿增加细金边。UE 用 `Content/B/fx/holy_sword/manifest.json` 中的挂点实时绘制剑光。更换视频或战斗姿态原图后用 `node Tools/prepare_seraph_frames.cjs` 和 `node Tools/export_battle_137.cjs angel_v2` 同步动作和挂点。
+- 炽天使普攻自带蓝白刀锋。开启圣光剑后，普攻命中目标格内所有敌兵，对亡灵增伤，按实扣生命吸血。蓄力从护手移向剑尖，释放成功后显示金色羽翼与流光，命中时从剑尖落点推出竖立的金色半月，只有下尖触地。前缘短推 36 个动作单位，在 280 毫秒内淡出。金色光环和碎光留在最初的落点。剑光只作表现，伤害范围仍为目标格。圣光剑到期后恢复蓝白刀锋。UE 用 `Content/B/fx/holy_sword/manifest.json` 中的挂点实时绘制剑光。更换视频或战斗姿态原图后用 `node Tools/prepare_seraph_frames.cjs` 和 `node Tools/export_battle_137.cjs angel_v2` 同步动作和挂点。
 - 自动化测试用 `ZGame.Landscape.Angel`、`ZGame.Landscape.SeraphSwordFX`。在 Mac 上用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckAngelFX -ZCaptureUI -benchmark -fps=30 -seconds=7.5` 录制关键帧。加 `-ZSwordOnly` 单独录制圣光剑施法与普攻的连续 96 帧，加 `-ZMobile` 检查移动端预览。
 - 在上述命令中加 `-ZFieldOnly` 可单独检查神圣之光，再加 `-ZClassicView` 对照俯视。符文整圈贴地，光幕从外圈升起。`ZGame.Landscape.AngelField` 检查两个视角下全部 48 帧的坐标。
+- 圣盾底阵以 256 像素原图的第 185 行为中心，对准单位在地面上的脚点。罩顶跟随飞行高度。用 `-ZCheckAngelReady -ZSeraph -ZShield` 核对悬浮、落地、收招和升空，用 `ZGame.Landscape.AngelShield` 验证两个视角的底阵位置。
 
 ## 兵种 AI
 
@@ -110,14 +148,16 @@
 ## 工程和资源
 
 - `Content/A/Scene` 放启动关卡。`Content/B` 放兵种、建筑、地形、卡面、配置、材质等非启动资源。`Content/C` 预留。原始 PNG 和配置走 UFS，材质在 `B/materials` 内单独烘焙。请勿再次批量导入 PNG。
-- `Source/ZGameClient/ZBattle.cpp` 按 0.1 秒固定步长模拟。新图用奇数行错位与立方坐标。旧图的格号、邻接和逻辑方向保持原样，仅在世界坐标转换时横置。
+- `Source/ZGameClient/ZBattle.cpp` 按 0.05 秒固定步长模拟。新图用奇数行错位与立方坐标。旧图的格号、邻接和逻辑方向保持原样，仅在世界坐标转换时横置。
 - `ZTable.cpp` 管理相机、六边形地台、纹理图集、建筑脚点、立牌、光照和射线选格。士兵沿用原画轮廓，不额外加白边，受击时保留短暂闪光。桌面使用受光材质、投影、建筑轮廓光、地形光源、倒影与粒子。移动端使用不受光材质和接触阴影，关闭建筑轮廓光、倒影、动态灯光及部分粒子。
 - `ZLandscapeUI.cpp` 是 C++ UUserWidget，借助 NativePaint 及 Slate 绘制局内外界面。`ZBattleHUD.cpp` 管理存档、输入、镜头和 UI 操作。
 - 桌面游戏窗口启用高 DPI。Mac 上的 Standalone Game 和首次直接启动的游戏默认使用 2560 × 1440 像素，在 2 倍 Retina 屏幕上对应 1280 × 720 点。编辑器里的独立窗口分辨率可在 `Editor Preferences → Level Editor → Play → New Viewport Resolution` 调整。
 - 所有战场形态默认读取 `Content/B/battleunits/<目录>/frames137/`。用 `node Tools/export_battle_137.cjs` 全量重导，传入目录名可只导选定形态，追加 `--check` 校验。基础步兵沿用专用高清导出器。详见[项目出图规范](../../../.workbuddy/skills/gothic-pixel-art/references/ue-battle-frames.md)和[动作核对页](Saved/Review/Battle137/index.html)。
+- 移动端当前阵容能派出进阶兵时，`AZTable::Setup` 在进入战场时加载进阶图集，避免第一次出兵时同步解码。日志中的 `GM: ... sprites` 是这批图集的记录，应出现在 `ZGame landscape` 之前。没有进阶兵的阵容保留按需加载，桌面沿用原有流程。
 - 137×137 是逻辑配准画布。高清资源按动作记录 `density`，高清移动帧最高 3 倍，其他高清动作约 2.50 倍，只有原版的动作保留原生像素（约 1.52 倍）。裁框使用物理像素，贴图的局部脚点为 `(pivot - canvasOrigin) × density - 裁框左上角`。原版枪兵的可见身高取 66% 后约 43 个逻辑单位，与步兵同排等高。其余单位按各自原版体量的 66% 取样，导出时仅保留有内容的范围，角色本体不再重复缩放。所有动作经 `Tools/battle_sprite.cjs` 清除透明边缘残白后再裁框。卡牌沿用独立原稿。
 - 跑步源片重新取帧使用 `node Tools/recover_run_frames.cjs`，按旧动作逐帧配准并核验来源，再运行 `node Tools/export_battle_137.cjs`。移动帧采样与细节增强见 `Tools/run_sampling.cjs`，不改变其他动作、脚点和时长。[实机移动对比](Saved/Review/RunClarity/index.html)
 - 用 `-game -ZAutoBattle -ZMap=103 -ZCheckUI -ZCheckRoster137 -ZCaptureUI -benchmark -fps=30 -seconds=2` 检查基础与进阶全部帧。替换为 `-ZCheckInfantryScale` 核对同排身高，替换为 `-ZCheckZombieMotion` 核对尸王腐化动作。
+- 尸王的瘟疫光环（1039）由 `ZPlagueVisual.h` 按战斗时钟绘制，跟随脚点移动。符环标识感染源，实际感染仍按所在格和邻格判定。用 `-game -ZAutoBattle -ZMap=101 -ZCheckUI -ZCheckZombieMotion -ZPlagueLoop -ZCaptureUI -benchmark -fps=30 -seconds=2.7` 采集一轮 54 帧，按每秒 24 帧回放。自动化测试为 `ZGame.Landscape.PlagueAura`。
 - 未提供完整的定点裁边动作集或时长不匹配时，战场按动作依次检查 `Content/B/battleunits/<兵种>/hd3/<动作>/`、`hd/<动作>/` 和原动作目录。整组帧完整时才启用该档。三倍、二倍和原版共用动作时长、裁切框和脚点。图集按实际高度分配，子图按所在页的实际尺寸计算 UV。
 - 改动技能、Buff 或玩法说明后，先在原工程根目录运行 `python3 tools/export_skill.py`，再导出 UE 数据。飞行提示取自玩法说明的 `移动类型:飞行`。UE 导出会用 Python 的 fontTools 和项目的 Noto Sans SC 字体，按配置文案和界面字面量生成 `Content/B/fonts/landscape-sc.ttf`。
 - 原工程更新后在本目录运行 `node Tools/export.cjs`，需要 Node、tsc、Python 3、Pillow 和原工程。导出器读取原有表格解码结果并同步游戏侧资源，调用 `Tools/idle_layout.py` 读取裁切位置和可见像素范围，计算待机帧的绘制偏移及脚底阴影位置。死亡骑士使用 `SrcTexture/character2/死亡骑士/idle` 的透明序列。双端地图在 `Tools/landscape_maps.cjs`。随工程附带已生成的关卡和材质，`Tools/create_map.py` 和 `Tools/create_materials.py` 只在需要重建时通过 UE Python 命令行运行。
@@ -159,7 +199,7 @@
 - `ZMarch.cpp` 按士兵编号保留当前和下一格的站位、朝向与步态。地面兵按脚点在地面上走过的距离推进跑步和冲锋帧，跨格、变速和折返都沿用上一步的进度。调步幅时用 `StrideLength`，单位为每轮动作走过的原始设计像素。飞行兵按战斗时间振翅。
 - 格心两侧各有五个固定落脚点，单兵也站在己侧。出发时预订终点，沿途跑到对应位置。敌方预订进格、援兵到场或有人阵亡时，站定的兵保持原位。移动和交战期间兵种大小不随同格人数变化。`ZGame.Landscape.Formation` 检查双方接敌、落格、五对五站位和清场前后的脚点与显示倍率。
 - 地面兵的常规跑步帧在图集加载时复用点选掩码，测量可见轮廓重心和脚底的共同升降。`FRunHeights` 按各帧时长平滑这部分起伏，保留屈膝和抬腿动作。起伏较小、脚点不可靠或校正后跳动没有减小的序列沿用原样。`ZGame.Landscape.RunHeight` 检查相邻帧和首尾衔接。
-- 横向移动按世界坐标 Y 的变化翻转，近乎直上直下或停步时保留朝向。出手时面向目标，向同格目标出手时面向对方站位。抵达格心后的决策间隔只补完一次移动，随后恢复待机或攻击。战斗模拟仍以 0.1 秒为一步。`ZGame.Landscape.March` 覆盖变速、转向、停步、暂停放兵、阵亡后站位与跑步帧采样。
+- 横向移动按世界坐标 Y 的变化翻转，近乎直上直下或停步时保留朝向。出手时面向目标，向同格目标出手时面向对方站位。抵达格心后的决策间隔只补完一次移动，随后恢复待机或攻击。战斗模拟每步 50 毫秒，60 FPS 下每步显示 3 帧。`ZGame.Landscape.March` 覆盖变速、转向、停步、暂停放兵、阵亡后站位与跑步帧采样。
 
 ## 战斗兵动作核对
 
@@ -202,6 +242,8 @@
 
 骑兵的接触阴影、地面投影和血条锚点按各自形态的待机首帧计算。刀光和冲锋残影可以超出马身，绘制与点选仍使用当前帧的裁框。`-ZCheckUnitMotion` 会对照待机首帧检查重装骑兵和皇家骑兵的显示倍率、两层阴影尺寸与血条锚点。
 
+`ZGame.Landscape.CampUpgrade` 检查兵营升级资格、扣费、生命、出兵进度及新老士兵形态。用 `-game -ZAutoBattle -ZCheckUI -ZCheckCampUpgrade -ZCaptureBuild -benchmark -fps=30 -seconds=3` 查看未突破、差一金、金币足够和建造模式升级四个画面，追加 `-ZMobile` 检查移动布局。
+
 `ZGame.Landscape.BuildingUpgrade` 检查双方兵营、连续升塔、四级分支、升级失败、暂停、销毁和光效节奏。`ZGame.Landscape.MineUpgrade` 单独检查金矿换图、升级与暂停。用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckMineFX -ZCaptureUI -benchmark -fps=30 -seconds=4` 拍摄两座金矿中右侧一座的升级过程和升级后效果。追加 `-ZClassicView` 复查俯视。
 
 `ZGame.Landscape.CampArrival` 检查兵营实际出兵、满员等待、暂停时放兵、阵亡补员和中途进入。所有兵营共用 0.54 秒出兵特效。营门亮起，阵营色光环和金色光点留在新兵最初的落脚处。手动放兵不触发。使用 `-game -ZAutoBattle -ZMap=101 -ZCheckUI -ZCheckSpawnFX -benchmark -fps=30 -seconds=4` 在演示局查看双方兵营出兵，追加 `-ZMobile` 检查移动布局。
@@ -213,6 +255,12 @@
 使用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckBarracks -ZCavalry -ZCaptureUI -benchmark -fps=30 -seconds=6.85` 对照两级骑兵营、升级与第一轮出兵。加 `-ZScenic` 拍摄近景。前四张截图用于核对升级，后 40 张为连续出兵画面。`ZGame.Landscape.CavalryLight` 检查两级特效在桌面与移动端的范围、镜像、暂停和结束时机。
 
 使用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckBarracks -ZObservatory -ZCaptureUI -benchmark -fps=30 -seconds=8.95` 查看大法师营和占星师营的升级、星盘和首轮出兵。追加 `-ZScenic` 录制连续近景，或用 `-ZRedBarracks`、`-ZClassicView` 检查红方和俯视。运行 `ZGame.Landscape.ObservatoryLight` 检查光效的镜像、范围、暂停及出兵结束时机。
+
+使用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckBarracks -ZCrypt -ZCaptureUI -benchmark -fps=30 -seconds=5.35` 检查两级骷髅营的升级与出兵。追加 `-ZScenic` 录制近景，或用 `-ZRedBarracks`、`-ZClassicView`、`-ZMobile` 检查红方、俯视和移动布局。运行 `ZGame.Landscape.CryptLight` 检查暂停、镜像、范围和出兵后的恢复。
+
+使用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckBarracks -ZOssuary -ZCaptureUI -benchmark -fps=30 -seconds=8.45` 查看丧尸营与尸王营。追加 `-ZScenic` 录制两级连续近景，或用 `-ZRedBarracks -ZClassicView` 检查红方错排。`ZGame.Landscape.OssuaryMist` 检查桌面与移动端的雾效范围、镜像、暂停以及出兵后的恢复。
+
+使用 `-game -ZAutoBattle -ZMap=101 -ZSeed=312 -ZCheckUI -ZCheckBarracks -ZGraveyard -ZCaptureUI -benchmark -fps=30 -seconds=8.45` 查看鬼魂营与怨灵营。加 `-ZScenic` 录制两级并排近景，或加 `-ZRedBarracks -ZClassicView -ZMobile` 查看红方移动端俯视。运行 `ZGame.Landscape.GraveyardLight`、`CampArrival`、`BuildingUpgrade` 和 `BuildingSpacing` 复验循环、出兵、换图和间距。
 
 检查弓兵营时，在上述命令中加 `-ZArchery`，将时长设为 `-seconds=5.3`，以便拍到狙击手出兵。加 `-ZScenic` 可连续截取 132 帧无界面近景。自动化测试 `ZGame.Landscape.ArcheryLight` 对照两级翼光、红蓝镜像与消散，覆盖桌面和移动端的绘制分支。
 
@@ -230,10 +278,10 @@ UE 自动化测试 `ZGame.Landscape.Feedback` 检查血条计时、产金、双�
 | --- | --- |
 | `-ZMobile` | 在桌面预览移动布局和简化光影 |
 | `-ZAutoBattle` | 进入托管战场，禁止写入本地存档 |
-| `-ZAutoBattle -ZCheckUI -ZCheckCards` | 验证备选卡牌滚动、翻页、筛选、拖拽换卡、基础和高阶预览、升星、突破、存档兼容、对比页两侧的同名技能、嵌套气泡、详情排序与滚动。加 `-ZMobile` 可检查移动布局，加 `-ZCaptureUI` 可保留滚动、对比、换入和升星等关键画面 |
+| `-ZAutoBattle -ZCheckUI -ZCheckCards` | 验证备选卡牌滚动、翻页、筛选、拖拽换卡、基础和高阶预览、升星、突破、存档兼容、对比页两侧的同名技能、嵌套气泡、详情排序与滚动。加 `-ZMobile` 可检查“所有卡牌”入口、筛选与选中状态、滑动翻页和取消对比，加 `-ZCaptureUI` 可保留关键画面 |
 | `-ZAutoBattle -ZCheckUI -ZCheckGM` | 在演示档上检查战场和大厅入口、取消操作、全兵种重置、材料返还、存档编解码与再次升星突破，不写入玩家存档。加 `-ZMobile` 模拟触控，加 `-ZCaptureUI` 保存关键步骤截图 |
 | `-ZAutoBattle -ZCheckUI -ZCheckPlacement` | 验证战场 GM 敌我切换、基础及进阶放兵、指定建造与升级、拖动防误放、连续放置、实时出兵和产金、手动暂停保持及对局结束时自动收起。可加 `-ZMobile` 和 `-ZCaptureUI`。独立规则测试为 `ZGame.Landscape.GMPlacement` |
-| `-ZAutoBattle -ZMap=101 -ZSeed=312 -ZTicks=392 -ZInspect` | 选择地图与随机种子，预跑指定步数并展示详情。地图编号还可选 102、103、1、2、3 |
+| `-ZAutoBattle -ZMap=101 -ZSeed=312 -ZTicks=392 -ZInspect` | 选择地图与随机种子。为保留旧截图时刻，预跑参数单位是 0.1 秒，392 对应 784 个逻辑帧，包含倒计时。地图编号还可选 102、103、1、2、3 |
 | `-ZAutoBattle -ZScenic` | 桌面无界面近景，可配合 `-ZSeed=312 -ZTicks=392 -ZCapture` 复现画面 |
 | `-ZAutoBattle -ZClassicView` | 以“俯视”开启的状态预览，使用 42° 俯角 |
 | `-ZAutoBattle -ZCheckView` | 八档缩放和偏移镜头下，检查左右主城、格心、格内六个方向及前方可见台阶的投影、反算 |
@@ -244,6 +292,6 @@ UE 自动化测试 `ZGame.Landscape.Feedback` 检查血条计时、产金、双�
 
 ## 当前范围
 
-本阶段为本地对战和基础局外。建筑分布、在场兵种、战报和生命数值随对局生成。兵种专属技能、羁绊实战加成、养成数值、回放及全部分层动画仍未迁完。枪兵复用步兵营，塔升级沿用基础图，死亡骑士移动和攻击暂用待机帧，部分亡灵卡面复用墓穴背景。
+本阶段支持本地对战、上局回放、双人直连和基础局外。建筑分布、在场兵种、战报和生命数值随对局生成。兵种专属技能、羁绊实战加成、养成数值及全部分层动画仍未迁完。枪兵复用步兵营，塔升级沿用基础图，死亡骑士移动和攻击暂用待机帧，部分亡灵卡面复用墓穴背景。
 
 移动预览和无签名构建不能验证真机帧率、首次图集加载、内存峰值和触摸手感。iOS 上机还需签名，Android 构建需要 UE 的 Android 平台组件及匹配的 SDK、NDK、JDK。

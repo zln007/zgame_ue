@@ -157,13 +157,25 @@ bool FZBattleTest::RunTest(const FString&)
                  !B.Tiles.ContainsByPredicate([](const FTile& T) { return T.InitialSide != T.Side; }));
         B.Auto = true;
         int32 Peak = 0;
-        for (int32 K = 0; K < 1830 && B.Winner == -2; ++K)
+        for (int32 K = 0; K < BattleTime::MaxSteps && B.Winner == -2; ++K)
         {
             B.Step();
             Peak = FMath::Max(Peak, B.Army.Num());
-            for (auto& Tile : B.Tiles)
-                if (Tile.Count[0] > 5 || Tile.Count[1] > 5)
-                    return false;
+            for (const auto& Tile : B.Tiles)
+                for (int32 Side : {0, 1})
+                    if (Tile.Count[Side] > 5)
+                    {
+                        int32 Converted = 0;
+                        for (int32 Index : Tile.Occupants)
+                        {
+                            const auto& Unit = B.Army[Index];
+                            Converted += Unit.Side == Side && Unit.ConvertedAt >= 0 && Unit.Home == INDEX_NONE &&
+                                         B.Cards[Unit.Card].Id == 2002 && Unit.Form == EUnitForm::Base;
+                        }
+                        if (!TestTrue(TEXT("Only in-place conversions may exceed five including reservations"),
+                                      Tile.Count[Side] - Converted <= 5))
+                            return false;
+                    }
         }
         UE_LOG(LogTemp, Display, TEXT("Map %d peak %d tick %d winner %d"), I + 1, Peak, B.Tick, B.Winner);
         TestTrue(TEXT("Auto match"), Peak > 0 && B.Winner != -2);
@@ -379,12 +391,18 @@ bool FZLoadTest::RunTest(const FString&)
 #include "ZSeraphLight.h"
 #include "ZArcheryLight.h"
 #include "ZCavalryLight.h"
+#include "ZCryptLight.h"
+#include "ZGraveyardLight.h"
+#include "ZManorLight.h"
+#include "ZOssuaryMist.h"
+#include "ZRoostLight.h"
 #include "ZFoundryLight.h"
 #include "ZObservatoryLight.h"
 #include "ZSanctumLight.h"
 #include "ZCourtyard.h"
 #include "ZLandscapeUI.h"
 #include "ZTable.h"
+#include "ZPlagueVisual.h"
 #include "Camera/CameraTypes.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
@@ -394,6 +412,69 @@ bool FZLoadTest::RunTest(const FString&)
 #include "Input/HittestGrid.h"
 #include "UnrealClient.h"
 #include "Widgets/SWindow.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZPlagueVisualTest, "ZGame.Landscape.PlagueAura",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZPlagueVisualTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    for (double Pitch : {16.5, 42.})
+    {
+        const FVector Look = FRotator(-Pitch, 0, 0).Vector();
+        const FVector Up = Look.Cross(FVector::RightVector);
+        auto Sample = [&](int32 Ms, int32 Serial, bool Mobile)
+        {
+            FSurface Ground, Glow;
+            FPlagueVisual::Draw(Ground, Glow, FVector::ZeroVector, -Look * 700, FVector::RightVector,
+                                Up, 1.f, Ms, Serial, Mobile);
+            for (const auto* Part : {&Ground, &Glow})
+            {
+                TestTrue(TEXT("All vertices above the floor"), !Part->P.IsEmpty() &&
+                    !Part->P.ContainsByPredicate([](FVector V) { return V.ContainsNaN() || V.Z < 0; }));
+                TestFalse(TEXT("No invalid triangle indices"), Part->Indices.ContainsByPredicate(
+                    [Part](int32 I) { return !Part->P.IsValidIndex(I); }));
+            }
+            return MoveTemp(Ground.P);
+        };
+        const auto Ring = Sample(550, 1, false);
+        TestTrue(TEXT("Pause and countdown loop"), Ring == Sample(550, 1, false) &&
+            Ring == Sample(550 - FPlagueVisual::PeriodMs, 1, false));
+        TestTrue(TEXT("Motion and offset between carriers"), Ring != Sample(750, 1, false) && Ring != Sample(550, 2, false));
+        TestTrue(TEXT("Lighter mobile mesh"), Sample(550, 1, true).Num() < Ring.Num());
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCollapseTest, "ZGame.Landscape.BuildingCollapse",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZCollapseTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    FTileVisual View;
+    FTile T;
+    T.Ruin = true;
+    TestTrue(TEXT("No flash for a mystery ruin"), View.CollapseAge(T, 0) < 0);
+    T.Ruin = false;
+    T.Site = ESite::Camp;
+    View.CanvasRatio = 1;
+    TestEqual(TEXT("Lethal hit before cleanup"), View.CollapseAge(T, 1), 0.f);
+    View.Update(1, 1.1);
+    T.Site = ESite::Empty;
+    T.Ruin = true;
+    TestEqual(TEXT("Capture preserves the collapse"), View.CollapseAge(T, 1.25), .25f);
+    TestEqual(TEXT("Paused"), View.CollapseAge(T, 1.25), .25f);
+    TestTrue(TEXT("Expires once"), View.CollapseAge(T, 2.2) < 0 && View.CollapseAge(T, 3) < 0);
+    T.Site = ESite::Castle;
+    T.Ruin = false;
+    T.HP = 100;
+    TestTrue(TEXT("Live castle resets the previous effect"), View.CollapseAge(T, 3.5) < 0);
+    View.CanvasRatio = 1;
+    T.HP = 0;
+    TestEqual(TEXT("Castle remains a site"), View.CollapseAge(T, 4), 0.f);
+    T.HP = 100;
+    TestTrue(TEXT("New building cancels debris"), View.CollapseAge(T, 4.1) < 0);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCaptureFlashTest, "ZGame.Landscape.CaptureFlash",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -662,6 +743,269 @@ bool FZCavalryLightTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCryptLightTest, "ZGame.Landscape.CryptLight",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZCryptLightTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    struct FCryptFrame { FSurface Light, Fog; };
+    const FAtlasRect Smoke{0, {0, 0}, {256, 256}, {1. / 256, 1. / 256}};
+    for (bool Mobile : {false, true})
+    for (bool Advanced : {false, true})
+    {
+        auto Sample = [&](float Time, int32 Age, bool Red = false, float Alpha = 1.f, int32 Cell = 136)
+        {
+            FCryptFrame F;
+            DrawCryptLight(F.Light, F.Fog, Smoke, FVector::ZeroVector, FVector::UpVector, 256,
+                           Red, Advanced, Cell, Time, Alpha, Age, Mobile);
+            return F;
+        };
+        const auto Idle = Sample(3.f, INDEX_NONE), Moving = Sample(3.37f, INDEX_NONE);
+        const auto Other = Sample(3.f, INDEX_NONE, false, 1.f, 137), Hidden = Sample(3.f, 150, false, 0.f);
+        const auto Peak = Sample(3.f, 150), Held = Sample(3.f, 150), Red = Sample(3.f, 150, true);
+        const auto End = Sample(3.f, FMarchPose::SpawnDurationMs);
+        TestTrue(TEXT("Moving flame and mist"), !Idle.Light.P.IsEmpty() && !Idle.Fog.P.IsEmpty() &&
+                 Idle.Light.P != Moving.Light.P && Idle.Fog.P != Moving.Fog.P);
+        TestTrue(TEXT("Adjacent camps drift independently"), Idle.Light.P != Other.Light.P && Idle.Fog.P != Other.Fog.P);
+        TestTrue(TEXT("Hidden camp"), Hidden.Light.P.IsEmpty() && Hidden.Fog.P.IsEmpty());
+        TestTrue(TEXT("Pause holds both layers"), Peak.Light.P == Held.Light.P && Peak.Light.Colors == Held.Light.Colors &&
+                 Peak.Fog.P == Held.Fog.P && Peak.Fog.Colors == Held.Fog.Colors);
+        TestTrue(TEXT("Arrival brightens the fire and then settles"), Peak.Light.Colors != Idle.Light.Colors &&
+                 Idle.Light.Colors == End.Light.Colors && Idle.Light.P == End.Light.P);
+        TestEqual(TEXT("Second wisp above the right graves"), Idle.Light.P.ContainsByPredicate(
+                  [](const FVector& P){return P.Y > 42 && P.Z < -156;}), Advanced);
+        for (bool Fog : {false, true})
+        {
+            const auto& A = Fog ? Peak.Fog : Peak.Light;
+            const auto& B = Fog ? Red.Fog : Red.Light;
+            if (!TestTrue(TEXT("Red and blue use the same layers"), A.P.Num() == B.P.Num() && A.Colors == B.Colors))
+                return false;
+            for (int32 I = 0; I < A.P.Num(); ++I)
+                if (!A.P[I].Equals(B.P[I] * FVector(1, -1, 1)))
+                    return false;
+        }
+        for (int32 N = 0; N < 120; ++N)
+        {
+            const auto F = Sample(N / 15.f, (N * 33) % 650);
+            for (const auto* Layer : {&F.Light, &F.Fog})
+                for (const FVector& P : Layer->P)
+                    if (P.ContainsNaN() || FMath::Abs(P.Y) > 122 || P.Z > -61 || P.Z < -248)
+                        return false;
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZManorLightTest, "ZGame.Landscape.ManorLight",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZManorLightTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    struct FLayers { FSurface Light, Ink; };
+    for (bool Advanced : {false, true})
+    for (bool Mobile : {false, true})
+    {
+        const auto Sample = [&](float Time, int32 Age, bool Red = false, float Alpha = 1.f, int32 Cell = 136)
+        {
+            FLayers F;
+            DrawManorLight(F.Light, F.Ink, FVector::ZeroVector, FVector::UpVector, 256, Red, Advanced,
+                           Cell, Time, Alpha, Age, Mobile);
+            return F;
+        };
+        const auto Idle = Sample(2, INDEX_NONE), Loop = Sample(6, INDEX_NONE), End = Sample(2, FMarchPose::SpawnDurationMs);
+        const auto Hidden = Sample(2, 188, false, 0), Burst = Sample(2, 188), Mirror = Sample(2, 188, true);
+        const auto Held = Sample(2, 188);
+        TestTrue(TEXT("Hidden facade has no light or bats"), Hidden.Ink.P.IsEmpty() && Hidden.Light.P.IsEmpty());
+        TestTrue(TEXT("Only real arrivals release bats"), Idle.Ink.P.IsEmpty() && !Burst.Ink.P.IsEmpty());
+        TestTrue(TEXT("Four second heartbeat and glints"), Idle.Light.P == Loop.Light.P && Idle.Light.Colors == Loop.Light.Colors);
+        TestTrue(TEXT("Stagger the flicker by site"), Idle.Light.P != Sample(2, INDEX_NONE, false, 1, 137).Light.P);
+        TestTrue(TEXT("Crown glints only on the upper tier"), Idle.Light.P.ContainsByPredicate(
+            [](FVector P) { return P.Z > -46; }) == Advanced);
+        for (auto Member : {&FLayers::Light, &FLayers::Ink})
+        {
+            const auto& A = Burst.*Member;
+            const auto& B = Mirror.*Member;
+            TestTrue(TEXT("Pause holds the arrival"), A.P == (Held.*Member).P && A.Colors == (Held.*Member).Colors);
+            TestTrue(TEXT("No afterimage"), (Idle.*Member).P == (End.*Member).P && (Idle.*Member).Colors == (End.*Member).Colors);
+            if (!TestTrue(TEXT("Same colors and particle count"), A.Colors == B.Colors && A.P.Num() == B.P.Num()))
+                return false;
+            for (int32 I = 0; I < A.P.Num(); ++I)
+                if (!A.P[I].Equals(B.P[I] * FVector(1, -1, 1)))
+                {
+                    AddError(TEXT("Vampire effect did not mirror with its facade"));
+                    return false;
+                }
+        }
+        for (int32 N = 0; N <= 120; ++N)
+        {
+            const auto F = Sample(N / 30.f, N * FMarchPose::SpawnDurationMs / 120);
+            for (const auto* Layer : {&F.Light, &F.Ink})
+                for (const FVector& P : Layer->P)
+                    if (P.ContainsNaN() || FMath::Abs(P.Y) > 124 || P.Z > 0 || P.Z < -248)
+                    {
+                        AddError(FString::Printf(TEXT("Manor effect outside its tile at step %d: %s"), N, *P.ToString()));
+                        return false;
+                    }
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZRoostLightTest, "ZGame.Landscape.RoostLight",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZRoostLightTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    for (bool Advanced : {false, true})
+    for (bool Mobile : {false, true})
+    {
+        const auto Sample = [=](float Time, int32 Age = INDEX_NONE, bool Red = false, float Alpha = 1.f)
+        {
+            FSurface S;
+            DrawRoostLight(S, FVector::ZeroVector, FVector::UpVector, 256, Red, Advanced, 136, Time, Alpha, Age, Mobile);
+            return S;
+        };
+        const auto Idle = Sample(2), End = Sample(2, FMarchPose::SpawnDurationMs);
+        TestTrue(TEXT("Eyes breathe between arrivals"), Idle.Colors != Sample(2.7f).Colors);
+        TestTrue(TEXT("No lingering wings"), Idle.P == End.P && Idle.Colors == End.Colors);
+        TestTrue(TEXT("No light from a hidden roost"), Sample(2, 200, false, 0).P.IsEmpty());
+        const auto Born = Sample(2, 200), Paused = Sample(2, 200), Red = Sample(2, 200, true);
+        TestTrue(TEXT("A birth adds spectral wings"), Born.P.Num() > Idle.P.Num());
+        TestTrue(TEXT("Pausing freezes the burst"), Born.P == Paused.P && Born.Colors == Paused.Colors);
+        bool Mirrored = Red.P.Num() == Born.P.Num() && Red.Colors == Born.Colors;
+        for (int32 I = 0; Mirrored && I < Born.P.Num(); ++I)
+            Mirrored = Red.P[I].Equals(FVector(0, -Born.P[I].Y, Born.P[I].Z));
+        TestTrue(TEXT("All lights mirror with the red facade"), Mirrored);
+        for (int32 Age = 0; Age <= FMarchPose::SpawnDurationMs; Age += 15)
+        {
+            const auto Frame = Sample(2 + Age * .001f, Age);
+            if (Frame.P.ContainsByPredicate([](FVector V){ return FMath::Abs(V.Y) > 116 || V.Z > 0 || V.Z < -248; }))
+            {
+                AddError(TEXT("Roost light spills into adjacent sites"));
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZOssuaryMistTest, "ZGame.Landscape.OssuaryMist",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZOssuaryMistTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    struct FFrameLayers { FSurface Light, Fog; };
+    const FAtlasRect Smoke{0, {0, 0}, {256, 256}, {1. / 256, 1. / 256}};
+    for (bool Mobile : {false, true})
+    for (bool Advanced : {false, true})
+    {
+        const auto Sample = [&](float Time, int32 Age, bool Red = false, float Alpha = 1.f, int32 Cell = 136)
+        {
+            FFrameLayers Frame;
+            DrawOssuaryMist(Frame.Light, Frame.Fog, Smoke, FVector::ZeroVector, FVector::UpVector, 256,
+                            Red, Advanced, Cell, Time, Alpha, Age, Mobile);
+            return Frame;
+        };
+        const auto Idle = Sample(3, INDEX_NONE), Later = Sample(3.4f, INDEX_NONE);
+        const auto Next = Sample(3, INDEX_NONE, false, 1, 137), Hidden = Sample(3, 140, false, 0);
+        const auto Burst = Sample(3, 140), Red = Sample(3, 140, true), Held = Sample(3, 140);
+        const auto End = Sample(3, FMarchPose::SpawnDurationMs);
+        TestTrue(TEXT("Invisible grave emits nothing"), Hidden.Light.P.IsEmpty() && Hidden.Fog.P.IsEmpty());
+        TestTrue(TEXT("Rolling fog and spores vary by time and cell"), Idle.Fog.P != Later.Fog.P &&
+                 Idle.Light.P != Later.Light.P && Idle.Fog.P != Next.Fog.P);
+        TestTrue(TEXT("Spawn adds plumes and spores"), Burst.Fog.P.Num() > Idle.Fog.P.Num() &&
+                 Burst.Light.P.Num() > Idle.Light.P.Num());
+        for (bool Fog : {false, true})
+        {
+            const auto& A = Fog ? Burst.Fog : Burst.Light;
+            const auto& B = Fog ? Red.Fog : Red.Light;
+            const auto& Pause = Fog ? Held.Fog : Held.Light;
+            const auto& Rest = Fog ? Idle.Fog : Idle.Light;
+            const auto& Settled = Fog ? End.Fog : End.Light;
+            TestTrue(TEXT("Pause holds the burst"), A.P == Pause.P && A.Colors == Pause.Colors);
+            TestTrue(TEXT("No burst residue"), Rest.P == Settled.P && Rest.Colors == Settled.Colors);
+            if (!TestTrue(TEXT("Equal emission on both sides"), A.Colors == B.Colors && A.P.Num() == B.P.Num()))
+                return false;
+            for (int32 I = 0; I < A.P.Num(); ++I)
+                if (!A.P[I].Equals(B.P[I] * FVector(1, -1, 1)))
+                {
+                    AddError(TEXT("Mist did not follow the mirrored coffin"));
+                    return false;
+                }
+        }
+        for (int32 N = 0; N <= 144; ++N)
+        {
+            const auto F = Sample(N / 30.f, (N * 17) % FMarchPose::SpawnDurationMs);
+            for (const auto* Layer : {&F.Light, &F.Fog})
+                for (const FVector& P : Layer->P)
+                    if (P.ContainsNaN() || FMath::Abs(P.Y) > 124 || P.Z > -60 || P.Z < -248)
+                    {
+                        AddError(TEXT("Mist outside the grave plate"));
+                        return false;
+                    }
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGraveyardLightTest, "ZGame.Landscape.GraveyardLight",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZGraveyardLightTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    struct FLayers { FSurface Light, Fog; };
+    const FAtlasRect Smoke{0, {0, 0}, {256, 256}, {1. / 256, 1. / 256}};
+    for (bool Mobile : {false, true})
+    for (bool Advanced : {false, true})
+    {
+        const auto Sample = [&](float Time, int32 Age, bool Red = false, float Alpha = 1.f, int32 Cell = 137)
+        {
+            FLayers Frame;
+            DrawGraveyardLight(Frame.Light, Frame.Fog, Smoke, FVector::ZeroVector, FVector::UpVector, 256,
+                               Red, Advanced, Cell, Time, Alpha, Age, Mobile);
+            return Frame;
+        };
+        const auto Idle = Sample(3, INDEX_NONE), Moving = Sample(3.35f, INDEX_NONE);
+        const auto Next = Sample(3, INDEX_NONE, false, 1, 138), Loop = Sample(7, INDEX_NONE);
+        const auto Burst = Sample(3, 125), Red = Sample(3, 125, true), Held = Sample(3, 125);
+        const auto End = Sample(3, FMarchPose::SpawnDurationMs), Hidden = Sample(3, 125, false, 0);
+        TestTrue(TEXT("Hidden cemetery"), Hidden.Light.P.IsEmpty() && Hidden.Fog.P.IsEmpty());
+        TestEqual(TEXT("Twin braziers on upgraded towers only"), Idle.Light.P.ContainsByPredicate(
+                  [](FVector P) { return FMath::Abs(P.Y) > 45 && P.Z > -50; }), Advanced);
+        if (!TestTrue(TEXT("Soul fire and mist present"), !Idle.Light.Colors.IsEmpty() && !Idle.Fog.P.IsEmpty()))
+            return false;
+        TestEqual(TEXT("Cyan or violet soul fire"), Idle.Light.Colors[0].R > Idle.Light.Colors[0].G, Advanced);
+        for (auto Member : {&FLayers::Light, &FLayers::Fog})
+        {
+            const auto& A = Idle.*Member;
+            const auto& B = Burst.*Member;
+            const auto& R = Red.*Member;
+            TestTrue(TEXT("Moving, staggered by cell"), A.P != (Moving.*Member).P && A.P != (Next.*Member).P);
+            TestTrue(TEXT("Four-second loop"), A.P == (Loop.*Member).P && A.Colors == (Loop.*Member).Colors);
+            TestTrue(TEXT("Spawn adds plumes"), B.P.Num() > A.P.Num());
+            TestTrue(TEXT("Pause freezes motion"), B.P == (Held.*Member).P && B.Colors == (Held.*Member).Colors);
+            TestTrue(TEXT("Returns to idle"), A.P == (End.*Member).P && A.Colors == (End.*Member).Colors);
+            if (!TestTrue(TEXT("Both teams use the same emitters"), B.Colors == R.Colors && B.P.Num() == R.P.Num()))
+                return false;
+            for (int32 I = 0; I < B.P.Num(); ++I)
+                if (!B.P[I].Equals(R.P[I] * FVector(1, -1, 1)))
+                    return false;
+        }
+        for (int32 N = 0; N <= 120; ++N)
+        {
+            const auto F = Sample(N / 30.f, (N * 33) % 800);
+            for (const auto* Layer : {&F.Light, &F.Fog})
+                for (const FVector& P : Layer->P)
+                    if (P.ContainsNaN() || FMath::Abs(P.Y) > 122 || P.Z > 0 || P.Z < -248)
+                    {
+                        AddError(TEXT("Graveyard effect outside the foundation or crown"));
+                        return false;
+                    }
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZFoundryLightTest, "ZGame.Landscape.FoundryLight",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZFoundryLightTest::RunTest(const FString&)
@@ -824,6 +1168,16 @@ bool FZBuildingUpgradeTest::RunTest(const FString&)
             TestEqual(TEXT("Archmages start with the crystal spire"), Base, AbbeyAsset(TEXT("spire")));
         if (Id == 1008)
             TestEqual(TEXT("Angels start with the rose window"), Base, AbbeyAsset(TEXT("cathedral")));
+        if (Id == 2001)
+            TestEqual(TEXT("Skeleton camp starts with the stone cross"), Base, AbbeyAsset(TEXT("crypt")));
+        if (Id == 2002)
+            TestEqual(TEXT("Zombie camp starts with the broken coffin"), Base, AbbeyAsset(TEXT("ossuary")));
+        if (Id == 2003)
+            TestEqual(TEXT("Ghost camp starts with the hooded guardian"), Base, AbbeyAsset(TEXT("belfry_ghost_graveyard")));
+        if (Id == 2004)
+            TestEqual(TEXT("Gargoyle camp starts with the stone roost"), Base, AbbeyAsset(TEXT("roost")));
+        if (Id == 2005)
+            TestEqual(TEXT("Vampire camp starts with the blood gem"), Base, AbbeyAsset(TEXT("blood_manor")));
         Tile.Level = 2;
         const FString Expected = Infantry ? AbbeyAsset(TEXT("barracks_lv2"))
                                  : Id == 1003 ? AbbeyAsset(TEXT("archery_lv2"))
@@ -831,7 +1185,12 @@ bool FZBuildingUpgradeTest::RunTest(const FString&)
                                  : Id == 1005 ? AbbeyAsset(TEXT("foundry_lv2"))
                                  : Id == 1006 ? AbbeyAsset(TEXT("stables_lv2"))
                                  : Id == 1007 ? AbbeyAsset(TEXT("spire_lv2"))
-                                 : Id == 1008 ? AbbeyAsset(TEXT("cathedral_lv2")) : Base;
+                                 : Id == 1008 ? AbbeyAsset(TEXT("cathedral_lv2"))
+                                 : Id == 2001 ? AbbeyAsset(TEXT("crypt_lv2"))
+                                 : Id == 2002 ? AbbeyAsset(TEXT("ossuary_lv2"))
+                                 : Id == 2003 ? AbbeyAsset(TEXT("belfry_ghost_graveyard_lv2"))
+                                 : Id == 2004 ? AbbeyAsset(TEXT("roost_lv2"))
+                                 : Id == 2005 ? AbbeyAsset(TEXT("blood_manor_lv2")) : Base;
         TestEqual(TEXT("Upgraded camps select their own crest"), AbbeySite(Game, Tile), Expected);
     }
     for (int32 Side : {0, 1})
@@ -882,6 +1241,65 @@ bool FZBuildingUpgradeTest::RunTest(const FString&)
     TestTrue(TEXT("Delayed echo and clean finish"), Echo.MainAlpha > 0 && Echo.EchoAlpha > 0 &&
              FBuildingImpact::Sample(.23f).Surface == 0 && FBuildingImpact::Sample(.31f).Pulse == 1 &&
              FBuildingImpact::Sample(.82f).EchoAlpha == 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCampUpgradeTest, "ZGame.Landscape.CampUpgrade",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZCampUpgradeTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    for (const auto& Card : G.Cards)
+        TestTrue(TEXT("Every enabled camp has a price without loading art"), Card.CampUpgradePrice > 0);
+    const int32 Archer = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1003; });
+    if (Archer == INDEX_NONE)
+        return false;
+    auto& Card = G.Cards[Archer];
+    Card.Stars = 4;
+    Card.Advanced = false;
+    G.Deck[0] = {Archer};
+    G.Start(G.MapFor(false), 312);
+    G.Tick = 0;
+    G.RedAuto = false;
+    const int32 Cell = G.Castle[0] + 1;
+    auto& Camp = G.Tiles[Cell];
+    Camp.Marker = 2;
+    if (!G.Build(0, Cell).IsEmpty() || Camp.Card != Archer)
+        return false;
+    const int32 Price = Card.CampUpgradePrice;
+    G.Gold[0] = Price;
+    TestEqual(TEXT("Four stars alone cannot upgrade"), G.Upgrade(0, Cell), FString(TEXT("未突破")));
+    Card.Advanced = true;
+    Camp.Timer = Card.Spawn;
+    G.Step();
+    if (!TestTrue(TEXT("Level one still spawns base soldiers after breakthrough"),
+                  G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Base))
+        return false;
+    TestFalse(TEXT("Opponent cannot pay for our camp"), G.Upgrade(1, Cell).IsEmpty());
+    TestFalse(TEXT("Camps have no tower branches"), G.Upgrade(0, Cell, 1).IsEmpty());
+    Card.CampUpgradePrice = 0;
+    TestFalse(TEXT("Missing price cannot grant a free level"), G.Upgrade(0, Cell).IsEmpty());
+    Card.CampUpgradePrice = Price;
+    TestEqual(TEXT("Invalid orders leave gold untouched"), G.Gold[0], Price);
+    G.Gold[0] = Price - 1;
+    TestTrue(TEXT("One gold short"), G.Upgrade(0, Cell) == TEXT("金币不足") &&
+             G.Gold[0] == Price - 1 && Camp.Level == 1);
+    ++G.Gold[0];
+    Camp.HP -= 10;
+    Camp.Timer = 1;
+    TestTrue(TEXT("Exact payment upgrades without GM, healing or resetting production"),
+             G.Upgrade(0, Cell).IsEmpty() && !G.GMUsed && G.Gold[0] == 0 && Camp.Level == 2 &&
+             Camp.HP == Card.BuildingHP - 10 && Camp.MaxHP == Card.BuildingHP && Camp.Timer == 1);
+    G.Gold[0] = Price;
+    TestTrue(TEXT("Cannot buy twice"), !G.Upgrade(0, Cell).IsEmpty() && G.Gold[0] == Price);
+    Camp.Timer = Card.AdvancedSpec.Spawn;
+    G.Step();
+    TestTrue(TEXT("Only new units change form and all share the camp"),
+             G.Army.Num() == 2 && G.Army[0].Form == EUnitForm::Base && G.Army[1].Form == EUnitForm::Advanced &&
+             G.Army[0].Home == Cell && G.Army[1].Home == Cell);
     return true;
 }
 
@@ -949,18 +1367,18 @@ bool FZFeedbackTest::RunTest(const FString&)
     const auto& GoldMine = Game.Tiles[Mine];
     const auto& Castle = Game.Tiles[Game.Castle[0]];
     const int32 Balance = Game.Gold[0], First = GoldMine.Income;
-    for (int32 I = 0; I < 9; ++I)
+    for (int32 I = 0; I < FTile::IncomeTicks - 1; ++I)
         Game.Step();
     TestTrue(TEXT("No income during first cycle"), Game.Gold[0] == Balance && GoldMine.PaidTick == INDEX_NONE &&
-             Castle.PaidTick == INDEX_NONE && GoldMine.Timer == 9);
+             Castle.PaidTick == INDEX_NONE && GoldMine.Timer == FTile::IncomeTicks - 1);
     Game.Step();
     TestTrue(TEXT("Each building records its own payout"), Game.Gold[0] == Balance + First + Castle.Income &&
-             GoldMine.PaidTick == 10 && GoldMine.Timer == 0 && Castle.PaidGold == Castle.Income && Castle.PaidTick == 10);
+             GoldMine.PaidTick == FTile::IncomeTicks && GoldMine.Timer == 0 && Castle.PaidGold == Castle.Income && Castle.PaidTick == FTile::IncomeTicks);
     TestTrue(TEXT("Upgrade preserves the amount already in flight"), Game.Upgrade(0, Mine).IsEmpty() &&
              GoldMine.PaidGold == First && GoldMine.Income > First);
-    for (int32 I = 0; I < 10; ++I)
+    for (int32 I = 0; I < FTile::IncomeTicks; ++I)
         Game.Step();
-    TestTrue(TEXT("Next payout uses new income"), GoldMine.PaidTick == 20 && GoldMine.PaidGold == GoldMine.Income);
+    TestTrue(TEXT("Next payout uses new income"), GoldMine.PaidTick == 2 * FTile::IncomeTicks && GoldMine.PaidGold == GoldMine.Income);
 
     // Same card and hex for both armies. Check that a one-sided strike never leaks into the opposing DPS.
     Game.Start(Game.MapFor(false), 312);
@@ -987,10 +1405,10 @@ bool FZFeedbackTest::RunTest(const FString&)
     Game.Army[1].Cooldown = 0;
     Game.Step();
     Game.Army[1].Cooldown = 100;
-    TestTrue(TEXT("Second hit refreshes visibility for three seconds"), Game.Army[0].ShowHealth(31) &&
-             !Game.Army[0].ShowHealth(32));
+    TestTrue(TEXT("Second hit refreshes visibility for three seconds"), Game.Army[0].ShowHealth(1 + 3 * BattleTime::Hz) &&
+             !Game.Army[0].ShowHealth(2 + 3 * BattleTime::Hz));
     const float Total = Enemy.Damage;
-    while (Game.Tick < 51)
+    while (Game.Tick < 1 + 5 * BattleTime::Hz)
         Game.Step();
     TestTrue(TEXT("First hit expires independently"), Enemy.DPS() == (Total - Hit) / 5);
     Game.Step();
@@ -1006,6 +1424,17 @@ bool FZFeedbackTest::RunTest(const FString&)
     TestTrue(TEXT("Cocos pop curve"), FMath::IsNearlyEqual(FZCritClip::Pop(.09f), 1.7f) &&
              FMath::IsNearlyEqual(FZCritClip::Pop(.19f), .9f) && FZCritClip::Pop(.39f) == 1.f);
     return true;
+}
+
+void AZBattleHUD::SamplePreview(int32 Frame, int32 OpeningTick)
+{
+    if (Frame < 0)
+        return;
+    const int32 Scaled = Frame * ZGame::BattleTime::Hz;
+    const int32 Target = OpeningTick + Scaled / 30;
+    while (Game.Tick < Target && Game.Winner == -2)
+        Game.Step();
+    Accumulator = (Scaled % 30) / (30.f * ZGame::BattleTime::Hz);
 }
 
 void AZBattleHUD::CheckControls()
@@ -1028,6 +1457,14 @@ void AZBattleHUD::CheckControls()
         return CheckIceFX();
     if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckTerrainFX")))
         return CheckTerrainFX();
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckInfectionFX")))
+        return CheckInfectionFX();
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckGargoyleFX")))
+        return CheckGargoyleFX();
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckVampireFX")))
+        return CheckVampireFX();
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckGhostFX")))
+        return CheckGhostFX();
     if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckZoomSteps")))
     {
         // Hold one battle tick and compare the same formation at each zoom step.
@@ -1259,9 +1696,15 @@ void AZBattleHUD::CheckControls()
         const bool Foundry = FParse::Param(FCommandLine::Get(), TEXT("ZFoundry"));
         const bool Angel = FParse::Param(FCommandLine::Get(), TEXT("ZAngel"));
         const bool Observatory = FParse::Param(FCommandLine::Get(), TEXT("ZObservatory"));
-        const bool CloseUp = Archery || Sanctum || Cavalry || Foundry || Angel || Observatory;
+        const bool Crypt = FParse::Param(FCommandLine::Get(), TEXT("ZCrypt"));
+        const bool Ossuary = FParse::Param(FCommandLine::Get(), TEXT("ZOssuary"));
+        const bool Graveyard = FParse::Param(FCommandLine::Get(), TEXT("ZGraveyard"));
+        const bool Roost = FParse::Param(FCommandLine::Get(), TEXT("ZRoost"));
+        const bool Manor = FParse::Param(FCommandLine::Get(), TEXT("ZManor"));
+        const bool CloseUp = Manor || Roost || Archery || Sanctum || Cavalry || Foundry || Angel || Observatory || Crypt || Ossuary || Graveyard;
         // Include the first spawn (mages at 7s, angels at 8s) and its glow at 30 fps.
-        const int32 LastStep = Angel ? 269 : Observatory ? 239 : Cavalry ? 177 : Foundry ? 158 : CloseUp ? 131 : 70;
+        const int32 LastStep = Manor ? 335 : Angel ? 269 : Observatory ? 239 : Ossuary || Graveyard ? 221 :
+                               Cavalry ? 177 : (Foundry || Roost) ? 158 : CloseUp ? 131 : 70;
         const int32 Dir = Side ? -1 : 1;
         const int32 Base = Game.Castle[Side] + ((Archery || Foundry) ? 2 : 1) * Dir, Heavy = Base + Dir;
         FString Error;
@@ -1270,8 +1713,9 @@ void AZBattleHUD::CheckControls()
             Game.Auto = false;
             Game.Gold[1] = 0;
             Game.Tick = 1;
-            const int32 CampId = Angel ? 1008 : Observatory ? 1007 : Archery ? 1003 : Sanctum ? 1004
-                                          : Foundry ? 1005 : Cavalry ? 1006 : 1001;
+            const int32 CampId = Manor ? 2005 : Roost ? 2004 : Angel ? 1008 : Observatory ? 1007 : Archery ? 1003 : Sanctum ? 1004
+                                          : Foundry ? 1005 : Cavalry ? 1006 : Crypt ? 2001 : Ossuary ? 2002 :
+                                            Graveyard ? 2003 : 1001;
             const int32 Card = Game.Cards.IndexOfByPredicate([CampId](const FCard& C){ return C.Id == CampId; });
             Error = Game.GMBuild(Side, Base, ESite::Camp, Card);
             if (Error.IsEmpty())
@@ -1283,7 +1727,10 @@ void AZBattleHUD::CheckControls()
         }
         if (TestStep == 20)
             Error = Game.GMUpgradeCamp(Heavy);
-        if (TestStep == 60 && !Table->Scenic)
+        const bool Collapse = FParse::Param(FCommandLine::Get(), TEXT("ZCollapse"));
+        if (Collapse && TestStep == 32)
+            Game.Tiles[Base].HP = 0;
+        if (!Collapse && TestStep == 60 && !Table->Scenic)
         {
             const int32 Pike = Game.Cards.IndexOfByPredicate([](const FCard& C){ return C.Id == 1002; });
             Error = Game.GMBuild(Side, Heavy + Dir, ESite::Camp, Pike);
@@ -1299,7 +1746,7 @@ void AZBattleHUD::CheckControls()
         if (Archery && TestStep == 116 && !Game.Army.ContainsByPredicate([Heavy](const FSoldier& U)
             { return U.Home == Heavy && U.Form == EUnitForm::Advanced; }))
             UE_LOG(LogTemp, Error, TEXT("Upgraded archery camp did not produce an advanced unit"));
-        if ((Cavalry || Foundry || Angel || Observatory) && TestStep == LastStep)
+        if ((Manor || Roost || Cavalry || Foundry || Angel || Observatory || Crypt || Ossuary || Graveyard) && TestStep == LastStep)
         {
             const auto Produced = [&](int32 Cell, EUnitForm Form)
             {
@@ -1308,6 +1755,31 @@ void AZBattleHUD::CheckControls()
             if (!Produced(Base, EUnitForm::Base) || !Produced(Heavy, EUnitForm::Advanced))
             {
                 UE_LOG(LogTemp, Error, TEXT("Camp preview did not produce both forms"));
+            }
+            else if (Graveyard)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Ghost and wraith spawned from %s and %s"),
+                       *AbbeySite(Game, Game.Tiles[Base]), *AbbeySite(Game, Game.Tiles[Heavy]));
+            }
+            else if (Manor)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Vampire and count spawned from %s and %s"),
+                       *AbbeySite(Game, Game.Tiles[Base]), *AbbeySite(Game, Game.Tiles[Heavy]));
+            }
+            else if (Roost)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Gargoyle and obsidian gargoyle spawned from %s and %s"),
+                       *AbbeySite(Game, Game.Tiles[Base]), *AbbeySite(Game, Game.Tiles[Heavy]));
+            }
+            else if (Ossuary)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Zombie and zombie king spawned from %s and %s"),
+                       *AbbeySite(Game, Game.Tiles[Base]), *AbbeySite(Game, Game.Tiles[Heavy]));
+            }
+            else if (Crypt)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Skeleton and skeleton warrior spawned from %s and %s"),
+                       *AbbeySite(Game, Game.Tiles[Base]), *AbbeySite(Game, Game.Tiles[Heavy]));
             }
             else if (Observatory)
             {
@@ -1320,11 +1792,21 @@ void AZBattleHUD::CheckControls()
                        *AbbeySite(Game, Game.Tiles[Base]), *AbbeySite(Game, Game.Tiles[Heavy]));
             }
         }
-        if (Cavalry && TestStep >= 138 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+        if (Collapse)
+        {
+            if (TestStep >= 24 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Collapse-%03d.png"), TestStep), true, false);
+        }
+        else if (Cavalry && TestStep >= 138 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
             FScreenshotRequest::RequestScreenshot(true);
         else if (!Cavalry && CloseUp && Table->Scenic && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
             FScreenshotRequest::RequestScreenshot(true);
         else if ((TestStep == 14 || TestStep == 26 || TestStep == 55 || TestStep == 70 ||
+                 (Crypt && TestStep == LastStep) ||
+                 (Manor && (TestStep == 110 || (TestStep >= 148 && TestStep <= 170) || TestStep == LastStep)) ||
+                 (Roost && (TestStep == 100 || TestStep == 111 || TestStep == 116 || TestStep == LastStep)) ||
+                 (Graveyard && (TestStep == 79 || TestStep == 91 || TestStep == 94 || TestStep == 181 || TestStep == LastStep)) ||
+                 (Ossuary && (TestStep == 94 || TestStep == 184 || TestStep == 189 || TestStep == LastStep)) ||
                  (Angel && (TestStep == 31 || TestStep == 247 || TestStep == LastStep)) ||
                  (Observatory && (TestStep == 212 || TestStep == 216 || TestStep == 221 || TestStep == LastStep)) ||
                  (Foundry && (TestStep == 139 || TestStep == 143 || TestStep == 148 || TestStep == 158)) ||
@@ -1431,6 +1913,8 @@ void AZBattleHUD::CheckControls()
             auto& Unit = Game.Army.Add_GetRef(FSoldier{0, Id, Cell, -1, Card.HP});
             Unit.Serial = 1;
             Unit.Form = Form;
+            if (FParse::Param(FCommandLine::Get(), TEXT("ZShield")))
+                Unit.ShieldUntil = 60;
             Game.IndexArmy();
         }
         const int32 N = TestStep - 6;
@@ -1452,9 +1936,10 @@ void AZBattleHUD::CheckControls()
             TestStep = INDEX_NONE;
             return;
         }
-        Game.Tick = FMath::Max(0, N) / 3;
-        Accumulator = FMath::Max(0, N) % 3 / 30.f;
-        Game.Army[0].AttackAge = N < 15 ? 10.f : (Game.Tick - (N < 45 ? 5 : 15)) * .1f;
+        const int32 Scaled = FMath::Max(N, 0) * BattleTime::Hz;
+        Game.Tick = Scaled / 30;
+        Accumulator = (Scaled % 30) / (30.f * ZGame::BattleTime::Hz);
+        Game.Army[0].AttackAge = N < 15 ? 10.f : (Game.Tick - BattleTime::FromTenths(N < 45 ? 5 : 15)) * BattleTime::Seconds;
         if (N >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
             FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("AngelReady-%03d.png"), N), true, false);
         ++TestStep;
@@ -1538,8 +2023,9 @@ void AZBattleHUD::CheckControls()
             TestStep = INDEX_NONE;
             return;
         }
-        Game.Tick = FMath::Max(N, 0) / 3;
-        Accumulator = FMath::Max(N, 0) % 3 / 30.f;
+        const int32 Scaled = FMath::Max(N, 0) * BattleTime::Hz;
+        Game.Tick = Scaled / 30;
+        Accumulator = (Scaled % 30) / (30.f * ZGame::BattleTime::Hz);
         for (auto& U : Game.Army)
         {
             const auto& C = Game.Cards[U.Card].Spec(U.Form);
@@ -1550,7 +2036,7 @@ void AZBattleHUD::CheckControls()
                     U.PlaySkill(5, Game.Tick);
             }
             if (N >= 30 && N < 60)
-                U.Progress = (Game.Tick - 10) * .1f;
+                U.Progress = (Game.Tick - BattleTime::Hz) * BattleTime::Seconds;
             if (N == 60)
             {
                 U.Cell = U.Next;
@@ -1560,7 +2046,7 @@ void AZBattleHUD::CheckControls()
                 U.AimCell = U.Cell + 1;
             }
             if (N >= 63)
-                U.AttackAge = (Game.Tick - 21) * .1f;
+                U.AttackAge = (Game.Tick - BattleTime::FromTenths(21)) * BattleTime::Seconds;
             if (N == 96)
                 U.PlaySkill(C.SkillClips.Last().Slots[0], Game.Tick, C.SkillClips.Last().Finish);
         }
@@ -1583,7 +2069,9 @@ void AZBattleHUD::CheckControls()
         }
         auto& Card = Game.Cards[Id];
         const auto& Motion = *Card.AdvancedMotion;
-        const int32 StartCell = Game.Rows / 2 * Game.Cols + Game.Cols / 2 - 3;
+        const bool PlagueLoop = FParse::Param(FCommandLine::Get(), TEXT("ZPlagueLoop"));
+        const int32 StartCell = PlagueLoop ? (Game.Rows / 2 - 1) * Game.Cols + Game.Cols * 7 / 10 :
+                                             Game.Rows / 2 * Game.Cols + Game.Cols / 2 - 3;
         if (TestStep == 0)
         {
             Speed = 0;
@@ -1593,11 +2081,31 @@ void AZBattleHUD::CheckControls()
             const FVector Anchor = Table->Centers[StartCell];
             Table->Scenic = true;
             Table->Zoom = 3.6f;
-            Table->Pan = FVector2D(Anchor.Y + 18, Anchor.X + 108);
-            Game.Army.Add_GetRef(FSoldier{0, Id, StartCell, Game.Castle[0], Card.HP}).Serial = 0;
+            Table->Pan = PlagueLoop ? FVector2D(Anchor.Y - 24, Anchor.X + 38) : FVector2D(Anchor.Y + 18, Anchor.X + 108);
+            auto& King = Game.Army.Add_GetRef(FSoldier{0, Id, StartCell, Game.Castle[0], Card.BattleHP(0, EUnitForm::Advanced)});
+            King.Serial = 0;
+            King.Form = EUnitForm::Advanced;
             Game.IndexArmy();
         }
         const int32 N = TestStep - 4;
+        if (PlagueLoop)
+        {
+            // Two idle cycles at 24 fps, including the sub-tick clock used in combat.
+            const int32 Ms = FMath::RoundToInt(FMath::Max(0, N) * 1000.f / 24.f);
+            if (Ms >= FPlagueVisual::PeriodMs)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Plague loop complete, %d frames"), N);
+                TestStep = INDEX_NONE;
+                return;
+            }
+            Game.Tick = Ms / BattleTime::Ms - BattleTime::Countdown;
+            Accumulator = (Ms % BattleTime::Ms) * .001f;
+            if (N >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Plague-%s-%02d.png"),
+                    Mobile ? TEXT("Mobile") : TEXT("Desktop"), N), true, false);
+            ++TestStep;
+            return;
+        }
         if (N > 0)
         {
             const int32 K = N <= 6 ? 0 : N <= 14 ? 1 : 2;
@@ -1627,9 +2135,9 @@ void AZBattleHUD::CheckControls()
         const int32 Ms = Index ? Motion.Ends[K][Index - 1] + 1 : 1;
         auto& Unit = Game.Army[0];
         Unit.Cell = StartCell;
-        Game.Tick = Ms / 100 - 30;
-        Accumulator = (Ms % 100) * .001f;
-        Unit.AttackAge = K == 2 ? Ms / 100 * .1f : 10.f;
+        Game.Tick = Ms / BattleTime::Ms - BattleTime::Countdown;
+        Accumulator = (Ms % BattleTime::Ms) * .001f;
+        Unit.AttackAge = K == 2 ? Ms / BattleTime::Ms * BattleTime::Seconds : 10.f;
         Unit.Next = K == 1 ? Unit.Cell + 1 : -1;
         Table->March.Reset();
         Unit.Progress = 0;
@@ -1649,10 +2157,10 @@ void AZBattleHUD::CheckControls()
                 }
                 if (Pose.Phase + Pose.Cycles >= Target)
                 {
-                    Accumulator = .1f * (Target - Pose.Phase) / Pose.Cycles;
+                    Accumulator = BattleTime::Seconds * (Target - Pose.Phase) / Pose.Cycles;
                     break;
                 }
-                Unit.Progress += Card.Speed * Game.MoveRate(Unit) * .1f;
+                Unit.Progress += Card.Speed * Game.MoveRate(Unit) * BattleTime::Seconds;
                 if (Unit.Progress >= 1)
                 {
                     Unit.Cell = Unit.Next;
@@ -1724,7 +2232,12 @@ void AZBattleHUD::CheckControls()
             const auto Actual = HitAt(Center);
             if (Actual.Action != Action || Actual.Index != Index || Actual.InlineLink != InlineLink)
                 continue;
-            return Gesture(Center, Center);
+            const bool Handled = Gesture(Center, Center);
+            // This fixture asserts the command result on the same line, including while time is stopped.
+            if (Handled && InBattle && (Action == A::Build || Action == A::TowerChoice || Action == A::Improve ||
+                                       Action == A::Cast || Action == A::Auto))
+                Match->ApplyTestInputs(Game);
+            return Handled;
         }
         return false;
     };
@@ -2039,7 +2552,7 @@ void AZBattleHUD::CheckControls()
         case 0:
             GMCheckProfile = EncodeProfile();
             GMCheckTick = Game.Tick;
-            Accumulator = .099f; // Cross a simulation step on the next HUD tick, even at high frame rates.
+            Accumulator = BattleTime::Seconds - .001f; // Cross a simulation step on the next HUD tick, even at high frame rates.
             OK = Preview && Game.Army.IsEmpty() && Press(A::ToggleGM);
             break;
         case 1:
@@ -2053,7 +2566,7 @@ void AZBattleHUD::CheckControls()
             break;
         case 4:
             GMCheckTick = Game.Tick;
-            Accumulator = .099f;
+            Accumulator = BattleTime::Seconds - .001f;
             OK = Tap(Field) && GMLastCell == Field && Game.Army.Num() == 1 && Game.Army[0].Card == Card;
             break;
         case 5:
@@ -2069,7 +2582,7 @@ void AZBattleHUD::CheckControls()
             break;
         case 8:
             GMCheckTick = Game.Tick;
-            Accumulator = .099f;
+            Accumulator = BattleTime::Seconds - .001f;
             OK = Press(A::GMCard, 2) && Tap(Camp) && Game.Tiles[Camp].Site == ESite::Camp &&
                  Game.Tiles[Camp].Card == 2 && Game.Tiles[Camp].Side == 1;
             break;
@@ -2100,7 +2613,7 @@ void AZBattleHUD::CheckControls()
         case 16:
             OK = Press(A::Pause) && Paused;
             GMCheckTick = Game.Tick;
-            Accumulator = .099f;
+            Accumulator = BattleTime::Seconds - .001f;
             break;
         case 17:
             OK = Press(A::ToggleGM);
@@ -2124,7 +2637,7 @@ void AZBattleHUD::CheckControls()
             Game.Tick = 122;
             Game.Tiles[Mine].Timer = FTile::IncomeTicks - 1;
             Game.Tiles[Camp].Timer = Game.Cards[Game.Tiles[Camp].Card].AdvancedSpec.Spawn;
-            Accumulator = .099f;
+            Accumulator = BattleTime::Seconds - .001f;
             break;
         case 23:
             OK = Deploying() && Game.Tiles[Mine].PaidTick == 123 &&
@@ -2133,8 +2646,8 @@ void AZBattleHUD::CheckControls()
             break;
         case 24:
             OK = Press(A::GMCard, 0) && Tap(Field) && Deploying();
-            Game.Tick = 1799;
-            Accumulator = .099f;
+            Game.Tick = BattleTime::Limit - 1;
+            Accumulator = BattleTime::Seconds - .001f;
             break;
         case 25:
             OK = Game.Winner != -2 && GMPanel == EZGMPanel::Closed && GMTool == A::None &&
@@ -2172,7 +2685,7 @@ void AZBattleHUD::CheckControls()
             break;
         case 1:
             GMCheckTick = Game.Tick;
-            Accumulator = .099f;
+            Accumulator = BattleTime::Seconds - .001f;
             OK = Table->UnitPercent == 100 && Press(A::GMUnitScale, -10) && Table->UnitPercent == 90 &&
                  Press(A::GMUnitScale, 10) && Table->UnitPercent == 100 &&
                  Press(A::GMUnitScale, 10) && Table->UnitPercent == 110 &&
@@ -2285,6 +2798,74 @@ void AZBattleHUD::CheckControls()
             FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("BuildView-%s-%s.png"),
                 Mobile ? TEXT("Mobile") : TEXT("Desktop"), State), true, false);
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckCampUpgrade")))
+    {
+        const int32 Cell = Game.Castle[0] + 1;
+        auto& Camp = Game.Tiles[Cell];
+        bool OK = true;
+        switch (TestStep)
+        {
+        case 0:
+            Game.Auto = Game.RedAuto = false;
+            Speed = 0;
+            Game.Tick = 0;
+            Camp.Marker = 2;
+            OK = Game.Build(0, Cell).IsEmpty() && Camp.Site == ESite::Camp;
+            if (OK)
+            {
+                Game.Tick = BattleTime::Hz;
+                Game.Cards[Camp.Card].Stars = 4;
+                Game.Cards[Camp.Card].Advanced = false;
+                Game.Gold[0] = Game.Cards[Camp.Card].CampUpgradePrice - 1;
+            }
+            break;
+        case 1:
+            OK = Press(A::Select, Cell) && Selected == Cell;
+            CaptureSite(TEXT("CampLocked"));
+            break;
+        case 2:
+            OK = !HasControl(A::Improve) && Camp.Level == 1;
+            Game.Cards[Camp.Card].Advanced = true;
+            CaptureSite(TEXT("CampShort"));
+            break;
+        case 3:
+            OK = Press(A::Improve) && NoticeTime > 0 && Camp.Level == 1 &&
+                 Game.Gold[0] == Game.Cards[Camp.Card].CampUpgradePrice - 1;
+            NoticeTime = 0;
+            ++Game.Gold[0];
+            CaptureSite(TEXT("CampReady"));
+            break;
+        case 4:
+            OK = HasControl(A::Improve) && Press(A::Close) && Press(A::BuildMode) && ChoosingSite;
+            break;
+        case 5:
+        {
+            if (Table->BuildBlend < 1)
+                return;
+            const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
+            OK = Gesture(P, P) && Selected == Cell;
+            CaptureSite(TEXT("CampBuildMode"));
+            break;
+        }
+        case 6:
+            OK = Press(A::Improve) && Camp.Level == 2 && Game.Gold[0] == 0 && !Game.GMUsed && ChoosingSite;
+            break;
+        default:
+            OK = !HasControl(A::Improve);
+            if (OK)
+                UE_LOG(LogTemp, Display, TEXT("ZGame camp upgrade UI check OK"));
+            TestStep = INDEX_NONE;
+            break;
+        }
+        if (!OK)
+        {
+            UE_LOG(LogTemp, Error, TEXT("ZGame camp upgrade UI check failed at step %d"), TestStep);
+            TestStep = INDEX_NONE;
+        }
+        if (TestStep >= 0)
+            ++TestStep;
+        return;
+    }
     auto CaptureBuild = [&]()
     {
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("BattleBuild-%s-%03d.png"),
@@ -2493,15 +3074,27 @@ void AZBattleHUD::CheckControls()
             break;
         case 19:
             SwapTime = 0;
-            Success = Mobile || (Drag(A::Choose, 6, 0) && EditingDeck() == Game.Deck[1] && NoticeTime > 0 && !SwapTime);
+            if (Mobile)
+                Success = Press(A::Roster, AllCardsPane) && Pane == AllCardsPane && Inspect == 0 && !Comparing;
+            else
+                Success = Drag(A::Choose, 6, 0) && EditingDeck() == Game.Deck[1] && NoticeTime > 0 && !SwapTime;
             break;
         case 20:
+            if (Mobile)
+            {
+                // A tap outside the current deck only inspects the card.
+                Success = !HasControl(A::Slot) && Press(A::Choose, 1) && Inspect == 1 && !Comparing &&
+                          EditingDeck() == Game.Deck[1] && Press(A::Race, 2) && Press(A::Rank, 4) &&
+                          Game.Cards[Inspect].RaceId == 2 && Game.Cards[Inspect].Rank == 4;
+                break;
+            }
             // Drag out the last common. Editing another preset must not change the active deck.
-            Success = Mobile || (Drag(A::Slot, 0, 2, A::Choose) && EditingDeck()[0] == 2 && Game.Deck[0] == Decks[0] &&
-                                 Slot == 0 && Inspect == 2 && SwapTime > 0 && !Candidates.Offset);
+            Success = Drag(A::Slot, 0, 2, A::Choose) && EditingDeck()[0] == 2 && Game.Deck[0] == Decks[0] &&
+                      Slot == 0 && Inspect == 2 && SwapTime > 0 && !Candidates.Offset;
             break;
         case 21:
-            Success = Press(A::Preset, 0);
+            Success = Press(A::Preset, 0) && (!Mobile || (Pane == AllCardsPane && !Candidates.Offset &&
+                      !HasControl(A::More) && Press(A::Choose, 15) && !Comparing && Press(A::Roster, 0) && Pane == 0));
             break;
         case 22:
             Success = Press(A::Slot, 1) && Game.Cards[Inspect].Stars == 3;
@@ -2686,14 +3279,14 @@ void AZBattleHUD::CheckControls()
             Success = Press(A::Slot, 6) && Game.Cards[Inspect].Id == 1007;
             break;
         case 57:
-            // Two independent links within the same locked skill.
-            Success = Game.Cards[Inspect].Stars == 1 && Press(A::Tip, 13, 0) && Tip == 13 && TipInlineLink == 0;
+            // Blizzard's two independent links are now on the first star.
+            Success = Game.Cards[Inspect].Stars == 1 && Press(A::Tip, 12, 0) && Tip == 12 && TipInlineLink == 0;
             break;
         case 58:
-            Success = Press(A::Tip, 13, 1) && Tip == 13 && TipInlineLink == 1 && TipPath.IsEmpty();
+            Success = Press(A::Tip, 12, 1) && Tip == 12 && TipInlineLink == 1 && TipPath.IsEmpty();
             break;
         case 59:
-            Success = Press(A::Tip, 13, 1) && !Tip && TipInlineLink == INDEX_NONE;
+            Success = Press(A::Tip, 12, 1) && !Tip && TipInlineLink == INDEX_NONE;
             break;
         case 60:
             Success = Press(A::Preset, 1) && Press(A::Slot, 4) && Game.Cards[Inspect].Id == 2005;
@@ -2871,19 +3464,36 @@ void AZBattleHUD::CheckControls()
         case 95:
         {
             const auto Before = EncodeProfile();
-            Success = Mobile || (Drag(A::Slot, 0, 14, A::Choose) && NoticeTime > 0 && Notice == LegendaryLimitText() &&
-                                 EncodeProfile() == Before && !SwapTime);
+            if (Mobile)
+                Success = Press(A::Roster, AllCardsPane) && !FilterRace && !FilterRank && !Candidates.Offset;
+            else
+                Success = Drag(A::Slot, 0, 14, A::Choose) && NoticeTime > 0 && Notice == LegendaryLimitText();
+            Success &= EncodeProfile() == Before && !SwapTime;
             break;
         }
         case 96:
-            Success = Mobile || (Drag(A::Slot, 6, 14, A::Choose) && EditingDeck()[6] == 14 &&
-                                 Game.Deck[0] == EditingDeck() && Inspect == 14 && SwapSlot == 6);
+            if (Mobile)
+            {
+                const auto Start = Candidates.Bounds.Max - FVector2D(60, 30);
+                Success = Press(A::Choose, 1) && Inspect == 1 && Slot == 1 && !Comparing &&
+                          Gesture(Start, Start - FVector2D(0, 560)) && Candidates.Offset == Candidates.MaxOffset;
+            }
+            else
+                Success = Drag(A::Slot, 6, 14, A::Choose) && EditingDeck()[6] == 14 &&
+                          Game.Deck[0] == EditingDeck() && Inspect == 14 && SwapSlot == 6;
             break;
         case 97:
-            Success = Mobile || (Drag(A::Choose, 6, 6) && EditingDeck()[6] == 6 && Game.Deck[0] == EditingDeck());
+            if (Mobile)
+                Success = Press(A::Choose, 8) && Inspect == 8 && !Comparing && Press(A::Detail) && Comparing;
+            else
+                Success = Drag(A::Choose, 6, 6) && EditingDeck()[6] == 6 && Game.Deck[0] == EditingDeck();
             break;
         case 98:
-            Success = Mobile || (Drag(A::Slot, 0, 1, A::Choose) && EditingDeck()[0] == 1 && EditingDeck()[1] == 0);
+            if (Mobile)
+                Success = Press(A::CancelSwap) && !Comparing && Pane == AllCardsPane && Inspect == 8 &&
+                          Slot == 1 && EditingDeck()[1] == 1 && Candidates.Offset > 0;
+            else
+                Success = Drag(A::Slot, 0, 1, A::Choose) && EditingDeck()[0] == 1 && EditingDeck()[1] == 0;
             break;
         case 99:
         {
@@ -2912,7 +3522,9 @@ void AZBattleHUD::CheckControls()
                                     TestStep == 63 || TestStep == 64 ||
                                     TestStep == 68 || TestStep == 69 || TestStep == 70 ||
                                     TestStep == 80 || TestStep == 81 || TestStep == 85 || TestStep == 86 ||
-                                    TestStep == 87 || TestStep == 90 || TestStep == 92))
+                                    TestStep == 87 || TestStep == 90 || TestStep == 92 ||
+                                    (Mobile && (TestStep == 19 || TestStep == 20 || TestStep == 95 ||
+                                                TestStep == 96 || TestStep == 98))))
             FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Cards-%s-%02d.png"), Mobile ? TEXT("Mobile") : TEXT("Desktop"), TestStep), true, false);
     }
     else
@@ -3644,7 +4256,7 @@ void AZBattleHUD::CheckControls()
         if (Table->BuildBlend > 0)
             return;
         Speed = 1;
-        Accumulator = .099f;
+        Accumulator = BattleTime::Seconds - .001f;
         GMCheckTick = Game.Tick;
         // No troops or report rows yet. All eight slots must come from the active preset.
         Success = !HasControl(A::Troop) && !HasControl(A::Slot) && Press(A::BattleDeck) &&

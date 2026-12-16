@@ -42,11 +42,51 @@ try {
   // The GM roster only carries max-star multipliers. Compile each unlock level for saved cards
   // and previews, including the additive advanced trait in the same pass as the star skills.
   function starStats(row,advanced=false) {
-    if(row.id!==2001)return;
+    if(row.id!==2001 && row.id!==2002 && row.id!==2003 && row.id!==2004 && row.id!==2005)return;
     return [1,2,3,4].map(stars=>{
       const {hp=1,atk=1,def=1,speed=1}=statMulOf(row,book.skills,advanced,stars)??{};
       return {hp,atk,def,speed};
     });
+  }
+  function gargoyleRules(row,unit,art,advanced=false) {
+    if(row.id!==2004)return;
+    const stone=unit.skills?.find(s=>s.id===1023);
+    const releaseMs=advanced ? art.impactMs : art.skillClips.find(c=>c.slots.includes(4)).releaseMs;
+    if(!stone?.active || stone.slot!==5 || !stone.stoneForm || !releaseMs ||
+       unit.attackDamageType!==102 || !unit.rangeBonus || (advanced && !unit.takenMul?.magic))
+      throw Error('Incomplete gargoyle skill configuration');
+    return {...stone.stoneForm,duration:stone.duration,cooldown:stone.cooldown,
+      magic:unit.takenMul?.magic??1,rangeBonus:unit.rangeBonus,releaseMs};
+  }
+  function vampireRules(row, unit, advanced=false) {
+    if(row.id!==2005)return;
+    const swarm=unit.skills?.find(s=>s.id===1068);
+    const auraSlot=row.skills.findIndex(ref=>ref?.id===1067)+1;
+    const v=unit.vampire;
+    if(!v?.lifesteal || !v.lifestealAura || !auraSlot || !!v.immortal!==advanced ||
+       !swarm?.batSwarm || swarm.active || !swarm.range || !book.buffs.get(119))
+      throw Error('Incomplete vampire skill configuration '+JSON.stringify({v,swarm}));
+    return {...v,auraSlot,slot:swarm.slot,range:swarm.range,duration:swarm.duration,
+      cooldown:swarm.cooldown,...swarm.batSwarm,castTenths:load('battle/Config').VAMPIRE_BAT_SWARM_CAST_TICKS};
+  }
+  function ghostRules(row, unit) {
+    if(row.id!==2003)return;
+    const seal=unit.skills?.find(s=>s.seal);
+    const drainSlot=row.skills.findIndex(ref=>ref?.id===1064)+1;
+    if(!seal?.active || seal.slot!==unit.soulDrain?.sealSlot || !drainSlot ||
+        !unit.immune?.includes(101) || !unit.takenMul?.nonPhysical)
+      throw Error('Incomplete ghost skill configuration');
+    return {immunePhysical:true,nonPhysical:unit.takenMul.nonPhysical,sealSlot:seal.slot,
+      duration:seal.seal.seconds,cooldown:seal.cooldown,drainSlot,drain:unit.soulDrain.seconds,
+      possessRank:unit.possess?.maxRank??0};
+  }
+  function zombieRules(row, unit) {
+    if(!unit.zombie)return;
+    const [infectFlat,infectMaxHpPercent]=book.buffs.get(105).params;
+    const [attackDownPercent]=book.buffs.get(107).params;
+    const slot=id=>row.skills.findIndex(ref=>ref?.id===id)+1;
+    return {...unit.zombie,diseaseSlot:slot(1061),regenSlot:slot(1062),
+      infectFlat,infectMaxHpPercent,attackDownPercent};
   }
   function angelRules(row, unit, advanced=false) {
     if(!unit.angel)return;
@@ -72,7 +112,7 @@ try {
   const dirs = {1001:'infantry_training',1002:'infantry_training',1003:'archer_training',
     1004:'priest_chapel',1005:'deathsworn_fire',1006:'cavalry_training',1007:'archmage_idle/idle',
     1008:'angel_cloud/idle',2001:'skeleton_barracks',2002:'zombie_idle/idle',2003:'ghost_crypt',
-    2004:'gargoyle_idle/idle',2005:'vampire_castle',2006:'necromancer_idle/body',
+    2004:'gargoyle_idle/idle',2005:'abbey/blood_manor',2006:'necromancer_idle/body',
     2007:'death_knight_idle/base',2010:'oni_barracks/body'};
   const meta=load('meta/CollectionModel'), info=load('meta/CareerInfo');
   const owned=structuredClone(meta.DEMO_OWNED);
@@ -105,6 +145,7 @@ try {
       if(finish && (!Number.isInteger(clip.hitTimeMs) || clip.hitTimeMs<0 ||
          clip.hitTimeMs>=durationMs.reduce((a,b)=>a+b,0)))throw Error('Invalid charge impact '+p);
       const track={action,slots,finish,durationMs,loop,spriteOffset,hitTimeMs:finish?clip.hitTimeMs:undefined};
+      if(row.id===2004 && slots.includes(4))track.releaseMs=clip.releaseTimeMs;
       if(row.id===MAGE_CAREER && slots.includes(5)){
         track.fireballRelease=fireballReleaseIndex(dir);
         if(staffSocket?.points?.length!==frameCount || !staffSocket.points[track.fireballRelease])
@@ -130,24 +171,34 @@ try {
       if(config.charge && slots.includes(5))addSkill(action+'_1',slots,true);
     }
     const impactMs=anim.attack?.hitTimeMs??anim.attack?.releaseTimeMs;
-    return {dir,clips,offsets,impactMs,skillClips:skillClips.length?skillClips:undefined};
+    let ghostSockets;
+    if(row.id===2003){
+      const {sockets}=require(path.join(folder,'effect/charge/manifest.json'));
+      if(clips.attack.slice(0,sockets.length-1).reduce((x,y)=>x+y,0)!==impactMs)
+        throw Error('Ghost hand sockets do not match release pose '+dir);
+      ghostSockets=sockets.map(([x,y])=>[+(x-38).toFixed(2),+(38-y).toFixed(2)]);
+    }
+    return {dir,clips,offsets,impactMs,ghostSockets,skillClips:skillClips.length?skillClips:undefined};
   }
   const units=rows.map(r=>{
     const u=roster['G'+r.id], base=b.rows.find(x=>x.career===r.id);
     const dir=r.id===2007?'death_knight/registered':r.battleUnit;
-    const {clips,offsets,impactMs,skillClips}=readClips(dir,r,u);
+    const {clips,offsets,impactMs,ghostSockets,skillClips}=readClips(dir,r,u);
     const adv=roster['A'+r.id];
     const advDir=info.battleUnitDir(r,true);
     const advPortrait=advDir && fs.existsSync(path.join(content,'battleunits',advDir,'idle/1.png'))
       ? readClips(advDir,r,adv) : undefined;
     const art=dirs[r.id];
     const body='buildings/'+(art.includes('/')?art:art+'/body_lv1');
-    const upgrades={1007:'archmage_observatory_lv2/body',2002:'skeleton_barracks/body_lv2',2004:'gargoyle_lv2/body'};
+    const upgrades={1007:'archmage_observatory_lv2/body',2002:'skeleton_barracks/body_lv2',2004:'gargoyle_lv2/body',
+      2005:'abbey/blood_manor_lv2'};
     const upgrade=upgrades[r.id]?'buildings/'+upgrades[r.id]:body.replace(/_lv1$/, '_lv2');
     const advBody=fs.existsSync(path.join(content,upgrade+'.png'))?upgrade:body;
     // Full canvases use footY, cropped bodies use footY minus the crop origin.
     function anchor(sprite,level) {
       fs.accessSync(path.join(content,sprite+'.png'));
+      // export_abbey.cjs registers all courtyard buildings on the same 256px canvas.
+      if(sprite.startsWith('buildings/abbey/'))return 248/256;
       const manifest=require(path.join(content,path.dirname(sprite),'manifest.json'));
       const form=manifest.forms?.[level-1]??manifest;
       const crop=form.bodyCrop??manifest.bodyCrops?.['lv'+level]??manifest.bodyBox;
@@ -172,16 +223,16 @@ try {
     const [traitText,advText]=traits.map(t=>t.name+(t.detail?'  '+t.detail:''));
     return {...u,...bomberRules(u),charge:chargeRules(r,u),angel:angelRules(r,u),monk:monkRules(u),mage:mageRules(r,u),id:r.id,art:bg,offsets,stars:owned[r.name].star,shards:owned[r.name].shards,
       advCost:meta.ADV_COST[r.rank],advMats:owned[r.name].advMats,advanced:!!owned[r.name].advanced,
-      starStats:starStats(r),
-      advStats:{...r.adv,starStats:starStats(r,true),...bomberRules(adv),angel:angelRules(r,adv,true),
+      starStats:starStats(r),gargoyle:gargoyleRules(r,u,{skillClips}),zombie:zombieRules(r,u),vampire:vampireRules(r,u),ghost:ghostRules(r,u),ghostSockets,
+      advStats:{...r.adv,starStats:starStats(r,true),gargoyle:gargoyleRules(r,adv,advPortrait,true),...bomberRules(adv),angel:angelRules(r,adv,true),
         pierceChance:adv.archer && !book.skills.get(r.advTrait.id).active ? adv.archer.pierceChance : undefined,
-        monk:monkRules(adv),mage:mageRules(r,adv),
+        monk:monkRules(adv),mage:mageRules(r,adv),zombie:zombieRules(r,adv),vampire:vampireRules(r,adv,true),ghost:ghostRules(r,adv),
         ...(adv.charge && {charge:chargeRules(r,adv,true),statMul:adv.statMul,infantryStrikeMul:adv.infantryStrikeMul}),
         fortified:adv.pike?.fortified},advPortrait,
       costs:meta.SHARD_NEED[r.rank],raceName:info.RACE_NAMES[r.race],jobName:info.JOB_NAMES[r.job],
       bio:r.bio,traitText,advText,traits,starSkills:r.skills.map(describe),
       advName:r.advName,scale:r.scale,advScale:r.advScale,dir,body,footRatio,advBody,advFootRatio,clips,impactMs,skillClips,
-      buildingHp:base.hp,defense:u.defense??0,
+      buildingHp:base.hp,campUpgradePrice:base.upgradePrice??0,defense:u.defense??0,
       critChance:u.critChance??0,flying:!!r.flying};
   });
   const portraits=units.flatMap(u=>u.advPortrait?[u,u.advPortrait]:[u]);

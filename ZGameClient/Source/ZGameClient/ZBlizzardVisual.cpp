@@ -201,11 +201,11 @@ void FBlizzardPaint::Draw(const FBattle& G, const TArray<FVector>& Centers, int3
     int32 Detailed = Mobile ? 2 : 4;
     for (const auto& B : G.Blizzards)
     {
-        const int32 Age = NowMs - B.Release * 100;
+        const int32 Age = NowMs - B.Release * BattleTime::Ms;
         if (Age < 0 || (B.Stopped != INDEX_NONE && B.Stopped <= B.Release))
             continue;
-        const int32 End = (B.End - B.Release) * 100;
-        const int32 Stop = B.Stopped == INDEX_NONE ? End : (B.Stopped - B.Release) * 100;
+        const int32 End = (B.End - B.Release) * BattleTime::Ms;
+        const int32 Stop = B.Stopped == INDEX_NONE ? End : (B.Stopped - B.Release) * BattleTime::Ms;
         const float Time = Age * .001f;
         const float Alpha = FMath::SmoothStep(0.f, .27f, Time) * (1 - FMath::SmoothStep(0.f, 430.f, float(Age - Stop)));
         const bool Full = Detailed-- > 0;

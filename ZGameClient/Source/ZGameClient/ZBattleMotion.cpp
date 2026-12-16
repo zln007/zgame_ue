@@ -19,7 +19,7 @@ int32 FUnitSpec::ActionTrack(const FSoldier& U, bool Moving, int32 ClockMs, int3
             const auto& Skill = SkillClips[I];
             if (Skill.Finish != U.ChargeFinish || !Skill.Slots.Contains(U.SkillSlot))
                 continue;
-            const int32 End = U.Fireball.Cell != INDEX_NONE || U.Mage.Slot ? Fireball.CastTicks * 100 : Skill.Ends.Last();
+            const int32 End = U.Fireball.Cell != INDEX_NONE || U.Mage.Slot ? Fireball.CastTicks * BattleTime::Ms : Skill.Ends.Last();
             if (U.BlizzardCell != INDEX_NONE || (Skill.Loop ? Moving : Age < End))
                 return 3 + I;
             // A charge finisher replaces this strike. Never splice in the tail of the older basic attack.
@@ -41,8 +41,8 @@ FUnitFrame FUnitSpec::Sample(const FSoldier& U, bool Moving, float Phase, int32 
     if (Skill && (U.Fireball.Cell != INDEX_NONE || U.Mage.Slot) && Times.IsValidIndex(Fireball.ReleaseFrame))
     {
         // Fit the two staff gestures around the same simulation release, keeping all recovery poses.
-        const int32 Release = Times[Fireball.ReleaseFrame - 1], Windup = Fireball.ReleaseTicks * 100;
-        const int32 Recovery = (Fireball.CastTicks - Fireball.ReleaseTicks) * 100;
+        const int32 Release = Times[Fireball.ReleaseFrame - 1], Windup = Fireball.ReleaseTicks * BattleTime::Ms;
+        const int32 Recovery = (Fireball.CastTicks - Fireball.ReleaseTicks) * BattleTime::Ms;
         Ms = Ms < Windup ? Ms * Release / Windup : Release + (Ms - Windup) * (Times.Last() - Release) / Recovery;
     }
     else if (Skill && U.BlizzardCell != INDEX_NONE)
@@ -50,7 +50,7 @@ FUnitFrame FUnitSpec::Sample(const FSoldier& U, bool Moving, float Phase, int32 
         // The preceding frame still has the staff behind the caster. Loop only the forward poses.
         const int32 Peak = FMath::Min(Dir == TEXT("archmage_v2") ? 11 : 8, Times.Num() - 1);
         const int32 Raise = (Times[Peak] + (Peak ? Times[Peak - 1] : 0)) / 2;
-        const int32 Windup = FMath::Max(1, Blizzard.ReleaseTicks * 100);
+        const int32 Windup = FMath::Max(1, Blizzard.ReleaseTicks * BattleTime::Ms);
         const int32 Last = FMath::Min(Peak + 3, Times.Num() - 1);
         const float Sway = .5f - .5f * FMath::Cos((Ms - Windup) * (2 * PI / 840));
         Ms = Ms < Windup ? Ms * Raise / Windup : Raise + FMath::RoundToInt((Times[Last] - Raise - 1) * Sway);

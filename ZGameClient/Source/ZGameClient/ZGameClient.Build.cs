@@ -10,7 +10,7 @@ public class ZGameClient : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "SlateCore", "Slate", "UMG", "ProceduralMeshComponent", "ImageCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "Sockets", "ApplicationCore", "SlateCore", "Slate", "UMG", "ProceduralMeshComponent", "ImageCore" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

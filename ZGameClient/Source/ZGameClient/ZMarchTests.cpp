@@ -34,17 +34,18 @@ bool FZCampArrivalTest::RunTest(const FString&)
             return false;
         View.Advance(G, Centers);
         TestTrue(TEXT("Paused GM placement neither starts nor restarts a cue"),
-                 View[1].SpawnTick == INDEX_NONE && View[0].SpawnAgeMs(G.Tick * 100 + 55) == 55);
+                 View[1].SpawnTick == INDEX_NONE && View[0].SpawnAgeMs(G.Tick * BattleTime::Ms + 25) == 25);
         const int32 Start = G.Tick;
         G.Cards[Card].Cap = 1;
         Camp.Timer = G.Cards[Card].Spawn;
-        for (int32 I = 1; I <= 6; ++I)
+        const int32 Expiry = FMath::DivideAndRoundUp(FMarchPose::SpawnDurationMs, BattleTime::Ms);
+        for (int32 I = 1; I <= Expiry; ++I)
         {
             G.Step();
             View.Advance(G, Centers);
             if (!TestEqual(TEXT("Full camp does not emit"), G.Army.Num(), 2))
                 return false;
-            TestTrue(TEXT("Ring stays at its origin until expiry"), I == 6 ? View[0].SpawnTick == INDEX_NONE :
+            TestTrue(TEXT("Ring stays at its origin until expiry"), I == Expiry ? View[0].SpawnTick == INDEX_NONE :
                      View[0].SpawnTick == Start && View[0].SpawnPoint.Equals(Foot));
         }
         View.Reset();
@@ -204,9 +205,9 @@ bool FZMarchTest::RunTest(const FString&)
                 TravelPerCycle = Step / Pose.Cycles;
             TestTrue(TEXT("Stride follows travel even on slopes and under haste or slow"),
                      Pose.Cycles > 0 && FMath::IsNearlyEqual(Step, Pose.Cycles * TravelPerCycle, .001));
-            for (int32 Frame = 1; Frame <= 6; ++Frame)
+            for (int32 Frame = 1; Frame <= 3; ++Frame)
             {
-                const auto P = View[0].Foot(Cells, U, Frame / 6.f, false);
+                const auto P = View[0].Foot(Cells, U, Frame / 3.f, false);
                 if (P.Y <= Last || P.Y > Last + 4)
                 {
                     AddError(FString::Printf(TEXT("Discontinuous stride at tick %d: %.3f to %.3f"), Game.Tick, Last, P.Y));
@@ -214,14 +215,14 @@ bool FZMarchTest::RunTest(const FString&)
                 }
                 Last = P.Y;
                 View.Advance(Game, Cells);
-                TestEqual(TEXT("Repeated render in a paused tick"), View[0].Foot(Cells, U, Frame / 6.f, false), P);
+                TestEqual(TEXT("Repeated render in a paused tick"), View[0].Foot(Cells, U, Frame / 3.f, false), P);
             }
             if (U.Cell == 2)
                 break;
             ++Game.Tick;
             if (U.Next < 0)
                 U.Next = U.Cell + 1;
-            else if ((U.Progress += Game.Cards[0].Speed * Game.MoveRate(U) * .1f) >= 1)
+            else if ((U.Progress += Game.Cards[0].Speed * Game.MoveRate(U) * BattleTime::Seconds) >= 1.f - .00001f)
             {
                 U.Cell = U.Next;
                 U.Next = INDEX_NONE;
@@ -268,11 +269,13 @@ bool FZMarchTest::RunTest(const FString&)
         Advance();
         TestEqual(TEXT("Same-tile duel faces the opposing formation"), View[0].Mirrored, Side == 1);
         U.AimCell = INDEX_NONE;
+        U.Recovery = Game.Cards[U.Card].RecoveryTicks(U.Form);
         U.Next = 4;
         Advance();
         TestTrue(TEXT("A reserved diagonal cannot move the feet mid-strike"),
                  View[0].Begin == View[0].End && View[0].Cycles == 0);
         U.AttackAge = Game.Cards[0].Frames[2].Last() * .001f;
+        U.Recovery = 0;
         Advance();
         TestTrue(TEXT("Left diagonal faces left"), View[0].Mirrored);
         TestEqual(TEXT("An outgoing strike retains its original side"), View[0].AttackMirrored, Side == 1);

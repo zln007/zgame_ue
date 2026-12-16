@@ -5,7 +5,7 @@ namespace ZGame
 FFrostVisual FFrostVisual::Sample(const FUnitFrost& S, int32 Tick, int32 SubMs)
 {
     FFrostVisual V;
-    const auto Elapsed = [=](int32 Start) { return (Tick - Start) * 100 + SubMs; };
+    const auto Elapsed = [=](int32 Start) { return (Tick - Start) * BattleTime::Ms + SubMs; };
     const auto Fade = [&](int32 End) { return End < 0 ? 0.f : FMath::Max(0.f, 1 - Elapsed(End) / 300.f); };
     if (S.Frozen(Tick))
     {
@@ -32,7 +32,7 @@ FLinearColor FFrostVisual::BodyTint() const
 FPierceVisual FPierceVisual::Sample(const FImpact& Shot, int32 NowMs)
 {
     FPierceVisual V;
-    if (!Shot.PierceShot || Shot.Projectile != EAttackProjectile::IronArrow || NowMs < Shot.Tick * 100)
+    if (!Shot.PierceShot || Shot.Projectile != EAttackProjectile::IronArrow || NowMs < Shot.Tick * BattleTime::Ms)
         return V;
     const int32 Age = NowMs - Shot.ContactMs(), Launch = NowMs - Shot.LaunchMs();
     V.Bow = Launch < 0 ? FMath::SmoothStep(-150.f, 0.f, float(Launch)) : FMath::Max(0.f, 1 - Launch / 110.f);
@@ -53,7 +53,7 @@ float HolyBoltBurst(const FImpact& Shot, int32 NowMs)
 
 void FHitVisual::Observe(const FImpact& E, int32 NowMs)
 {
-    if (E.Terrain || E.Decay || E.MageHit == EMageHit::Burn || E.Amount <= 0)
+    if (E.Terrain || E.Decay || E.MageHit == EMageHit::Burn || E.MageHit == EMageHit::Infection || E.MageHit == EMageHit::BatSwarm || E.Amount <= 0)
         return;
     const int32 Age = NowMs - E.ContactMs();
     if (Age < 0)

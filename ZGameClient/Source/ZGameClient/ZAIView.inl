@@ -43,7 +43,7 @@ void FPaint::Tactics()
         const auto& Scene = Cases[UI.Preset]->AsObject();
         const auto* Hero = Sim.Soldier(UI.Focus);
         Label(Scene->GetStringField(TEXT("name")),614,36,220,20,Blue);
-        Label(FString::Printf(TEXT("%.1f / %.0f 秒"),Sim.Tick*.1,UI.Duration*.1),846,36,180,17);
+        Label(FString::Printf(TEXT("%.1f / %.0f 秒"),Sim.Tick * BattleTime::Step, UI.Duration * BattleTime::Step),846,36,180,17);
         Btn(UI.Paused ? TEXT("继续") : TEXT("暂停"),958,14,108,44,E::Pause);
         Btn(TEXT("单步"),1078,14,108,44,E::Next);
         Btn(TEXT("重来"),1198,14,112,44,E::Restart,0,true);

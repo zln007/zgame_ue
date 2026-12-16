@@ -21,7 +21,7 @@ bool FZBomberTest::RunTest(const FString&)
     const auto& Adv = Card.AdvancedSpec;
     TestTrue(TEXT("Both forms load the magic formula and three-tick impact"),
              Card.Bomber.Damage == 50 + Card.Knowledge * .5f && Adv.Bomber.Damage == 50 + Adv.Knowledge * .5f &&
-             Card.Bomber.Damage4 == Card.Bomber.Damage * 1.5f && Card.Bomber.ImpactTicks == 3 &&
+             Card.Bomber.Damage4 == Card.Bomber.Damage * 1.5f && Card.Bomber.ImpactTicks == BattleTime::FromTenths(3) &&
              Card.ImpactMs == 300 && Adv.ImpactMs == 300);
     TestTrue(TEXT("3052 is exclusive to Deathsworn"), !Card.Bomber.DeathBlast && !Card.Bomber.DecayFraction &&
              Adv.Bomber.DeathBlast && Adv.Bomber.DecayFraction == .18f);
@@ -67,7 +67,7 @@ bool FZBomberTest::RunTest(const FString&)
         const int32 Serial = Spawn(0, Cell, Id);
         const float Base = Stars >= 2 ? 1.15f : 1.f;
         TestTrue(TEXT("One star HP and two star speed"), HP(Serial) == 172.5f && G.MoveRate(G.Army[0]) == Base);
-        Steps(19);
+        Steps(2 * BattleTime::Hz - 1);
         if (!TestNotNull(TEXT("Running across cell boundaries"), G.Soldier(Serial)))
             return false;
         TestTrue(TEXT("No early charge"), G.Army[0].Cell != Cell && G.MoveRate(G.Army[0]) == Base);
@@ -96,7 +96,7 @@ bool FZBomberTest::RunTest(const FString&)
     TestTrue(TEXT("An adjacent building starts the windup without a basic attack"),
              G.Soldier(Source) && G.MovementLocked(G.Army[0]) && G.Impacts.IsEmpty());
     const int32 First = Spawn(1, Cell, Target), Second = Spawn(1, Cell, Target);
-    Steps(2);
+    Steps(Card.Bomber.ImpactTicks - 1);
     TestTrue(TEXT("No premature damage"), G.Impacts.IsEmpty() && HP(First) == 500);
     G.Step();
     TestTrue(TEXT("Magic defense applies even to the first late arrival"),
@@ -106,7 +106,7 @@ bool FZBomberTest::RunTest(const FString&)
     TestTrue(TEXT("No ordinary crit, double delay, death shards or suicide credit"),
              G.Impacts.Num() == 4 && G.Deaths.IsEmpty() && G.Kills[1] == 0 && G.Reports[0][Id].Damage == 228 &&
              !G.Impacts.ContainsByPredicate([&](const FImpact& E)
-                 { return !E.Blast || E.Critical || E.ContactMs() != G.Tick * 100 || E.Source != Source; }));
+                 { return !E.Blast || E.Critical || E.ContactMs() != G.Tick * BattleTime::Ms || E.Source != Source; }));
 
     int32 Previous = INDEX_NONE;
     for (int32 Repeat = 0; Repeat < 2; ++Repeat)
@@ -116,7 +116,7 @@ bool FZBomberTest::RunTest(const FString&)
         const int32 Center = Spawn(1, Cell, Target);
         for (int32 N : Ring)
             Spawn(1, N, Target);
-        Steps(4);
+        Steps(1 + Card.Bomber.ImpactTicks);
         if (!TestEqual(TEXT("One terminal event"), G.TerminalAttacks.Num(), 1))
             return false;
         const int32 Splash = G.TerminalAttacks[0].SplashCell;
@@ -134,7 +134,7 @@ bool FZBomberTest::RunTest(const FString&)
         if (!G.GMBuild(1, N, ESite::Mine).IsEmpty())
             return false;
     Spawn(0, Cell, Id, true);
-    Steps(4);
+    Steps(1 + Card.Bomber.ImpactTicks);
     if (!TestEqual(TEXT("Voluntary 3052 does not also trigger a death blast"), G.TerminalAttacks.Num(), 1))
         return false;
     for (int32 N : Ring)
@@ -146,7 +146,7 @@ bool FZBomberTest::RunTest(const FString&)
         Reset(4);
         Spawn(0, Cell, Id, Advanced);
         const int32 Enemy = Spawn(1, Cell, Target);
-        Steps(3);
+        Steps(Card.Bomber.ImpactTicks);
         G.Army[0].HP = 1;
         G.Army[1].Cooldown = 0;
         G.Step();
@@ -156,16 +156,16 @@ bool FZBomberTest::RunTest(const FString&)
     }
 
     Reset(4);
-    G.Tick = -5;
+    G.Tick = -BattleTime::FromTenths(5);
     const int32 Timed = Spawn(0, Cell, Id, true);
-    G.Army[0].Frost.Until = 100;
+    G.Army[0].Frost.Until = 10 * BattleTime::Hz;
     G.Army[0].Ward = {500, 500, 100};
-    Steps(14);
+    Steps(BattleTime::Hz - G.Tick - 1);
     TestEqual(TEXT("Countdown is excluded from life loss"), HP(Timed), 172.5f);
     G.Step();
     TestTrue(TEXT("Every full second costs 18 percent of max HP even through a ward"),
              FMath::IsNearlyEqual(HP(Timed), 141.45f, .001f) && G.Army[0].Ward.Amount == 500);
-    Steps(50);
+    Steps(5 * BattleTime::Hz);
     TestTrue(TEXT("Decay causes one blast even without enemies"), !G.Soldier(Timed) && G.Kills[1] == 0 &&
              G.TerminalAttacks.Num() == 1 && Ring.Contains(G.TerminalAttacks[0].SplashCell) && G.Deaths.IsEmpty());
 
@@ -183,11 +183,13 @@ bool FZBomberTest::RunTest(const FString&)
     if (!G.GMBuild(0, Cell, ESite::Camp, Id).IsEmpty())
         return false;
     auto& Camp = G.Tiles[Cell];
-    Camp.CampForm = EUnitForm::Standard;
-    Camp.Timer = Card.Spawn;
+    G.Gold[0] = Card.CampUpgradePrice;
+    if (!G.Upgrade(0, Cell).IsEmpty())
+        return false;
+    Camp.Timer = Card.AdvancedSpec.Spawn;
     G.Step();
-    TestTrue(TEXT("Player breakthrough produces Deathsworn only for the intended camp"),
-             G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced && G.Army[0].Bomber.DecayAt == G.Tick + 10 &&
+    TestTrue(TEXT("Upgrading produces Deathsworn only for the intended camp"),
+             G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced && G.Army[0].Bomber.DecayAt == G.Tick + BattleTime::Hz &&
              Card.BattleForm(1, EUnitForm::Standard) == EUnitForm::Base &&
              Card.BattleForm(0, EUnitForm::Base) == EUnitForm::Base);
     return true;

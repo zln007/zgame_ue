@@ -14,9 +14,9 @@ bool FMageRules::Load(const FRow& Stats, bool Advanced)
     Aura = Config->GetNumberField(TEXT("aura"));
     MaxMarks = Mark->GetIntegerField(TEXT("max"));
     PerMark = Mark->GetNumberField(TEXT("perStack"));
-    MarkTicks = FMath::RoundToInt(10 * Mark->GetNumberField(TEXT("seconds")));
-    Fall = Config->GetIntegerField(TEXT("meteorFallTicks"));
-    Spacing = Config->GetIntegerField(TEXT("meteorStepTicks"));
+    MarkTicks = BattleTime::FromSeconds(Mark->GetNumberField(TEXT("seconds")));
+    Fall = BattleTime::FromTenths(Config->GetIntegerField(TEXT("meteorFallTicks")));
+    Spacing = BattleTime::FromTenths(Config->GetIntegerField(TEXT("meteorStepTicks")));
     for (const auto& Entry : Config->GetArrayField(TEXT("slots")))
     {
         const auto& Skill = Entry->AsObject();
@@ -25,7 +25,7 @@ bool FMageRules::Load(const FRow& Stats, bool Advanced)
             continue;
         const auto& Spell = Skill->GetObjectField(TEXT("mage"));
         const int32 Slot = Skill->GetIntegerField(TEXT("slot"));
-        const int32 Delay = FMath::RoundToInt(10 * Skill->GetNumberField(TEXT("cooldown")));
+        const int32 Delay = BattleTime::FromSeconds(Skill->GetNumberField(TEXT("cooldown")));
         if (!Skill->TryGetBoolField(TEXT("active"), Id == 3053 ? TeleportActive : MeteorActive) || Delay <= 0)
             return false;
         if (Id == 3053)
@@ -64,7 +64,7 @@ float FBattle::ArcaneAura(const FSoldier& Unit) const
                 continue;
             const auto& C = Cards[T.Card];
             const auto& Magic = C.Spec(T.Form).Mage;
-            if (Magic.AuraSlot && C.BattleStars(T.Side, T.Form) >= Magic.AuraSlot)
+            if (Magic.AuraSlot && C.BattleStars(T.RosterSide(), T.Form) >= Magic.AuraSlot)
                 Bonus = FMath::Max(Bonus, Magic.Aura);
         }
     };
@@ -84,7 +84,7 @@ void FBattle::AddMageMark(FSoldier& U)
 {
     const auto& Card = Cards[U.Card];
     const auto& S = Card.Spec(U.Form).Mage;
-    if (!S.MarkSlot || Card.BattleStars(U.Side, U.Form) < S.MarkSlot)
+    if (!S.MarkSlot || Card.BattleStars(U.RosterSide(), U.Form) < S.MarkSlot)
         return;
     U.Mage.Stacks = FMath::Min(S.MaxMarks, U.Mage.Marks(Tick) + 1);
     U.Mage.Until = Tick + S.MarkTicks;
@@ -127,14 +127,15 @@ bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
         }
         U.Fireball.Cell = Cast.Cell = Cast.Target = INDEX_NONE;
         Cast.Slot = U.SkillSlot = 0;
+        U.Recovery = 0;
     }
-    if ((U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
+    if (U.Sealed(Tick) || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
         return false;
 
     const bool Directed = Order.Kind == EAIIntent::Cast;
     // Only blizzard has a native automatic trigger. Never inherit an attack/move target.
     const int32 Slot = Directed ? Order.Slot : C.Blizzard.Slot;
-    if (!C.AllowsCast(Slot, Card.BattleStars(U.Side, U.Form), Order))
+    if (!C.AllowsCast(Slot, Card.BattleStars(U.RosterSide(), U.Form), Order))
         return false;
     if (Slot == C.Blizzard.Slot)
         return TryBlizzard(U, Directed ? Order.Target.Cell : INDEX_NONE);
@@ -166,6 +167,7 @@ bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
     }
     if (!Best)
         return false;
+    U.Recovery = C.Fireball.CastTicks;
     Cast.Start = Tick;
     Cast.Slot = Slot;
     Cast.Cell = U.AimCell = Best->Cell;
@@ -208,8 +210,8 @@ bool FBattle::ReleaseTeleport(const FSoldier& Mage)
 
 void FBattle::ResolveMageCasts()
 {
-    Teleports.RemoveAll([this](const FTeleport& A) { return Tick >= A.Tick + 5; });
-    Meteors.RemoveAll([this](const FMeteorShot& M) { return (Tick - M.Contact) * 100 >= M.BurstMs; });
+    Teleports.RemoveAll([this](const FTeleport& A) { return Tick >= A.Tick + BattleTime::FromTenths(5); });
+    Meteors.RemoveAll([this](const FMeteorShot& M) { return (Tick - M.Contact) * BattleTime::Ms >= M.BurstMs; });
     for (auto& U : Army)
     {
         if (!U.Mage.Slot || U.HP <= 0 || U.Frost.Frozen(Tick))
@@ -255,7 +257,7 @@ void FBattle::ResolveMageCasts()
         const auto& Rules = Cards[M.Owner.Card].Spec(M.Owner.Form).Mage;
         for (int32 I : Tiles[M.Cell].Occupants)
             if (Army[I].HP > 0 && Army[I].Side != M.Owner.Side)
-                Strike(I, Rules.Damage, 0, nullptr, false, M.Owner.Cell, false, &M.Owner, EMageHit::Meteor);
+                Strike(I, Rules.Damage, 0, nullptr, false, M.Owner.Cell, false, &M.Owner, EMageHit::Meteor, EDamageKind::Magic);
     }
 }
 }

@@ -4,6 +4,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   os = require('node:os');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const sharp = require(require.resolve('sharp', {paths:[__dirname,path.join(__dirname,'card_art')]})),
   assert = require('node:assert/strict');
 const project = path.resolve(__dirname, '..'),
@@ -84,8 +85,23 @@ async function sources(dir, act, count, action) {
     const manifest = json(char + undead[dir] + '/animation_source_registered/source.json');
     const m = skill ? manifest.skillActions?.[act] : manifest.actions[act];
     if (!m) return [];
-    files = take(m.sourceVideo, m.sourceFrames0);
     reg = anchor(m.referenceCx, m.groundRow, m.scale);
+    // Native-alpha takes already include the authored effect and silhouette.
+    // Register the entire sheet before trimming so moving crop edges cannot
+    // change the subpixel sampling of stationary boots.
+    if (m.sourceAlpha) {
+      const gif = fs.readFileSync(m.sourceVideo);
+      assert.equal(createHash('sha256').update(gif).digest('hex'), m.sourceSha256);
+      assert.deepEqual(m.frames.map(f => f.durationMs), action.durationMs);
+      assert.deepEqual(m.canvasOrigin, action.canvasOrigin);
+      assert.deepEqual(m.sourceCanvas, action.sourceCanvas);
+      assert.equal(m.sourceFrames0.length, count);
+      return m.sourceFrames0.map((page, i) => ({
+        file: { input: gif, page }, reg, canvas: action.sourceCanvas, origin: action.canvasOrigin,
+        box: action.frameCropBoxes[i],
+      }));
+    }
+    files = take(m.sourceVideo, m.sourceFrames0);
     video = true;
   } else if (skill) {
     // Use the clean shield masters and the exact registration from export_shield_skill.py.
@@ -312,20 +328,23 @@ async function render(source, logical, old, dir, act, number) {
     video,
     breath = 0,
   } = source;
-  const original = await pixels(old),
-    w = original.info.width * density,
-    h = original.info.height * density;
+  const original = await pixels(old);
+  const [width1x, height1x] = source.canvas || [original.info.width, original.info.height];
+  const w = width1x * density, h = height1x * density;
   if (k === density) {
     const t = await sharp(file).metadata();
     assert(t.width === w && t.height === h);
     return fs.readFileSync(file);
   }
   assert(k > density);
-  const src = await pixels(file),
+  const src = source.canvas
+    ? await sharp(file.input, { page: file.page }).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    : await pixels(file),
     { width, height } = src.info;
   // Sample a single, fixed camera transform for the whole action. Pad overflow transparently.
-  const left = Math.round(x + k * logical[0]),
-    top = Math.round(y + k * logical[1]);
+  const [ox, oy] = source.origin || logical;
+  const left = Math.round(x + k * ox),
+    top = Math.round(y + k * oy);
   const sw = Math.round((w * k) / density),
     sh = Math.round((h * k) / density);
   const plane = Buffer.alloc(sw * sh * 4);
@@ -337,7 +356,14 @@ async function render(source, logical, old, dir, act, number) {
     if (sy >= 0 && sy < height && end > begin)
       src.data.copy(plane, (row * sw + begin) * 4, (sy * width + left + begin) * 4, (sy * width + left + end) * 4);
   }
-  const frame = await png(plane, sw, sh).resize(w, h, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer();
+  const sampled = png(plane, sw, sh).resize(w, h, { fit: 'fill', kernel: 'lanczos3' });
+  if (source.box) {
+    const [l, t, r, b] = source.box.map(v => v * density);
+    assert.equal(r-l, original.info.width * density);
+    assert.equal(b-t, original.info.height * density);
+    return sampled.extract({left:l, top:t, width:r-l, height:b-t}).png().toBuffer();
+  }
+  const frame = await sampled.raw().toBuffer();
   if (video) {
     const mask = await sharp(old).ensureAlpha().resize(w, h).raw().toBuffer();
     key({ ...src, frame }, mask, w, h);
@@ -399,12 +425,15 @@ async function exportClip(unit, act, times) {
   }
 }
 (async () => {
-  const requested = process.argv.slice(2).filter(arg=>arg!=='--skills-only');
+  const attackOnly = process.argv.includes('--attack-only');
+  const requested = process.argv.slice(2).filter(arg=>arg!=='--skills-only' && arg!=='--attack-only');
   for (const unit of data.units.flatMap(u => [u, u.advPortrait].filter(Boolean))) {
     if (density > 2 && unit.dir === 'death_knight/registered') continue;
     if (requested.length && !requested.includes(unit.dir)) continue;
     if (!process.argv.includes('--skills-only'))
-      for (const [act, times] of Object.entries(unit.clips)) if (times.length) await exportClip(unit, act, times);
+      for (const [act, times] of Object.entries(unit.clips))
+        if (times.length && (!attackOnly || act === 'attack')) await exportClip(unit, act, times);
+    if (attackOnly) continue;
     for (const clip of unit.skillClips || []) await exportClip(unit, clip.action, clip.durationMs);
   }
 })().finally(() => fs.rmSync(temp, { recursive: true, force: true }));

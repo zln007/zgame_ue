@@ -68,9 +68,12 @@ FString ProfilePath()
     return FPaths::ProjectSavedDir() / TEXT("Landscape.ini");
 }
 
-bool IsPlayerMine(const FBattle& Game, int32 Cell)
+bool IsConstructionTarget(const FBattle& Game, int32 Cell, int32 Side)
 {
-    return Game.Tiles.IsValidIndex(Cell) && Game.Tiles[Cell].Side == 0 && Game.Tiles[Cell].Site == ESite::Mine;
+    if (!Game.Tiles.IsValidIndex(Cell))
+        return false;
+    const auto& T = Game.Tiles[Cell];
+    return T.Side == Side && (T.Site == ESite::Mine || T.Site == ESite::Camp);
 }
 
 } // namespace
@@ -133,7 +136,9 @@ void AZBattleHUD::BeginPlay()
     Interface->SetIsFocusable(false);
     Interface->ForceVolatile(true);
     Configure();
-    if (Loaded && Preview)
+    if (Loaded)
+        OpenMatchClock();
+    if (Loaded && Preview && !Online() && !Watching())
     {
 #if !UE_BUILD_SHIPPING
         int32 PreviewId = 0;
@@ -148,7 +153,10 @@ void AZBattleHUD::BeginPlay()
         Start(true);
 #if WITH_DEV_AUTOMATION_TESTS
         if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckUI")))
+        {
             TestStep = 0;
+            Match->Manual = true;
+        }
 #endif
 #if !UE_BUILD_SHIPPING
         if (FParse::Param(FCommandLine::Get(), TEXT("ZInspect")))
@@ -160,7 +168,7 @@ void AZBattleHUD::BeginPlay()
                     Game.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Site == ESite::Camp && T.Side == 0; });
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("ZManual")))
-            Game.Auto = false;
+            SendOrder({EMatchOp::Auto, 0});
         if (InBattle && FParse::Param(FCommandLine::Get(), TEXT("ZCheckView")))
         {
             const auto& L = Table->Centers[Game.Castle[0]];
@@ -214,6 +222,7 @@ void AZBattleHUD::BeginPlay()
 
 void AZBattleHUD::EndPlay(const EEndPlayReason::Type Reason)
 {
+    Match.Reset();
     CloseAINameInput();
 #if WITH_EDITOR
     FEditorDelegates::OnSwitchBeginPIEAndSIE.RemoveAll(this);
@@ -330,6 +339,8 @@ void AZBattleHUD::ResetAllStars()
         InspectForm = EUnitForm::Standard;
     PromotedCard = SwapSlot = INDEX_NONE;
     PromoteTime = SwapTime = 0;
+    if (InBattle)
+        Game.GMUsed = true;
     Message(TEXT("所有兵种已重置为 1 星，材料已返还"));
 }
 
@@ -347,6 +358,7 @@ FString AZBattleHUD::EncodeProfile() const
 
 void AZBattleHUD::Start(bool bAutoBattle)
 {
+    Match->Running = false;
     Game.Deck[0] = Decks[ActivePreset];
     int32 Seed = Preview ? 456 : FMath::Rand();
 #if !UE_BUILD_SHIPPING
@@ -357,13 +369,24 @@ void AZBattleHUD::Start(bool bAutoBattle)
     // Release the lobby preview before the table loads the mipmapped skyline.
     Images.Remove(TEXT("textures/sunken_pass/vista"));
     Game.Auto = bAutoBattle;
+    Match->Begin(Game, Seed);
 #if !UE_BUILD_SHIPPING
     // Establish the preview's initial tile colors before the first frame, without replaying old captures.
     int32 Advance = 0;
     if (bAutoBattle && FParse::Value(FCommandLine::Get(), TEXT("ZTicks="), Advance))
-        for (int32 I = 0; I < FMath::Clamp(Advance, 0, 1800); ++I)
-            Game.Step();
+    {
+        // Existing preview commands specify elapsed tenths, including the countdown.
+        const int32 Steps = BattleTime::FromTenths(FMath::Clamp(Advance, 0, 1800));
+        for (int32 I = 0; I < Steps && Game.Winner == -2; ++I)
+            Match->Step(Game);
+    }
 #endif
+    ShowBattle();
+}
+
+void AZBattleHUD::ShowBattle()
+{
+    MapIndex = Game.Maps.IndexOfByPredicate([this](const FRow& R) { return R->GetIntegerField(TEXT("id")) == Game.MapId; });
     if (CritClip.Frames.IsEmpty())
     {
         const auto* Sheet = Image(FZCritClip::Directory / TEXT("sheet"));
@@ -382,6 +405,7 @@ void AZBattleHUD::Start(bool bAutoBattle)
     }
     if (!Table || !Table->Setup(Game, Mobile))
     {
+        LeaveMatch();
         Message(TEXT("战场资源加载失败"));
         return;
     }
@@ -396,7 +420,7 @@ void AZBattleHUD::Start(bool bAutoBattle)
     ChoosingSite = false;
     TowerCell = Hovered = INDEX_NONE;
     if (!Preview || FParse::Param(FCommandLine::Get(), TEXT("ZCheckUI")))
-        Table->Focus({-Table->Span().X * .25, 0});
+        Table->Focus({Table->Span().X * (MySide() ? .25 : -.25), 0});
     ReportOpen = !Mobile;
     UnitDetails = Ranks[0] = Ranks[1] = Troops = {};
     DragList = nullptr;
@@ -408,7 +432,9 @@ void AZBattleHUD::Start(bool bAutoBattle)
     ResetSelection();
     Speed = 1;
     Accumulator = NoticeTime = 0;
-    InBattle = true;
+    Finished = false;
+    Match->Running = InBattle = true;
+    Match->Rate = 1;
     Table->SetActorHiddenInGame(false);
     Configure();
     FrameTable();
@@ -508,8 +534,8 @@ void AZBattleHUD::RefreshSoldierSelection()
     {
         auto Matches = [this](const FSoldier& U)
         {
-            return !U.Side && U.Card == Inspect && U.HP > 0 &&
-                   (InspectForm == EUnitForm::Standard || Game.Cards[Inspect].BattleForm(0, U.Form) == InspectForm);
+            return U.Side == MySide() && U.Card == Inspect && U.HP > 0 &&
+                   (InspectForm == EUnitForm::Standard || Game.Cards[Inspect].BattleForm(MySide(), U.Form) == InspectForm);
         };
         if (!Unit || !Matches(*Unit))
             Unit = Game.Army.FindByPredicate(Matches);
@@ -519,14 +545,45 @@ void AZBattleHUD::RefreshSoldierSelection()
     SelectedSoldier = Unit ? Unit->Serial : INDEX_NONE;
 }
 
-void AZBattleHUD::ResetSelection()
+void AZBattleHUD::ResetSelection(int32 NewPane)
 {
     PromoteTime = SwapTime = 0;
     ClearTip();
-    Pane = 0;
+    Pane = NewPane;
     Comparing = false;
     Inspect = EditingDeck()[Slot];
     InspectForm = EUnitForm::Standard;
+}
+
+TArray<int32> AZBattleHUD::CandidateCards() const
+{
+    // Browsing keeps the configured order across presets. Replacement lists put unused cards first.
+    TArray<int32> Ordered;
+    Ordered.Reserve(Game.Cards.Num());
+    TArray<int32, TInlineAllocator<8>> InGroup;
+    for (int32 I = 0; I < Game.Cards.Num(); ++I)
+    {
+        const auto& C = Game.Cards[I];
+        if ((FilterRace && C.RaceId != FilterRace) || (FilterRank && C.Rank != FilterRank))
+            continue;
+        if (Pane != AllCardsPane && EditingDeck().Contains(I))
+            InGroup.Add(I);
+        else
+            Ordered.Add(I);
+    }
+    Ordered.Append(InGroup);
+    return Ordered;
+}
+
+void AZBattleHUD::ResetCandidates()
+{
+    Candidates.Offset = 0;
+    if (Pane != AllCardsPane)
+        return;
+    // Keep the inspected card if visible in the first two rows after a preset or filter change.
+    const auto Cards = CandidateCards();
+    if (!Cards.IsEmpty() && !MakeConstArrayView(Cards).Left(MobileCardColumns * 2).Contains(Inspect))
+        Activate(EZAction::Choose, Cards[0]);
 }
 
 void AZBattleHUD::CompareCard(int32 To, int32 Card)
@@ -679,12 +736,12 @@ bool AZBattleHUD::HasMarker(int32 Cell) const
     if (!Game.Tiles.IsValidIndex(Cell))
         return false;
     const auto& Tile = Game.Tiles[Cell];
-    return Tile.Side == 0 && Tile.Site == ESite::Empty && Tile.Marker >= 0;
+    return Tile.Side == MySide() && Tile.Site == ESite::Empty && Tile.Marker >= 0;
 }
 
 bool AZBattleHUD::CanPickSite() const
 {
-    return InBattle && !Table->Scenic && !Deploying() &&
+    return InBattle && !Watching() && !Table->Scenic && !Deploying() &&
            (Table->bTopDown || (ChoosingSite && Table->BuildBlend >= 1.f));
 }
 
@@ -758,7 +815,7 @@ void AZBattleHUD::UpdateConstruction(float Dt)
 {
     if (TowerCell != INDEX_NONE && (!HasMarker(TowerCell) || Game.Tiles[TowerCell].Marker != 1))
         TowerCell = INDEX_NONE;
-    if (ChoosingSite && Selected != INDEX_NONE && !IsPlayerMine(Game, Selected))
+    if (ChoosingSite && Selected != INDEX_NONE && !IsConstructionTarget(Game, Selected, MySide()))
         Selected = INDEX_NONE;
     if (Game.Winner != -2)
         CloseConstruction(true);
@@ -785,7 +842,7 @@ bool AZBattleHUD::CanAffordAnotherBuild() const
 {
     // Build may have just revealed more lots. The last painted markers only cover the viewport.
     for (int32 I = 0; I < Game.Tiles.Num(); ++I)
-        if (HasMarker(I) && Game.Gold[0] >= MarkerPrice(Game.Tiles[I].Marker))
+        if (HasMarker(I) && Game.Gold[MySide()] >= MarkerPrice(Game.Tiles[I].Marker))
             return true;
     return false;
 }
@@ -794,7 +851,17 @@ void AZBattleHUD::Purchase(int32 Cell, int32 Tower)
 {
     if (!CanPickSite() || !HasMarker(Cell))
         return;
-    Message(Game.Build(0, Cell, Tower));
+    SendOrder({EMatchOp::Build, Cell, Tower});
+}
+
+void AZBattleHUD::OrderResult(const FMatchCommand& Order, const FString& Result)
+{
+    if (Order.Side != MySide())
+        return;
+    Message(Result);
+    if (Order.Input.Op != EMatchOp::Build)
+        return;
+    const int32 Cell = Order.Input.A;
     // A mystery draw may consume the marker but yield a ruin. A rejected purchase keeps it.
     if (!HasMarker(Cell))
     {
@@ -809,6 +876,13 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
 {
     using A = EZAction;
     if (!Loaded)
+        return;
+    if (Online() && !InBattle && Action != A::Home)
+        return;
+    if ((Watching() || Online()) && (Action == A::ToggleGM || Action == A::Play))
+        return;
+    if (Watching() && (Action == A::BuildMode || Action == A::Build || Action == A::TowerChoice ||
+        Action == A::Cast || Action == A::Improve || Action == A::Auto))
         return;
     if (AIEditor.Open || Action == A::EditAI)
     {
@@ -825,6 +899,7 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
             CloseConstruction(true);
         }
         HandleGM(Action, I);
+        Match->Rate = Paused || GMPanel == EZGMPanel::ConfirmReset ? 0 : Speed;
         return;
     }
     const bool TipAction = Action == A::Tip || Action == A::TipLink || Action == A::TipBack;
@@ -838,6 +913,10 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         TowerCell = INDEX_NONE;
     switch (Action)
     {
+    case A::Replay:
+        if (!InBattle)
+            StartReplay();
+        break;
     case A::Play:
         Start();
 #if WITH_EDITOR
@@ -852,10 +931,7 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
 #endif
         break;
     case A::Home:
-        InBattle = Paused = false;
-        ResetSelection();
-        Table->SetActorHiddenInGame(true);
-        PlayerOwner->SetViewTarget(PlayerOwner);
+        LeaveMatch();
         break;
     case A::Troop:
     case A::Slot:
@@ -863,7 +939,7 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         {
             CloseConstruction(true);
             const bool BySlot = Action == A::Slot;
-            const int32 Card = BySlot ? Game.Deck[0][I] : I;
+            const int32 Card = BySlot ? Game.Deck[MySide()][I] : I;
             const EUnitForm Form = BySlot ? EUnitForm::Standard : EUnitForm(InlineLink);
             if (!InspectingCard() || Inspect != Card || InspectForm != Form)
                 UnitDetails.Offset = 0;
@@ -899,18 +975,17 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         }
         break;
     case A::Roster:
-        ResetSelection();
-        Pane = I;
+        ResetSelection(I);
         FilterRace = FilterRank = 0;
-        Candidates.Offset = 0;
+        ResetCandidates();
         break;
     case A::Race:
-        Candidates.Offset = 0;
         FilterRace = I;
+        ResetCandidates();
         break;
     case A::Rank:
-        Candidates.Offset = 0;
         FilterRank = FilterRank == I ? 0 : I;
+        ResetCandidates();
         break;
     case A::More:
         Candidates.Offset = FMath::Min(float(I), Candidates.MaxOffset);
@@ -933,7 +1008,8 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         break;
     case A::CancelSwap:
         Comparing = false;
-        Inspect = EditingDeck()[Slot];
+        if (Pane != AllCardsPane)
+            Inspect = EditingDeck()[Slot];
         break;
     case A::ConfirmSwap:
         if (Comparing)
@@ -962,8 +1038,8 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         break;
     case A::Preset:
         Preset = I;
-        ResetSelection();
-        Candidates.Offset = 0;
+        ResetSelection(Pane == AllCardsPane ? AllCardsPane : 0);
+        ResetCandidates();
         break;
     case A::SetActive:
         ActivePreset = Preset;
@@ -1027,12 +1103,16 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         CloseConstruction(true);
         if (Game.Winner == -2)
             Paused = !Paused;
+        Match->Rate = Paused ? 0 : Speed;
         break;
     case A::Speed:
+        if (Online())
+            break;
         Speed = Speed == 1 ? (Mobile ? 2 : 1.5f) : Speed == 1.5f ? 2 : 1;
+        Match->Rate = Speed;
         break;
     case A::Auto:
-        Game.Auto = !Game.Auto;
+        SendOrder({EMatchOp::Auto, !Game.Automatic(MySide())});
         break;
     case A::ViewMode:
         if (ChoosingSite)
@@ -1059,7 +1139,7 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
     {
         CloseConstruction(true);
         if (Action == A::Center)
-            I = Game.Castle[0];
+            I = Game.Castle[MySide()];
         if (!Table->Centers.IsValidIndex(I))
             break;
         if (Overview)
@@ -1142,10 +1222,10 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
             Purchase(I);
         break;
     case A::Improve:
-        Message(Game.Upgrade(0, Selected, I));
+        SendOrder({EMatchOp::Upgrade, Selected, I});
         break;
     case A::Cast:
-        Message(Game.Cast(I));
+        SendOrder({EMatchOp::Cast, I});
         break;
     case A::Close:
         SelectedSoldier = INDEX_NONE;
@@ -1188,7 +1268,7 @@ FZHit AZBattleHUD::HitAt(FVector2D P) const
         if (ChoosingSite)
         {
             const int32 Cell = CanPickSite() ? Table->Pick(Pixel) : INDEX_NONE;
-            if (IsPlayerMine(Game, Cell))
+            if (IsConstructionTarget(Game, Cell, MySide()))
                 return {P, P, EZAction::Select, Cell};
             if (BuildMarkers.ContainsByPredicate([Cell](const FZBuildMarker& M) { return M.Cell == Cell; }))
                 return {P, P, EZAction::Build, Cell};
@@ -1410,10 +1490,9 @@ void AZBattleHUD::HandleInput(float Dt)
             if (U.Serial == SelectedSoldier && !U.Frost.Frozen(Game.Tick) && !U.Monk.Slot && !U.Angel.Slot && U.BlizzardCell == INDEX_NONE)
             {
                 const auto& Clips = Game.Cards[U.Card].Spec(U.Form).SkillClips;
-                // A charge loop belongs to travel. Preview the single strike instead.
+                // Preview the one-shot track without changing the simulation recovery timer.
                 if (const auto* Clip = Clips.FindByPredicate([](const FSkillClip& C) { return !C.Loop && !C.Slots.IsEmpty(); }))
                 {
-                    // The current stride is already interpolating. Stop and start the clip together.
                     U.PlaySkill(Clip->Slots[0], Game.Tick + 1, Clip->Finish);
                 }
                 break;
@@ -1506,39 +1585,18 @@ void AZBattleHUD::Tick(float DeltaSeconds)
     HandleInput(DeltaSeconds);
     if (AIEditor.Sandbox && !AIEditor.Paused)
     {
-        AIEditor.Clock += FMath::Min(DeltaSeconds, .25f);
-        while (AIEditor.Clock >= .1f && !AIEditor.Paused)
+        AIEditor.Clock += DeltaSeconds;
+        for (int32 Budget = 8; Budget > 0 && AIEditor.Clock >= BattleTime::Seconds && !AIEditor.Paused; --Budget)
         {
-            AIEditor.Clock -= .1f;
+            AIEditor.Clock -= BattleTime::Seconds;
             AIEditor.Advance();
         }
     }
     NoticeTime -= DeltaSeconds;
     Clock += DeltaSeconds;
+    ObserveMatch(DeltaSeconds);
     if (InBattle)
     {
-        // Browsing and placing GM units must not interrupt the fixed-step battle clock.
-        if (!Paused && GMPanel != EZGMPanel::ConfirmReset && Game.Winner == -2)
-        {
-            Accumulator += FMath::Min(DeltaSeconds, .25f) * Speed;
-            while (Accumulator >= .1f && Game.Winner == -2)
-            {
-                Game.Step();
-                Table->March.Advance(Game, Table->Centers);
-                Accumulator -= .1f;
-                if (Game.Winner != -2 && !Game.GMUsed)
-                {
-                    ++Games;
-                    Wins += Game.Winner == 0;
-                    Save();
-                }
-            }
-            if (Game.Winner != -2 && GMPanel != EZGMPanel::Closed)
-            {
-                CancelPointer();
-                HandleGM(EZAction::ToggleGM, 0);
-            }
-        }
         if (SelectedSoldier != INDEX_NONE || InspectingCard())
             RefreshSoldierSelection();
         if (Paused || Game.Winner != -2)

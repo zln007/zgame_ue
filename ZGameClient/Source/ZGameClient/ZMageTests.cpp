@@ -91,9 +91,7 @@ void AZBattleHUD::CheckMageFX()
         Table->Pan = {Mid.Y + (Reverse ? -36 : 36), Mid.X + (Orb ? 47 : 92)};
     }
     const int32 Frame = TestStep - 13;
-    if (Frame >= 0 && Frame % 3 == 0)
-        Game.Step();
-    Accumulator = FMath::Max(Frame, 0) % 3 / 30.f;
+    SamplePreview(Frame);
     if (Frame == 0 || Frame == 18 || Frame == 33 || Frame == 96)
     {
         const auto& U = Game.Army[0];
@@ -143,7 +141,7 @@ bool FZMageTest::RunTest(const FString&)
     TestTrue(TEXT("Both forms have the right skill set"), C.SkillClips[0].Slots.Contains(6) &&
         C.SkillClips[0].Slots.Contains(3) && G.Cards[Mage].SkillClips[0].Slots.Contains(3) &&
         !G.Cards[Mage].Mage.Count && Rules.Count == 8 && Rules.Guaranteed == 1 && Rules.Range == 5 &&
-        Rules.Damage == 5 * C.Knowledge && Rules.MeteorCD == 200 && Rules.TeleportCD == 100);
+        Rules.Damage == 5 * C.Knowledge && Rules.MeteorCD == 20 * BattleTime::Hz && Rules.TeleportCD == 10 * BattleTime::Hz);
     const int32 Serial = G.Army[0].Serial;
     Until(First - 1);
     TestTrue(TEXT("Meteor cast at distance 3 holds feet and cooldown starts on windup"),
@@ -155,7 +153,7 @@ bool FZMageTest::RunTest(const FString&)
         G.Army[0].Mage.Marks(G.Tick) == 1 && G.BuffIcons(G.Army[0]).Num() == 1))
         return false;
     TestTrue(TEXT("Cooldown uses stacks already gained, not the one being cast"),
-        G.MageCooldown(G.Army[0], 100) == 90 && G.Army[0].Mage.MeteorReady == 201);
+        G.MageCooldown(G.Army[0], 100) == 90 && G.Army[0].Mage.MeteorReady == 1 + Rules.MeteorCD);
     // Lock the cell. The first target leaves, two others enter, the caster dies.
     G.Army[0].HP = 0;
     G.Army[1].Cell = Center - 2;
@@ -182,7 +180,7 @@ bool FZMageTest::RunTest(const FString&)
     }
     TestTrue(TEXT("Eight releases after caster removal, no extra mark or volley"), Count == Rules.Count &&
         G.Volleys.IsEmpty() && G.Reports[0][Mage].Damage >= 2 * Rules.Damage - 60);
-    Until(Last + Rules.Fall + 7);
+    Until(Last + Rules.Fall + FMath::DivideAndRoundUp(FMeteorShot::BurstMs, BattleTime::Ms));
     TestTrue(TEXT("Every impact expires"), G.Meteors.IsEmpty());
     if (!Start(true, false))
         return false;
@@ -204,7 +202,7 @@ bool FZMageTest::RunTest(const FString&)
             return false;
         G.Step();
         TestTrue(TEXT("Farthest living ally chosen across map"), G.Army[0].Mage.Target == Target &&
-            G.Army[0].Mage.Slot == 3 && G.Army[0].Mage.TeleportReady == 101);
+            G.Army[0].Mage.Slot == 3 && G.Army[0].Mage.TeleportReady == 1 + Rules.TeleportCD);
         Until(First-1);
         G.Army[1].Next = Center - 1;
         G.Army[1].Progress = .36f;
@@ -248,7 +246,7 @@ bool FZMageTest::RunTest(const FString&)
     G.Army[0].Mage.Until = First + 1;
     Until(First);
     const auto& U = G.Army[0];
-    TestTrue(TEXT("Five marks halve cooldown and refresh even at cap"), U.Mage.TeleportReady == 51 &&
+    TestTrue(TEXT("Five marks halve cooldown and refresh even at cap"), U.Mage.TeleportReady == 1 + Rules.TeleportCD / 2 &&
         U.Mage.Marks(G.Tick) == 5 && U.Mage.Until == First + Rules.MarkTicks &&
         G.MageCooldown(U, 30) == 15 && U.Mage.Marks(U.Mage.Until) == 0);
 
@@ -261,10 +259,10 @@ bool FZMageTest::RunTest(const FString&)
             G.Impacts[0].Projectile == EAttackProjectile::MageOrb && G.Impacts[0].SourceForm == G.Army[0].Form))
             return false;
         const auto& Shot = G.Impacts[0];
-        TestTrue(TEXT("Orb windup, travel and aura damage"), Shot.LaunchMs() == 100 + C.ImpactMs &&
+        TestTrue(TEXT("Orb windup, travel and aura damage"), Shot.LaunchMs() == G.Tick * BattleTime::Ms + C.ImpactMs &&
             Shot.FlightMs() == 150 && !Shot.InFlight(Shot.ContactMs()) &&
             FMath::IsNearlyEqual(Shot.Amount, G.Cards[Mage].Spec(G.Army[0].Form).Attack * (1 + Rules.Aura)
-              * (Shot.Critical ? 1.5f : 1.f) - G.Cards[G.Army[1].Card].Defense, .001f));
+              * (Shot.Critical ? 1.5f : 1.f) - G.Cards[G.Army[1].Card].Armor(4), .001f));
     }
     return true;
 }
@@ -294,13 +292,16 @@ bool FZMageCampTest::RunTest(const FString&)
         Camp.Side = 0;
         Camp.Card = Mage;
         Camp.HP = Camp.MaxHP = Card.BuildingHP;
-        Camp.Timer = Card.Spawn;
+        G.Gold[0] = Card.CampUpgradePrice;
+        if (Card.Advanced && !G.Upgrade(0, Home).IsEmpty())
+            return false;
+        Camp.Timer = Card.Spec(Camp.CampForm()).Spawn;
         G.Army.Add_GetRef(FSoldier{0, Ally, Home - 3, INDEX_NONE, 500}).Serial = 4001;
         G.Army.Add_GetRef(FSoldier{1, Enemy, Home + 1, INDEX_NONE, 15000}).Serial = 4002;
         G.Cards[Ally].Speed = G.Cards[Enemy].Speed = 0;
         G.Army[0].Cooldown = G.Army[1].Cooldown = 30;
         int32 Slots = 0, Peak = 0;
-        for (int32 N = 0; N < 110 && G.Winner == -2; ++N)
+        for (int32 N = 0; N < 11 * BattleTime::Hz && G.Winner == -2; ++N)
         {
             G.Step();
             if (N == 0)

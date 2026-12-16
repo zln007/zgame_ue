@@ -95,6 +95,30 @@ struct FTileVisual
     ZGame::ESite Site = ZGame::ESite::Empty;
     int32 Level = 0;
     double UpgradedAt = -1.;
+    FAtlasRect Facade{};
+    float CanvasRatio = 0;
+    bool Mirror = false;
+    double FellAt = -1.;
+
+    float CollapseAge(const ZGame::FTile& Tile, double Clock)
+    {
+        // Lethal damage may precede the simulation step that marks the ruin.
+        if (Tile.HP > 0 || (Tile.Site == ZGame::ESite::Empty && !Tile.Ruin))
+        {
+            FellAt = -1.;
+            CanvasRatio = 0;
+            return -1.f;
+        }
+        if (!CanvasRatio)
+            return -1.f;
+        if (FellAt < 0.)
+            FellAt = Clock;
+        const float Age = Clock - FellAt;
+        if (Age >= 0 && Age < 1.15f)
+            return Age;
+        CanvasRatio = 0;
+        return -1.f;
+    }
     static constexpr float MineUpgradeDuration = 1.05f;
 
     bool Update(int32 NewSide, double Now)
@@ -238,6 +262,7 @@ class AZTable : public AActor
     void Landscape(const ZGame::FBattle& Game);
     TOptional<bool> GMArtReady;
     bool LoadArt(const ZGame::FBattle& Game, bool GMOnly = false);
+    void LoadAdvancedArt(const ZGame::FBattle& Game);
     void Ground(const ZGame::FBattle& Game, double Now, float BattleTime);
     void DrawCellOutline(ZGame::FSurface& Layer, const FCellOutline& Outline) const;
     void DrawCaptureMark(ZGame::FSurface& Layer, ZGame::FSurface& Sparks, int32 Cell, const FCaptureMark& Mark) const;

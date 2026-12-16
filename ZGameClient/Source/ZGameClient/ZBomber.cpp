@@ -9,10 +9,10 @@ bool FBomberRules::Load(const FRow& Row)
         return false;
     const auto& Rules = **Config;
     Row->TryGetNumberField(TEXT("blastDamage4"), Damage4);
-    ImpactTicks = Rules.GetIntegerField(TEXT("impactTicks"));
+    ImpactTicks = BattleTime::FromTenths(Rules.GetIntegerField(TEXT("impactTicks")));
     HPMul = Rules.GetNumberField(TEXT("hpMul"));
     MoveMul = Rules.GetNumberField(TEXT("moveMul"));
-    ChargeTicks = FMath::CeilToInt(Rules.GetNumberField(TEXT("chargeSeconds")) * 10 - 1.e-6);
+    ChargeTicks = BattleTime::FromSeconds(Rules.GetNumberField(TEXT("chargeSeconds")));
     ChargeBonus = Rules.GetNumberField(TEXT("chargeBonus"));
     SplashFraction = Rules.GetNumberField(TEXT("splashFraction"));
     DeathBlast = Rules.GetBoolField(TEXT("deathBlast"));
@@ -29,7 +29,7 @@ void FBattle::TickBomberDecay(FSoldier& U)
 {
     // 3052 spends life directly, even when frozen. It cannot consume a ward or grant a kill.
     const auto& Spec = Cards[U.Card].Spec(U.Form);
-    U.Bomber.DecayAt += 10;
+    U.Bomber.DecayAt += BattleTime::Hz;
     const float Loss = FMath::Min(U.HP, MaxHP(U) * Spec.Bomber.DecayFraction);
     U.HP -= Loss;
     U.RevealHealth(Tick);
@@ -38,7 +38,7 @@ void FBattle::TickBomberDecay(FSoldier& U)
     Event.Decay = true;
     Impact(Event, nullptr);
     if (U.HP <= 0)
-        RecordDeath(U, Tick * 100);
+        RecordDeath(U, Tick * BattleTime::Ms);
 }
 
 int32 FBattle::BlastTarget(const FSoldier& U) const
@@ -55,7 +55,7 @@ bool FBattle::StartBlast(FSoldier& U, const FAIOrder& Order)
 {
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
-    const int32 Stars = Card.BattleStars(U.Side, U.Form);
+    const int32 Stars = Card.BattleStars(U.RosterSide(), U.Form);
     if (!Spec.AllowsCast(Spec.Bomber.LiveSlot(Stars), Stars, Order))
         return false;
     const int32 Target = BlastTarget(U);
@@ -95,7 +95,7 @@ void FBattle::Detonate(const FSoldier& U)
     const auto& Card = Cards[U.Card];
     const auto& Rules = Card.Spec(U.Form).Bomber;
     const auto& Adjacent = Tiles[U.Cell].Adjacent;
-    const bool Upgraded = Rules.LiveSlot(Card.BattleStars(U.Side, U.Form)) == FBomberRules::Upgrade;
+    const bool Upgraded = Rules.LiveSlot(Card.BattleStars(U.RosterSide(), U.Form)) == FBomberRules::Upgrade;
     const float Damage = Upgraded ? Rules.Damage4 : Rules.Damage;
     // Sample all valid neighbors, including empty cells. Rendering must use this same roll.
     const int32 Splash = Upgraded && Rules.SplashFraction > 0 && !Adjacent.IsEmpty()
@@ -106,7 +106,7 @@ void FBattle::Detonate(const FSoldier& U)
     {
         for (int32 I : Tiles[Cell].Occupants)
             if (Army[I].Side != U.Side && Army[I].HP > 0)
-                Strike(I, Power, .8f, &U);
+                Strike(I, Power, .8f, &U, false, INDEX_NONE, false, nullptr, EMageHit::None, EDamageKind::Magic);
     };
     auto HitBuilding = [&](int32 Cell, float Power)
     {

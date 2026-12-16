@@ -1,0 +1,235 @@
+#include "ZMatchLink.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "ZMarch.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+using namespace ZGame;
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCadenceTest, "ZGame.Landscape.Frames.Cadence",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZCadenceTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false)) return false;
+    G.Start(G.MapFor(false), 726);
+    G.RedAuto = false;
+    FMatchSession S;
+    S.Begin(G, 726);
+    for (int32 Frame = 1; Frame <= 180; ++Frame)
+    {
+        S.Advance(G, 1. / 60);
+        TestEqual(TEXT("Three 60 FPS samples per simulation step"), G.Tick, Frame / 3 - 60);
+        TestTrue(TEXT("Interpolation time stays within one tick"), S.Fraction() >= 0 && S.Fraction() < .05f);
+    }
+    if (!TestEqual(TEXT("Three second countdown"), G.Tick, 0)) return false;
+    const int32 At = G.Cols * (G.Rows / 2) + G.Cols / 2;
+    G.Tiles[At].Terrain = 0;
+    const int32 Id = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    if (!G.GMSpawn(0, At, Id, false).IsEmpty() || !G.GMSpawn(1, At, Id, false).IsEmpty())
+        return false;
+    G.Army[0].Cooldown = .1f;
+    G.Army[1].Cooldown = 100.f;
+    const float HP = G.Army[1].HP;
+    const int32 Gold = G.Gold[0];
+    for (int32 Tick = 1; Tick <= 20; ++Tick)
+    {
+        S.Advance(G, .05);
+        if (!TestEqual(TEXT("One step per 50 ms"), G.Tick, Tick) || G.Army.Num() != 2)
+            return false;
+        TestEqual(TEXT("Choose every other step"), G.Army[0].AI.Decisions, (Tick + 1) / 2);
+        if (Tick == 1) TestEqual(TEXT("Cooldown still running"), G.Army[1].HP, HP);
+        if (Tick == 2) TestTrue(TEXT("Cached attack resolves between decisions"), G.Army[1].HP < HP);
+        if (Tick < 20) TestEqual(TEXT("No extra income"), G.Gold[0], Gold);
+    }
+    TestEqual(TEXT("One payment per second"), G.Gold[0], Gold + G.Tiles[G.Castle[0]].Income);
+    G.Tick = BattleTime::Limit - 2;
+    S.Step(G);
+    TestEqual(TEXT("No early timeout"), G.Winner, -2);
+    S.Step(G);
+    TestTrue(TEXT("Three minute timeout"), G.Tick == 3600 && G.Winner != -2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZMatchReplayTest, "ZGame.Landscape.Frames.Replay",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZMatchReplayTest::RunTest(const FString&)
+{
+    FBattle Live, View;
+    if (!Live.Load(false) || !View.Load()) return false;
+    TestTrue(TEXT("Headless needs no clips or portrait"), Live.Cards[0].Frames[2].IsEmpty() &&
+        Live.Cards[0].Idle.Ends.IsEmpty() && Live.ConfigHash == View.ConfigHash);
+    Live.Cards[0].Stars = 4;
+    Live.Cards[0].Advanced = true;
+    Live.Deck[0].Swap(0, 3);
+    Live.Programs[0].Add(Live.Cards[0].Id, Live.AI.Default(Live.Cards[0].JobId));
+    Live.Start(Live.MapFor(false), 456);
+    Live.RedAuto = false;
+    FMatchSession Source;
+    Source.Begin(Live, 456);
+    Source.Advance(Live, 2.5);
+    TestEqual(TEXT("Bounded catch-up"), Live.Tick, 8 - BattleTime::Countdown);
+    for (int32 I = 0; I < 10; ++I)
+        Source.Advance(Live, .05);
+    TestEqual(TEXT("Unpaid ticks preserved"), Live.Tick, 0);
+    const int32 Mine = Live.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Side == 0 && T.Marker == 0; });
+    const int32 Enemy = Live.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Side == 1 && T.Marker == 0; });
+    TestFalse(TEXT("Bad side"), Source.Submit(Live, -1, {EMatchOp::Auto, 1}));
+    TestFalse(TEXT("Bad tile"), Source.Submit(Live, 1, {EMatchOp::Build, -1}));
+    TestTrue(TEXT("Blue mine"), Source.Submit(Live, 0, {EMatchOp::Build, Mine}));
+    TestTrue(TEXT("Red mine"), Source.Submit(Live, 1, {EMatchOp::Build, Enemy}));
+    TestTrue(TEXT("Red spell"), Source.Submit(Live, 1, {EMatchOp::Cast, 0}));
+    TestTrue(TEXT("Blue spell"), Source.Submit(Live, 0, {EMatchOp::Cast, 2}));
+    TestEqual(TEXT("Unsealed inputs cannot change state"), Live.Tiles[Mine].Site, ESite::Empty);
+    Source.Step(Live);
+    TestTrue(TEXT("Two independent commanders"), Live.Tiles[Mine].Site == ESite::Mine &&
+        Live.Tiles[Enemy].Site == ESite::Mine && Live.RedHaste > 0 && !Live.Haste &&
+        Live.Slow > 0 && Live.RedUses[0] == Live.Uses[0] - 1 && Live.Uses[2] == Live.RedUses[2] - 1);
+    while (Live.Tick < 30 * BattleTime::Hz) Source.Step(Live);
+    Source.Submit(Live, 0, {EMatchOp::Upgrade, Mine});
+    Source.Submit(Live, 0, {EMatchOp::Auto, 1});
+    Source.Submit(Live, 1, {EMatchOp::Auto, 1});
+    Source.Step(Live);
+    TestTrue(TEXT("Upgrade and auto follow command order"), Live.Tiles[Mine].Level == 2 && Live.Auto && Live.RedAuto);
+    while (Live.Winner == -2 && Live.Tick < BattleTime::Limit) Source.Step(Live);
+    const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("Match-"), TEXT(".zrp"));
+    FMatchTape Tape;
+    if (!TestTrue(TEXT("Save tape"), Source.Tape.Save(Path)) ||
+        !TestTrue(TEXT("Read tape before loading any map"), Tape.Load(Path, View)))
+        return false;
+    TArray<uint8> Bytes;
+    FFileHelper::LoadFileToArray(Bytes, *Path);
+    Bytes.Last() ^= 1;
+    FFileHelper::SaveArrayToFile(Bytes, *Path);
+    FMatchTape Bad;
+    TestFalse(TEXT("Corrupt file rejected"), Bad.Load(Path, View));
+    IFileManager::Get().Delete(*Path);
+    TestTrue(TEXT("Recorded both sides and same-frame order"), Tape.Inputs.Num() == 7 &&
+        Tape.Inputs[3].Tick == 1 && Tape.Inputs[3].Sequence == 3 && Tape.Inputs[4].Sequence == 0);
+    auto Wrong = Tape;
+    Wrong.Setup.Config ^= 1;
+    FMatchSession Player;
+    TestFalse(TEXT("Config mismatch"), Player.Replay(View, MoveTemp(Wrong)));
+    Wrong = Tape;
+    Wrong.Hashes[2] ^= 1;
+    if (!Player.Replay(View, MoveTemp(Wrong))) return false;
+    Player.Advance(View, .8);
+    TestTrue(TEXT("First divergent frame stops playback"), !Player.Error.IsEmpty() && View.Tick == 3 - BattleTime::Countdown);
+    // Change only art, including the original 600 -> 700 ms infantry regression.
+    View.Cards[0].Frames[2].Last() += 100;
+    for (auto& C : View.Cards)
+    {
+        C.AdvancedMotion.Reset();
+        C.SkillClips.Reset();
+        C.AdvancedSpec.SkillClips.Reset();
+    }
+    for (int32 FPS : {30, 60, 120})
+    {
+        auto Copy = Tape;
+        if (!Player.Replay(View, MoveTemp(Copy))) return false;
+        TestFalse(TEXT("Playback blocks local commands"), Player.Submit(View, 0, {EMatchOp::Auto, 1}));
+        TestTrue(TEXT("Snapshot restores profile and AI"), View.Cards[0].Advanced &&
+            View.Deck[0] == Live.Deck[0] && View.Programs[0].Contains(Live.Cards[0].Id));
+        Player.Advance(View, 1., 0);
+        TestEqual(TEXT("Paused"), View.Tick, -BattleTime::Countdown);
+        FMarch March;
+        TArray<FVector> Centers;
+        for (const auto& T : View.Tiles) Centers.Add(FVector(T.Cube) * 100.);
+        Player.OnFrame = [&](const FBattle& State, TConstArrayView<FMatchCommand>, uint32)
+        {
+            March.Advance(State, Centers);
+        };
+        const double Rate = FPS == 120 ? 2. : 1.;
+        for (int32 I = 0; I < 185 * FPS && View.Winner == -2 && Player.Error.IsEmpty(); ++I)
+        {
+            Player.Advance(View, 1. / FPS, Rate);
+            March.Advance(View, Centers);
+        }
+        Player.OnFrame = {};
+        TestTrue(*FString::Printf(TEXT("%d FPS: every frame and final result match"), FPS),
+            Player.Error.IsEmpty() && View.Tick == Live.Tick && View.Winner == Live.Winner &&
+            Live.StateHash() == View.StateHash());
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZMatchLinkTest, "ZGame.Landscape.Frames.Direct",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZMatchLinkTest::RunTest(const FString&)
+{
+    FBattle Blue, Red;
+    if (!Blue.Load(false) || !Red.Load(false)) return false;
+    FMatchSession Host, Guest;
+    FMatchLink A, B;
+    if (!TestTrue(TEXT("Two TCP peers"), A.Listen(0, 102, 813, false, true) && A.Port() > 0 &&
+        B.Join(TEXT("127.0.0.1"), A.Port()))) return false;
+    auto Pump = [&](double Dt)
+    {
+        if (A.Pump(Blue, Host, Dt) && B.Pump(Red, Guest, Dt)) return true;
+        AddError(A.Error + B.Error + Host.Error + Guest.Error);
+        return false;
+    };
+    for (int32 I = 0; I < 500 && !A.Ready(); ++I)
+    {
+        if (!Pump(.001)) return false;
+        FPlatformProcess::Sleep(.001f);
+    }
+    if (!TestTrue(TEXT("Version, config and handshake"), A.Ready() && B.Ready() &&
+        Blue.StateHash() == Red.StateHash() && !Blue.RedAuto && !Red.Auto)) return false;
+    for (int32 I = 0; I < 36; ++I)
+        if (!Pump(.1)) return false;
+    const int32 Mine = Red.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Side == 1 && T.Marker == 0; });
+    TestTrue(TEXT("Guest requests mine and spell"), B.Input(Red, Guest, {EMatchOp::Build, Mine}) &&
+        B.Input(Red, Guest, {EMatchOp::Cast, 1}));
+    TestTrue(TEXT("Guest cannot advance on elapsed time"), B.Pump(Red, Guest, .8) && Red.Tick <= Blue.Tick);
+    TestTrue(TEXT("Two-sided orders"), A.Input(Blue, Host, {EMatchOp::Auto, 1}) &&
+        B.Input(Red, Guest, {EMatchOp::Auto, 1}));
+    for (int32 I = 0; I < 2300 && Red.Winner == -2; ++I)
+    {
+        if (!Pump(.1)) return false;
+        if (!(I % 16)) FPlatformProcess::Sleep(.001f);
+    }
+    TestTrue(TEXT("Host sealed guest intents"), Host.Tape.Inputs.Num() == 4 &&
+        Blue.RedUses[1] == 1 && Red.Uses[1] == 2 && Blue.RedAuto && Red.Auto);
+    TestTrue(TEXT("Peers match through final frame"), Red.Winner != -2 && Red.Winner == Blue.Winner &&
+        Guest.Tape.Hashes == Host.Tape.Hashes && Blue.StateHash() == Red.StateHash());
+    TestFalse(TEXT("Duplicate frame rejected"), Guest.Receive(Red, Red.Tick, {}, 0));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZMatchArtTest, "ZGame.Landscape.Frames.ArtIsolation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZMatchArtTest::RunTest(const FString&)
+{
+    FBattle Baseline, Edited;
+    if (!Baseline.Load(false) || !Edited.Load()) return false;
+    const int32 Infantry = Edited.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    if (Infantry < 0 || Edited.Cards[Infantry].Frames[2].IsEmpty()) return false;
+    Edited.Cards[Infantry].Frames[2].Last() += 100;
+    const auto& Row = Edited.Data->GetArrayField(TEXT("units"))[Infantry]->AsObject();
+    Row->GetObjectField(TEXT("clips"))->SetArrayField(TEXT("attack"), {MakeShared<FJsonValueNumber>(700.)});
+    TestEqual(TEXT("Art and rule fingerprints are independent"),
+        FBattle::RulesHash(Edited.Data, Edited.AI.SourceHash), Baseline.ConfigHash);
+    for (int32 I = 0; I < Baseline.Maps.Num(); ++I)
+    {
+        Baseline.Start(I, 456);
+        Edited.Start(I, 456);
+        Baseline.Auto = Edited.Auto = true;
+        while (Baseline.Winner == -2 && Baseline.Tick < BattleTime::Limit)
+        {
+            Baseline.Step();
+            Edited.Step();
+            if (Baseline.StateHash() != Edited.StateHash())
+            {
+                AddError(FString::Printf(TEXT("Animation divergence on map %d tick %d"), Baseline.MapId, Baseline.Tick));
+                return false;
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("Art isolation map=%d tick=%d winner=%d hash=%08x"),
+               Baseline.MapId, Baseline.Tick, Baseline.Winner, Baseline.StateHash());
+    }
+    Row->SetNumberField(TEXT("atk"), Row->GetNumberField(TEXT("atk")) + 1);
+    TestNotEqual(TEXT("Balance changes invalidate tapes"),
+        FBattle::RulesHash(Edited.Data, Edited.AI.SourceHash), Baseline.ConfigHash);
+    return true;
+}
+#endif

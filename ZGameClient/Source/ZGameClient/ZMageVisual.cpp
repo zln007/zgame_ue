@@ -175,11 +175,11 @@ namespace ZGame
 void FMagePaint::Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVector Ground, float Scale,
                         float Top, float RightSpace) const
 {
-    const int32 HitAge = NowMs - Shot.Contact * 100;
-    if (NowMs < Shot.Launch * 100 || HitAge >= Shot.BurstMs)
+    const int32 HitAge = NowMs - Shot.Contact * BattleTime::Ms;
+    if (NowMs < Shot.Launch * BattleTime::Ms || HitAge >= Shot.BurstMs)
         return;
-    const float Duration = (Shot.Contact - Shot.Launch) * .1f;
-    const float Age = (NowMs - Shot.Launch * 100) * .001f, T = Clamp01(Age / Duration);
+    const float Duration = (Shot.Contact - Shot.Launch) * BattleTime::Seconds;
+    const float Age = (NowMs - Shot.Launch * BattleTime::Ms) * .001f, T = Clamp01(Age / Duration);
     const float Height = FMath::Max(80.f, Top + 12), Drift = FMath::Min(Height * .25f, FMath::Max(0.f, RightSpace - 45));
     const FVector R = X * Scale, U = Y * Scale;
     auto& Layer = Pages[Rock.Page];

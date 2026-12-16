@@ -64,13 +64,13 @@ void FFireballPaint::Charge(FVector Staff, float T) const
 void FFireballPaint::Draw(const FFireballShot& Shot, int32 NowMs, FVector Staff, FVector Cell, float FloorRatio) const
 {
     using namespace FirePaint;
-    const int32 Ms = NowMs - Shot.Launch * 100;
-    const int32 ImpactAge = NowMs - Shot.Contact * 100;
+    const int32 Ms = NowMs - Shot.Launch * BattleTime::Ms;
+    const int32 ImpactAge = NowMs - Shot.Contact * BattleTime::Ms;
     if (Ms < 0 || ImpactAge >= Shot.BurstMs)
         return;
     const int32 Seed = int32(uint32(Shot.Owner.Serial) * 9929u ^ uint32(Shot.TargetCell) * 31337u ^ uint32(Shot.Launch));
     const float Elapsed = Ms * .001f;
-    const float Flight = (Shot.Contact - Shot.Launch) * .1f;
+    const float Flight = (Shot.Contact - Shot.Launch) * BattleTime::Seconds;
     const FVector Delta = Cell - Staff;
     const float Size = X.Size();
     const double DX = Delta.Dot(X) / Size, DY = Delta.Dot(Y) / Size;

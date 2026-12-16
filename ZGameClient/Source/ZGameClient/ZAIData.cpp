@@ -230,6 +230,7 @@ bool FAICatalog::Decode(TConstArrayView<uint8> Bytes)
     FAICatalog Parsed;
     if (!ReadCatalog(Reader, Parsed))
         return false;
+    Parsed.SourceHash = FCrc::MemCrc32(Bytes.GetData(), Bytes.Num());
     *this = MoveTemp(Parsed);
     return true;
 }

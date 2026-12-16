@@ -921,6 +921,7 @@
         }
       ],
       "buildingHp": 400,
+      "campUpgradePrice": 50,
       "idleLayout": {
         "width": 61,
         "height": 70,
@@ -1210,6 +1211,7 @@
       },
       "impactMs": 170,
       "buildingHp": 400,
+      "campUpgradePrice": 50,
       "idleLayout": {
         "width": 53,
         "height": 66,
@@ -1521,6 +1523,7 @@
       },
       "impactMs": 200,
       "buildingHp": 500,
+      "campUpgradePrice": 100,
       "critChance": 0,
       "idleLayout": {
         "width": 51,
@@ -2009,6 +2012,7 @@
         }
       ],
       "buildingHp": 500,
+      "campUpgradePrice": 100,
       "idleLayout": {
         "width": 62,
         "height": 72,
@@ -2337,6 +2341,7 @@
       },
       "impactMs": 300,
       "buildingHp": 700,
+      "campUpgradePrice": 150,
       "idleLayout": {
         "width": 46,
         "height": 68,
@@ -2808,6 +2813,7 @@
         }
       ],
       "buildingHp": 700,
+      "campUpgradePrice": 150,
       "idleLayout": {
         "width": 75,
         "height": 76,
@@ -3594,6 +3600,7 @@
         }
       ],
       "buildingHp": 1000,
+      "campUpgradePrice": 250,
       "idleLayout": {
         "width": 68,
         "height": 70,
@@ -4227,6 +4234,7 @@
         }
       ],
       "buildingHp": 1000,
+      "campUpgradePrice": 250,
       "idleLayout": {
         "width": 78,
         "height": 76,
@@ -4573,6 +4581,7 @@
       },
       "impactMs": 220,
       "buildingHp": 400,
+      "campUpgradePrice": 50,
       "idleLayout": {
         "width": 81,
         "height": 71,
@@ -4641,7 +4650,12 @@
           "flat": 5,
           "maxHpPercent": 5
         },
-        "infectSeconds": 3
+        "infectSeconds": 3,
+        "diseaseSlot": 3,
+        "regenSlot": 4,
+        "infectFlat": 10,
+        "infectMaxHpPercent": 2,
+        "attackDownPercent": 20
       },
       "advanced": false,
       "id": 2002,
@@ -4668,6 +4682,32 @@
       "shards": 0,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1
+        }
+      ],
       "advStats": {
         "hp": 500,
         "atk": 25,
@@ -4677,7 +4717,47 @@
         "atkSpeed": 0.6,
         "crit": 0,
         "range": 1,
-        "spawnInterval": 6
+        "spawnInterval": 6,
+        "starStats": [
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1.1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1.1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1.1,
+            "speed": 1
+          }
+        ],
+        "zombie": {
+          "diseaseSeconds": 5,
+          "regen": {
+            "flat": 5,
+            "maxHpPercent": 5
+          },
+          "infectSeconds": 3,
+          "plagueLingerSeconds": 3,
+          "diseaseSlot": 3,
+          "regenSlot": 4,
+          "infectFlat": 10,
+          "infectMaxHpPercent": 2,
+          "attackDownPercent": 20
+        }
       },
       "advPortrait": {
         "dir": "zombie_v2",
@@ -4959,6 +5039,7 @@
       },
       "impactMs": 230,
       "buildingHp": 500,
+      "campUpgradePrice": 100,
       "idleLayout": {
         "width": 54,
         "height": 70,
@@ -5072,6 +5153,68 @@
       "shards": 140,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        }
+      ],
+      "ghost": {
+        "immunePhysical": true,
+        "nonPhysical": 2,
+        "sealSlot": 3,
+        "duration": 6,
+        "cooldown": 10,
+        "drainSlot": 4,
+        "drain": 1,
+        "possessRank": 0
+      },
+      "ghostSockets": [
+        [
+          7.25,
+          -5.91
+        ],
+        [
+          5.34,
+          -8.47
+        ],
+        [
+          4.13,
+          -9.41
+        ],
+        [
+          4.2,
+          -10.13
+        ],
+        [
+          6.92,
+          -9.51
+        ],
+        [
+          21.44,
+          -0.7
+        ]
+      ],
       "advStats": {
         "hp": 100,
         "atk": 16,
@@ -5081,7 +5224,43 @@
         "atkSpeed": 1.1,
         "crit": 8,
         "range": 2,
-        "spawnInterval": 3
+        "spawnInterval": 3,
+        "starStats": [
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          }
+        ],
+        "ghost": {
+          "immunePhysical": true,
+          "nonPhysical": 2,
+          "sealSlot": 3,
+          "duration": 6,
+          "cooldown": 10,
+          "drainSlot": 4,
+          "drain": 1,
+          "possessRank": 3
+        }
       },
       "advPortrait": {
         "dir": "ghost_v2",
@@ -5136,6 +5315,36 @@
           ]
         ],
         "impactMs": 225,
+        "ghostSockets": [
+          [
+            11.7,
+            -3.97
+          ],
+          [
+            11.8,
+            -4.2
+          ],
+          [
+            11.92,
+            -4.46
+          ],
+          [
+            11.58,
+            -5.77
+          ],
+          [
+            9.7,
+            -6.74
+          ],
+          [
+            17.39,
+            -4.36
+          ],
+          [
+            23.26,
+            -1.33
+          ]
+        ],
         "idleLayout": {
           "width": 61,
           "height": 70,
@@ -5298,6 +5507,7 @@
       },
       "impactMs": 195,
       "buildingHp": 500,
+      "campUpgradePrice": 100,
       "idleLayout": {
         "width": 61,
         "height": 70,
@@ -5405,6 +5615,42 @@
       "shards": 152,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.2
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.2
+        }
+      ],
+      "gargoyle": {
+        "triggerHpPercent": 30,
+        "healMaxHpPercent": 20,
+        "defenseBonus": 10,
+        "duration": 5,
+        "cooldown": 30,
+        "magic": 1,
+        "rangeBonus": 1,
+        "releaseMs": 145
+      },
       "advStats": {
         "hp": 170,
         "atk": 15,
@@ -5414,7 +5660,43 @@
         "atkSpeed": 1,
         "crit": 5,
         "range": 1,
-        "spawnInterval": 3.5
+        "spawnInterval": 3.5,
+        "starStats": [
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.2
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.2
+          }
+        ],
+        "gargoyle": {
+          "triggerHpPercent": 30,
+          "healMaxHpPercent": 20,
+          "defenseBonus": 10,
+          "duration": 5,
+          "cooldown": 30,
+          "magic": 0.5,
+          "rangeBonus": 1,
+          "releaseMs": 175
+        }
       },
       "advPortrait": {
         "dir": "gargoyle_v2",
@@ -5614,8 +5896,8 @@
         }
       ],
       "advName": "黑曜石像鬼",
-      "scale": 1,
-      "advScale": 1,
+      "scale": 1.1,
+      "advScale": 1.1,
       "dir": "gargoyle",
       "body": "buildings/gargoyle_idle/idle",
       "footRatio": 0.953125,
@@ -5683,10 +5965,12 @@
           "spriteOffset": [
             -1,
             0.5
-          ]
+          ],
+          "releaseMs": 145
         }
       ],
       "buildingHp": 500,
+      "campUpgradePrice": 100,
       "idleLayout": {
         "width": 78,
         "height": 70,
@@ -5768,7 +6052,15 @@
       "critChance": 0.1,
       "vampire": {
         "lifestealAura": 0.15,
-        "lifesteal": 0.4
+        "lifesteal": 0.4,
+        "auraSlot": 3,
+        "slot": 4,
+        "range": 2,
+        "duration": 8,
+        "cooldown": 16,
+        "knowledgeMul": 1,
+        "healPercent": 40,
+        "castTenths": 8
       },
       "advanced": true,
       "id": 2005,
@@ -5794,6 +6086,32 @@
       "shards": 0,
       "advCost": 12,
       "advMats": 12,
+      "starStats": [
+        {
+          "hp": 1.15,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1.15,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1.15,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1.15,
+          "def": 1,
+          "speed": 1
+        }
+      ],
       "advStats": {
         "hp": 240,
         "atk": 24,
@@ -5803,7 +6121,50 @@
         "atkSpeed": 1,
         "crit": 10,
         "range": 1,
-        "spawnInterval": 5
+        "spawnInterval": 5,
+        "starStats": [
+          {
+            "hp": 1.15,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1
+          }
+        ],
+        "vampire": {
+          "lifestealAura": 0.15,
+          "lifesteal": 0.4,
+          "immortal": {
+            "slot": 6,
+            "healMaxHpPercent": 80,
+            "cooldown": 30
+          },
+          "auraSlot": 3,
+          "slot": 4,
+          "range": 2,
+          "duration": 8,
+          "cooldown": 16,
+          "knowledgeMul": 1,
+          "healPercent": 40,
+          "castTenths": 8
+        }
       },
       "advPortrait": {
         "dir": "vampire_v2",
@@ -5853,8 +6214,8 @@
             -1.5
           ],
           [
-            -5.5,
-            2
+            -6,
+            -0.5
           ]
         ],
         "impactMs": 195,
@@ -6031,10 +6392,10 @@
       "scale": 1,
       "advScale": 1,
       "dir": "vampire",
-      "body": "buildings/vampire_castle/body_lv1",
-      "footRatio": 1,
-      "advBody": "buildings/vampire_castle/body_lv2",
-      "advFootRatio": 1,
+      "body": "buildings/abbey/blood_manor",
+      "footRatio": 0.96875,
+      "advBody": "buildings/abbey/blood_manor_lv2",
+      "advFootRatio": 0.96875,
       "clips": {
         "idle": [
           372,
@@ -6101,6 +6462,7 @@
         }
       ],
       "buildingHp": 700,
+      "campUpgradePrice": 150,
       "idleLayout": {
         "width": 62,
         "height": 71,
@@ -6339,6 +6701,7 @@
         ]
       },
       "buildingHp": 700,
+      "campUpgradePrice": 150,
       "idleLayout": {
         "width": 85,
         "height": 86,
@@ -6555,6 +6918,7 @@
         "attack": []
       },
       "buildingHp": 1000,
+      "campUpgradePrice": 250,
       "idleLayout": {
         "width": 95,
         "height": 97,
@@ -7135,6 +7499,7 @@
       },
       "impactMs": 189,
       "buildingHp": 1000,
+      "campUpgradePrice": 250,
       "idleLayout": {
         "width": 55,
         "height": 69,

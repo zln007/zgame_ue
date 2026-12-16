@@ -10,8 +10,8 @@ bool FAngelRules::Load(const FRow& Row, bool Advanced)
     const auto& Passive = (*Config)->GetObjectField(TEXT("passives"));
     HPMul = Passive->GetNumberField(TEXT("hpMul"));
     DefenseMul = Passive->GetNumberField(TEXT("defenseMul"));
-    ReleaseTicks = (*Config)->GetIntegerField(TEXT("releaseTicks"));
-    CastTicks = (*Config)->GetIntegerField(TEXT("castTicks"));
+    ReleaseTicks = BattleTime::FromTenths((*Config)->GetIntegerField(TEXT("releaseTicks")));
+    CastTicks = BattleTime::FromTenths((*Config)->GetIntegerField(TEXT("castTicks")));
     if (ReleaseTicks <= 0 || CastTicks <= ReleaseTicks || HPMul < 1 || DefenseMul < 1)
         return false;
 
@@ -26,7 +26,7 @@ bool FAngelRules::Load(const FRow& Row, bool Advanced)
         if (!Entry->TryGetBoolField(TEXT("active"), S.Active))
             return false;
         S.Range = Entry->GetNumberField(TEXT("range"));
-        S.Cooldown = FMath::CeilToInt(Entry->GetNumberField(TEXT("cooldown")) * 10 - 1.e-6);
+        S.Cooldown = BattleTime::FromSeconds(Entry->GetNumberField(TEXT("cooldown")));
         if (S.Resurrection())
         {
             if (Effect != TEXT("resurrect") || Data->GetIntegerField(TEXT("count")) != (S.Slot == FAngelSpell::Revive ? 1 : 0))
@@ -34,7 +34,7 @@ bool FAngelRules::Load(const FRow& Row, bool Advanced)
         }
         else
         {
-            S.Duration = FMath::CeilToInt(Data->GetNumberField(TEXT("seconds")) * 10 - 1.e-6);
+            S.Duration = BattleTime::FromSeconds(Data->GetNumberField(TEXT("seconds")));
             if (S.Duration <= 0)
                 return false;
             if (S.Slot == FAngelSpell::Sword && Advanced && Effect == TEXT("holySword"))
@@ -100,10 +100,10 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
     const auto& Rules = Spec.Angel;
-    const int32 Stars = Card.BattleStars(U.Side, U.Form);
+    const int32 Stars = Card.BattleStars(U.RosterSide(), U.Form);
     const bool Directed = Order.Kind == EAIIntent::Cast;
     auto& Cast = U.Angel;
-    if (U.Next >= 0 || MovementLocked(U))
+    if (U.Sealed(Tick) || U.Next >= 0 || MovementLocked(U))
         return false;
     for (const auto& S : Rules.Spells)
     {
@@ -196,7 +196,7 @@ void FBattle::ReleaseAngelCast(FSoldier& U)
 
 void FBattle::ResolveAngels()
 {
-    Revivals.RemoveAll([&](const FReviveLight& L) { return Tick >= L.Tick + 7; });
+    Revivals.RemoveAll([&](const FReviveLight& L) { return Tick >= L.Tick + BattleTime::FromTenths(7); });
     for (auto& U : Army)
     {
         auto& Cast = U.Angel;
@@ -243,6 +243,8 @@ void FBattle::ReviveAllies(int32 Serial)
         }
         Place(F.Side, At, F.Card, F.Home, F.Form);
         auto& NewUnit = Army.Last();
+        NewUnit.PossessedAt = F.PossessedAt;
+        NewUnit.HP = MaxHP(NewUnit);
         NewUnit.AI.Revived = true;
         if (!Revivals.ContainsByPredicate([&](const FReviveLight& L) { return L.Cell == At && L.Tick == Tick && L.Side == F.Side; }))
             Revivals.Add({At, Tick, F.Side});
@@ -256,7 +258,7 @@ void FBattle::TickHolyFields()
     // One pulse per full second, including the final second. A new cast replaces the old field.
     for (const auto& Field : HolyFields)
     {
-        if (Tick <= Field.Start || (Tick - Field.Start) % 10 != 0)
+        if (Tick <= Field.Start || (Tick - Field.Start) % BattleTime::Hz != 0)
             continue;
         const auto& Owner = Field.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Angel;

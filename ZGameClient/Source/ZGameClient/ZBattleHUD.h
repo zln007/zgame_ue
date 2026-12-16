@@ -1,7 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
-#include "ZBattle.h"
+#include "ZMatchWorld.h"
 #include "ZAIEditor.h"
 #include "ZBattleHUD.generated.h"
 
@@ -34,6 +34,7 @@ enum class EZAction : uint8
     GMUpgrade,
     GMPlace,
     Play,
+    Replay,
     Home,
     Slot,
     Troop,
@@ -131,6 +132,11 @@ class AZBattleHUD : public AHUD
     UPROPERTY(Transient) TObjectPtr<AZTable> Table;
     UPROPERTY(Transient) TObjectPtr<UZLandscapeUI> Interface;
     ZGame::FBattle Game;
+    TSharedPtr<ZGame::FMatchWorld> Match;
+    bool Online() const { return Match && Match->Link.IsValid(); }
+    bool Watching() const { return Match && Match->Playback; }
+    int32 MySide() const { return Online() ? Match->Link->Side() : 0; }
+    bool HasReplay = false;
     ZGame::FAIEditor AIEditor;
     const FZHit* AIDragSource() const
     {
@@ -157,6 +163,8 @@ class AZBattleHUD : public AHUD
     FVector2D Screen, Origin, Pointer, StartPoint, Last;
     float Ratio = 1, Speed = 1, Accumulator = 0, NoticeTime = 0, Clock = 0;
     int32 MapIndex = 0, Hovered = -1, Selected = -1, Slot = 0, Inspect = 0, Wins = 0, Games = 0;
+    static constexpr int32 AllCardsPane = 6;
+    static constexpr int32 MobileCardColumns = 4;
     int32 Preset = 0, ActivePreset = 0, FilterRace = 0, FilterRank = 0, Pane = 0, Report = 0, DragCard = -1;
     int32 Tip = 0, TipInlineLink = INDEX_NONE, PromotedCard = -1;
     TArray<int32> TipPath;
@@ -167,6 +175,7 @@ class AZBattleHUD : public AHUD
     bool Comparing = false;
     static FString LegendaryLimitText();
     const TArray<int32>& EditingDeck() const { return Decks[Preset]; }
+    TArray<int32> CandidateCards() const;
     TArray<int32> ProposedDeck() const { return ProposedDeck(Slot, Inspect); }
     bool Mobile = false, InBattle = false, Paused = false;
     EZAction BattlePopup = EZAction::None;
@@ -203,6 +212,16 @@ class AZBattleHUD : public AHUD
     void CloseConstruction(bool Immediate = false);
     void UpdateConstruction(float Dt);
     void Purchase(int32 Cell, int32 Tower = 0);
+    void SendOrder(ZGame::FMatchInput Input);
+    void OrderResult(const ZGame::FMatchCommand& Order, const FString& Result);
+    void ShowBattle();
+    void LeaveMatch();
+    void StartReplay();
+    void ObserveMatch(float Seconds);
+    void OpenMatchClock();
+    TSharedPtr<ZGame::FBattle> LobbyState;
+    int32 LobbyMap = INDEX_NONE;
+    bool Finished = false;
     bool CanPickSite() const;
     bool HasMarker(int32 Cell) const;
     int32 MinTowerPrice = MAX_int32;
@@ -222,7 +241,8 @@ class AZBattleHUD : public AHUD
     void CompareCard(int32 To, int32 Card);
     TArray<int32> ProposedDeck(int32 To, int32 Card) const;
     void ApplySwap(int32 To, int32 Card);
-    void ResetSelection();
+    void ResetSelection(int32 NewPane = 0);
+    void ResetCandidates();
     void RefreshSoldierSelection();
     void HandleInput(float Dt);
 #if WITH_DEV_AUTOMATION_TESTS
@@ -232,6 +252,8 @@ class AZBattleHUD : public AHUD
     bool CapturedPromotion = false;
     int32 BuildCaptureFrame = 0;
     void CheckControls();
+    // Capture scripts sample a 30 FPS movie independently of the simulation step.
+    void SamplePreview(int32 Frame, int32 OpeningTick = 1);
     void CheckFireballFX();
     void CheckMageFX();
     void CheckCombatFX();
@@ -240,6 +262,10 @@ class AZBattleHUD : public AHUD
     void CheckAngelFX();
     void CheckIceFX();
     void CheckTerrainFX();
+    void CheckInfectionFX();
+    void CheckVampireFX();
+    void CheckGhostFX();
+    void CheckGargoyleFX();
 #endif
     void Configure();
     void FrameTable();

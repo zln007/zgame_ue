@@ -55,19 +55,22 @@ bool FZBlizzardCampTest::RunTest(const FString&)
         auto& Card = G.Cards[Mage];
         Card.Stars = Stars;
         Card.Advanced = Stars == 4;
-        // A standard camp resolves the player's promotion in Place. No GM form or cooldown overrides.
+        // Exercise both camp levels without GM form or cooldown overrides.
         const int32 Home = (G.Rows / 2 + 1) * G.Cols + G.Cols / 2 - 3;
         auto& Camp = G.Tiles[Home];
         Camp.Site = ESite::Camp;
         Camp.Side = 0;
         Camp.Card = Mage;
         Camp.HP = Camp.MaxHP = Card.BuildingHP;
-        Camp.Timer = Card.Spawn;
+        G.Gold[0] = Card.CampUpgradePrice;
+        if (Card.Advanced && !G.Upgrade(0, Home).IsEmpty())
+            return false;
+        Camp.Timer = Card.Spec(Camp.CampForm()).Spawn;
         G.Army.Add_GetRef(FSoldier{1, Enemy, Home + 1, INDEX_NONE, G.Cards[Enemy].HP}).Serial = 9001;
         G.IndexArmy();
         G.Step();
         const auto* U = G.Army.FindByPredicate([=](const FSoldier& Unit) { return Unit.Home == Home; });
-        if (!TestTrue(TEXT("Normal camp spawns the owned form"), U && !G.GMUsed &&
+        if (!TestTrue(TEXT("Normal camp spawns its level's form"), U && !G.GMUsed &&
             U->Form == (Card.Advanced ? EUnitForm::Advanced : EUnitForm::Base)))
             return false;
         const auto& Spec = Card.Spec(U->Form);
@@ -101,8 +104,8 @@ bool FZBlizzardTest::RunTest(const FString&)
     const int32 Mage = G.Army[0].Card;
     const auto& S = G.Cards[Mage].AdvancedSpec.Blizzard;
     const float HP = G.Army[1].HP;
-    const int32 First = 1 + S.ReleaseTicks + 10;
-    const int32 End = First + 10 * (S.Waves - 1);
+    const int32 First = 1 + S.ReleaseTicks + BattleTime::Hz;
+    const int32 End = First + BattleTime::Hz * (S.Waves - 1);
     auto Until = [&](int32 T) { while (G.Tick < T && G.Winner == -2) G.Step(); };
     Until(First - 1);
     if (!TestTrue(TEXT("Raised staff before damage"), G.Blizzards.Num() == 1 && G.Army[1].HP == HP &&
@@ -121,13 +124,13 @@ bool FZBlizzardTest::RunTest(const FString&)
     {
         FBlizzardPaint{A, B, FVector::RightVector, FVector::UpVector, Mobile}.Draw(G, Centers, Ms);
     };
-    Sample(Ink, Light, First * 100 - 170, false);
-    Sample(Repeat, Glints, First * 100 - 170, false);
+    Sample(Ink, Light, First * BattleTime::Ms - 170, false);
+    Sample(Repeat, Glints, First * BattleTime::Ms - 170, false);
     TestTrue(TEXT("Pause and replay preserve both particle streams without consuming battle randomness"),
         !Ink.Indices.IsEmpty() && !Light.Indices.IsEmpty() && Ink.P == Repeat.P && Light.P == Glints.P &&
         Seed == uint32(G.Random.GetCurrentSeed()));
     FSurface MobileInk, MobileLight;
-    Sample(MobileInk, MobileLight, First * 100 - 170, true);
+    Sample(MobileInk, MobileLight, First * BattleTime::Ms - 170, true);
     TestTrue(TEXT("Compact mode retains crystals and trims particles"),
         !MobileInk.P.IsEmpty() && !MobileLight.P.IsEmpty() && MobileInk.P.Num() < Ink.P.Num());
     G.Step();
@@ -138,15 +141,17 @@ bool FZBlizzardTest::RunTest(const FString&)
     G.Army[2].Cell = G.Army[0].Cell;
     G.Step();
     G.Army[2].Cell = Enemy;
-    Until(First + 20);
+    Until(First + 2 * BattleTime::Hz);
     TestTrue(TEXT("Three consecutive damaging contacts freeze. Leaving breaks the streak"),
              G.Army[1].Frost.Frozen(G.Tick) && !G.Army[2].Frost.Frozen(G.Tick));
     const int32 Thaw = G.Army[1].Frost.Until;
     Until(End);
+    // The four-star target regenerates once between consecutive waves, including while frozen.
+    const float Gain = G.Cards[G.Army[1].Card].Zombie.Regeneration(4, HP);
     TestTrue(TEXT("Final wave releases the caster without refreezing the same streak"),
-             G.Army[1].HP == HP - S.Waves * S.Damage && G.Army[1].Frost.Until == Thaw &&
+             G.Army[1].HP == HP - S.Waves * S.Damage + (S.Waves - 1) * Gain && G.Army[1].Frost.Until == Thaw &&
              G.Army[0].BlizzardCell == INDEX_NONE && G.Blizzards[0].Stopped == End);
-    Until(End + 6);
+    Until(End + BattleTime::FromTenths(6));
     TestTrue(TEXT("No lingering particles"), G.Blizzards.IsEmpty());
     if (!Start(true))
         return false;
@@ -165,7 +170,7 @@ bool FZBlizzardTest::RunTest(const FString&)
     G.Army[0].Frost.Until = G.Tick + 50;
     G.Step();
     TestTrue(TEXT("Interrupted"), G.Army[0].BlizzardCell == INDEX_NONE && G.Blizzards[0].Stopped == G.Tick);
-    Until(First + 11);
+    Until(First + BattleTime::Hz + 1);
     TestTrue(TEXT("No second wave after interruption"), G.Blizzards.IsEmpty() && G.Army[1].Ward.Amount == 100 - S.Damage);
     return true;
 }
@@ -190,9 +195,7 @@ void AZBattleHUD::CheckBlizzardFX()
         Game.Army[0].Fireball.ReadyAt = 100;
     }
     const int32 Frame = TestStep - 9;
-    if (Frame >= 0 && Frame % 3 == 0)
-        Game.Step();
-    Accumulator = FMath::Max(Frame, 0) % 3 / 30.f;
+    SamplePreview(Frame);
     if (Frame == 192)
     {
         const auto& Spell = Game.Cards.FindByPredicate([](const FCard& C) { return C.Id == 1007; })->AdvancedSpec.Blizzard;

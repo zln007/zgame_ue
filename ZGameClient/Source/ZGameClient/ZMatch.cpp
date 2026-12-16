@@ -1,0 +1,191 @@
+#include "ZMatch.h"
+
+namespace ZGame
+{
+bool FMatchInput::Valid(const FBattle& Game, int32 TileCount) const
+{
+    switch (Op)
+    {
+    case EMatchOp::Build: return A >= 0 && A < TileCount && Game.Towers.IsValidIndex(B);
+    case EMatchOp::Upgrade: return A >= 0 && A < TileCount && B >= 0 && B <= 2;
+    case EMatchOp::Cast: return Game.Skills.IsValidIndex(A) && !B;
+    case EMatchOp::Auto: return (A == 0 || A == 1) && !B;
+    default: return false;
+    }
+}
+
+void FMatchSetup::Capture(const FBattle& Game, int32 SeedValue)
+{
+    *this = {};
+    Config = Game.ConfigHash;
+    MapId = Game.MapId;
+    Seed = SeedValue;
+    for (int32 Side : {0, 1})
+    {
+        Auto[Side] = Game.Automatic(Side);
+        for (int32 Id : Game.Deck[Side])
+            Deck[Side].Add(Game.Cards[Id].Id);
+        Programs[Side] = Game.Programs[Side];
+    }
+    for (const auto& C : Game.Cards)
+        Levels.Add({C.Id, C.Stars, C.Advanced});
+}
+
+bool FMatchSetup::Apply(FBattle& Game) const
+{
+    const int32 Index = Game.Maps.IndexOfByPredicate([&](const FRow& R) { return R->GetIntegerField(TEXT("id")) == MapId; });
+    if (Config != Game.ConfigHash || Index < 0 || Levels.Num() != Game.Cards.Num())
+        return false;
+    TArray<int32> Slots[2];
+    TMap<int32, FAIProgram> Verified[2];
+    for (int32 Side : {0, 1})
+    {
+        for (int32 Id : Deck[Side])
+            Slots[Side].Add(Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; }));
+        if (!Game.ValidDeck(Slots[Side]))
+            return false;
+        Verified[Side] = Programs[Side];
+        for (auto& Entry : Verified[Side])
+            if (!Game.AI.Validate(Entry.Value))
+                return false;
+    }
+    for (int32 I = 0; I < Levels.Num(); ++I)
+    {
+        const auto& L = Levels[I];
+        if (Game.Cards[I].Id != L.Id || L.Stars < 1 || L.Stars > 4 || (L.Advanced && L.Stars != 4))
+            return false;
+    }
+    for (int32 I = 0; I < Levels.Num(); ++I)
+    {
+        Game.Cards[I].Stars = Levels[I].Stars;
+        Game.Cards[I].Advanced = Levels[I].Advanced;
+    }
+    for (int32 Side : {0, 1})
+    {
+        Game.Deck[Side] = MoveTemp(Slots[Side]);
+        Game.Programs[Side] = MoveTemp(Verified[Side]);
+    }
+    Game.Start(Index, Seed);
+    Game.Auto = Auto[0];
+    Game.RedAuto = Auto[1];
+    return true;
+}
+
+void FMatchSession::Begin(const FBattle& Game, int32 Seed)
+{
+    Tape = {};
+    Tape.Setup.Capture(Game, Seed);
+    Debt = 0;
+    Error.Reset();
+    Playback = false;
+    FrameBegin = Cursor = Counts[0] = Counts[1] = 0;
+}
+
+bool FMatchSession::Replay(FBattle& Game, FMatchTape&& Source)
+{
+    if (Source.Hashes.IsEmpty() || !Source.Setup.Apply(Game))
+        return false;
+    Begin(Game, Source.Setup.Seed);
+    Tape = MoveTemp(Source);
+    Playback = true;
+    return true;
+}
+
+bool FMatchSession::Submit(const FBattle& Game, int32 Side, FMatchInput Input)
+{
+    if (Playback || !Error.IsEmpty() || Game.Winner != -2 || (Side != 0 && Side != 1) ||
+        Counts[Side] >= CommandsPerSide || !Input.Valid(Game, Game.Tiles.Num()))
+        return false;
+    ++Counts[Side];
+    Tape.Inputs.Add({Game.Tick + 1, Side, Tape.Inputs.Num() - FrameBegin, Input});
+    return true;
+}
+
+void FMatchSession::Flush(FBattle& Game)
+{
+    while (Cursor < Tape.Inputs.Num() && Tape.Inputs[Cursor].Tick == Game.Tick + 1)
+    {
+        const FMatchCommand C = Tape.Inputs[Cursor++];
+        const int32 A = C.Input.A, B = C.Input.B;
+        FString Result;
+        switch (C.Input.Op)
+        {
+        case EMatchOp::Build: Result = Game.Build(C.Side, A, B); break;
+        case EMatchOp::Upgrade: Result = Game.Upgrade(C.Side, A, B); break;
+        case EMatchOp::Cast: Result = Game.Cast(A, C.Side); break;
+        case EMatchOp::Auto: (C.Side ? Game.RedAuto : Game.Auto) = A != 0; break;
+        }
+        if (OnResult && !Playback)
+            OnResult(C, Result);
+    }
+}
+
+bool FMatchSession::Fail(int32 Tick)
+{
+    Error = FString::Printf(TEXT("战斗数据不一致  ·  第 %d 帧"), Tick);
+    return false;
+}
+
+bool FMatchSession::Commit(FBattle& Game, const uint32* Expected)
+{
+    Flush(Game);
+    Game.Step();
+    const uint32 Hash = Game.StateHash();
+    if (Expected && Hash != *Expected)
+        return Fail(Game.Tick);
+    if (Playback)
+    {
+        if ((Game.Winner != -2) != (Game.Tick + BattleTime::Countdown == Tape.Hashes.Num()) ||
+            (Game.Winner != -2 && Cursor != Tape.Inputs.Num()))
+            return Fail(Game.Tick);
+    }
+    else
+        Tape.Hashes.Add(Hash);
+    if (OnFrame)
+        OnFrame(Game, MakeArrayView(Tape.Inputs).Slice(FrameBegin, Cursor - FrameBegin), Hash);
+    FrameBegin = Cursor;
+    Counts[0] = Counts[1] = 0;
+    return true;
+}
+
+bool FMatchSession::Step(FBattle& Game)
+{
+    if (!Error.IsEmpty() || Game.Winner != -2)
+        return false;
+    const int32 Frame = Game.Tick + BattleTime::Countdown;
+    if (Playback && !Tape.Hashes.IsValidIndex(Frame))
+        return Fail(Game.Tick + 1);
+    return Commit(Game, Playback ? &Tape.Hashes[Frame] : nullptr);
+}
+
+bool FMatchSession::Receive(FBattle& Game, int32 Tick, TConstArrayView<FMatchCommand> Commands, uint32 Hash)
+{
+    if (Tick != Game.Tick + 1 || Game.Winner != -2 || Playback || !Error.IsEmpty() ||
+        FrameBegin != Tape.Inputs.Num() || Commands.Num() > CommandsPerSide * 2)
+        return Fail(Tick);
+    for (int32 I = 0; I < Commands.Num(); ++I)
+    {
+        const auto& C = Commands[I];
+        if (C.Tick != Tick || C.Sequence != I || !Submit(Game, C.Side, C.Input))
+            return Fail(Tick);
+    }
+    return Commit(Game, &Hash);
+}
+
+void FMatchSession::Advance(FBattle& Game, double Seconds, double Speed)
+{
+    if (Seconds <= 0 || Speed <= 0 || !FMath::IsFinite(Seconds * Speed) || !Error.IsEmpty())
+        return;
+    Debt += Seconds * Speed;
+    // Bound CPU time per pump, not elapsed time. Carry the entire unpaid balance across hitches.
+    for (int32 Budget = 8; Budget && Debt + 1.e-8 >= StepSeconds; --Budget)
+    {
+        if (!Step(Game) || Game.Winner != -2)
+        {
+            Debt = 0;
+            break;
+        }
+        Debt = FMath::Max(0., Debt - StepSeconds);
+    }
+}
+}

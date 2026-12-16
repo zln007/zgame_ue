@@ -8,7 +8,8 @@ using Spell = FMonkSpell;
 
 bool CanPurify(const FSoldier& T, int32 Tick)
 {
-    return T.Frost.Frozen(Tick) || T.Frost.Chilled(Tick) || T.Poison.Active(Tick) || T.Burn.Active(Tick) || !T.SpellBurns.IsEmpty();
+    return T.Frost.Frozen(Tick) || T.Frost.Chilled(Tick) || T.Poison.Active(Tick) || T.Burn.Active(Tick) ||
+           !T.SpellBurns.IsEmpty() || T.Infection.Active(Tick) || T.Sealed(Tick) || T.Bats.Active(Tick);
 }
 
 // Built-in AI rule 1012 considers active skills first. Automatic traits run when it finds no cast.
@@ -26,8 +27,8 @@ bool FMonkRules::Load(const FRow& Row, bool Advanced)
     const auto& Passives = (*Config)->GetObjectField(TEXT("passives"));
     HPMul = Passives->GetNumberField(TEXT("hpMul"));
     DefenseMul = Passives->GetNumberField(TEXT("defenseMul"));
-    ReleaseTicks = (*Config)->GetIntegerField(TEXT("releaseTicks"));
-    CastTicks = (*Config)->GetIntegerField(TEXT("castTicks"));
+    ReleaseTicks = BattleTime::FromTenths((*Config)->GetIntegerField(TEXT("releaseTicks")));
+    CastTicks = BattleTime::FromTenths((*Config)->GetIntegerField(TEXT("castTicks")));
     if (ReleaseTicks <= 0 || ReleaseTicks >= CastTicks || HPMul < 1 || DefenseMul < 1)
         return false;
     Spells.Reset();
@@ -41,7 +42,7 @@ bool FMonkRules::Load(const FRow& Row, bool Advanced)
         if (!Entry->TryGetBoolField(TEXT("active"), S.Active))
             return false;
         S.Range = Entry->GetNumberField(TEXT("range"));
-        S.Cooldown = FMath::CeilToInt(Entry->GetNumberField(TEXT("cooldown")) * 10 - 1.e-6);
+        S.Cooldown = BattleTime::FromSeconds(Entry->GetNumberField(TEXT("cooldown")));
         if (S.Slot == Spell::Heal && Effect == TEXT("heal"))
         {
             S.Amount = Data->GetNumberField(TEXT("amount"));
@@ -52,7 +53,7 @@ bool FMonkRules::Load(const FRow& Row, bool Advanced)
         else if (S.Slot == Spell::Ward && Effect == TEXT("ward"))
         {
             S.Amount = Data->GetNumberField(TEXT("amount"));
-            S.Duration = FMath::CeilToInt(Data->GetNumberField(TEXT("seconds")) * 10 - 1.e-6);
+            S.Duration = BattleTime::FromSeconds(Data->GetNumberField(TEXT("seconds")));
             if (S.Duration <= 0)
                 return false;
         }
@@ -79,7 +80,7 @@ bool FBattle::MonkTarget(const FSoldier& U, const FSoldier& T, const FMonkSpell&
         return false;
     if (S.Slot == Spell::Ward)
         return !T.Ward.Active(Tick);
-    const bool Purify = S.Cleanse && Cards[U.Card].BattleStars(U.Side, U.Form) >= 3;
+    const bool Purify = S.Cleanse && Cards[U.Card].BattleStars(U.RosterSide(), U.Form) >= 3;
     return (S.Self || U.Serial != T.Serial) &&
            (T.HP < MaxHP(T) || (Purify && CanPurify(T, Tick)));
 }
@@ -97,11 +98,12 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
         if (U.SkillSlot == Cast.Slot)
             U.SkillSlot = 0;
         Cast.Slot = 0;
+        U.Recovery = 0;
         Cast.Targets.Reset();
     }
-    if ((U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
+    if (U.Sealed(Tick) || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
         return false;
-    const int32 Stars = Card.BattleStars(U.Side, U.Form);
+    const int32 Stars = Card.BattleStars(U.RosterSide(), U.Form);
     for (const auto& S : Rules.Spells)
     {
         const bool Directed = Order.Kind == EAIIntent::Cast;
@@ -149,6 +151,9 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
         }
         if (Chosen.IsEmpty())
             continue;
+        // A freeze can defer AI readiness on the release boundary. Clearing the
+        // committed cast above releases any remaining lock before the next move.
+        U.Recovery = Rules.CastTicks;
         Cast.Start = Tick;
         Cast.Slot = S.Slot;
         Cast.Ready(S.Slot) = Tick + S.Cooldown;
@@ -161,7 +166,7 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
     return false;
 }
 
-void FBattle::Heal(FSoldier& T, float Amount)
+void FBattle::Heal(FSoldier& T, float Amount, bool ShowEffect)
 {
     const float Gain = FMath::Min(MaxHP(T) - T.HP, Amount);
     if (T.HP <= 0 || Gain <= 0)
@@ -171,6 +176,8 @@ void FBattle::Heal(FSoldier& T, float Amount)
         T.Healed = 0;
     T.Healed += Gain;
     T.HealedAt = Tick;
+    if (ShowEffect)
+        T.HealEffectAt = Tick;
     T.RevealHealth(Tick);
 }
 
@@ -197,10 +204,13 @@ void FBattle::ReleaseMonkCast(FSoldier& U)
         else
         {
             Heal(T, S->Amount);
-            if (S->Cleanse && Card.BattleStars(U.Side, U.Form) >= 3 && CanPurify(T, Tick))
+            if (S->Cleanse && Card.BattleStars(U.RosterSide(), U.Form) >= 3 && CanPurify(T, Tick))
             {
                 T.SpellBurns.Reset();
                 T.Poison = T.Burn = {};
+                T.Infection = {}; // Buff 105 is removable. Disease (107) is not.
+                T.Bats = {};
+                T.SealUntil = 0;
                 T.Frost.ChillUntil = INDEX_NONE;
                 // Preserve paused motion time. Staying on hazardous terrain starts a fresh stay next step.
                 if (T.Frost.Frozen(Tick))
