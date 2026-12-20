@@ -24,7 +24,7 @@ bool FHandConfig::Load()
         return true;
     };
     const FValues *Ranks = nullptr, *Costs = nullptr, *Rows = nullptr, *Captured = nullptr, *Pool = nullptr;
-    const FValues* Prices = nullptr;
+    const FValues *Prices = nullptr, *KindLimits = nullptr;
     auto ReadTime = [&](const TCHAR* Key, int32& Ticks, int32 MinMs)
     {
         int32 Ms = 0;
@@ -69,6 +69,7 @@ bool FHandConfig::Load()
         !Root->TryGetNumberField(TEXT("mirrorChance"), MirrorChance) || MirrorChance < 0 ||
         MirrorChance > HandRules::Scale ||
         !ReadQuota(TEXT("towerQuota"), TowerQuota) || !ReadQuota(TEXT("mineQuota"), MineQuota) ||
+        !Root->TryGetArrayField(TEXT("towerKindLimits"), KindLimits) || KindLimits->IsEmpty() ||
         !Root->TryGetNumberField(TEXT("castleBonus"), CastleBonus) || CastleBonus < 0 || CastleBonus > 1000 ||
         !Root->TryGetNumberField(TEXT("mergeThreshold"), MergeThreshold) || MergeThreshold < 2 || MergeThreshold > 5 ||
         !Root->TryGetNumberField(TEXT("overflowGoldPerStar"), RefundRate) ||
@@ -184,6 +185,15 @@ bool FHandConfig::Load()
             (Card.ResultRank > 0) != (Summon || Card.Effect == ESpecialEffect::Convert)) return false;
         Specials.Add(MoveTemp(Card));
     }
+    TowerKindLimits.Reset();
+    for (const auto& Entry : *KindLimits)
+    {
+        const FValues* Pair = nullptr;
+        int32 Values[2];
+        if (!Entry->TryGetArray(Pair) || !Read(*Pair, Values, 255) || !Values[0] || !Values[1] ||
+            Values[1] < TowerQuota.Opening || TowerKindLimits.Contains(Values[0])) return false;
+        TowerKindLimits.Add(Values[0], Values[1]);
+    }
     CapturedTowerKinds.Reset();
     for (const auto& Entry : *Captured)
     {
@@ -297,9 +307,18 @@ void FBattle::RefreshBuildQuotas(int32 Side)
 {
     // Step runs only on positive battle ticks. Missed grants at capacity are never banked.
     auto& Hand = Hands[Side];
-    if (Tick % HandConfig.TowerQuota.Interval == 0 &&
-        Hand.TowerCredits + TowerStatus(Side).Count < HandConfig.TowerQuota.Limit)
-        ++Hand.TowerCredits;
+    // Only standing towers use the global cap. Unspent credits belong to their own kind.
+    if (Tick % HandConfig.TowerQuota.Interval == 0)
+    {
+        for (int32 Slot = 0; Slot < HandRules::MaxTowerSlots; ++Slot)
+        {
+            const int32 Kind = TowerSets[Side].Kinds[Slot];
+            if (!Kind) continue;
+            const auto Status = TowerStatus(Side, Kind);
+            if (Hand.TowerCredits[Slot] + Status.KindCount < Status.KindLimit)
+                ++Hand.TowerCredits[Slot];
+        }
+    }
     if (Tick % HandConfig.MineQuota.Interval == 0 && MineRoom(Side) > 0)
         Hand.AddMine(Tick);
 }
@@ -400,29 +419,34 @@ int32 FBattle::HandCost(int32 Side, int32 Token) const
     return C ? HandConfig.Cost[Cards[C->Card].Rank - 1] : INDEX_NONE;
 }
 
-FTowerStatus FBattle::TowerStatus(int32 Side, int32 UpgradeKind) const
+FTowerStatus FBattle::TowerStatus(int32 Side, int32 Kind) const
 {
-    // All routes share the count. Only the computer's upgrade target depends on the route.
     FTowerStatus Status;
-    Status.Limit = HandConfig.TowerQuota.Limit;
-    Status.Available = Hands[Side].TowerCredits;
+    Status.TotalLimit = HandConfig.TowerQuota.Limit;
+    Status.KindLimit = HandConfig.TowerKindLimits.FindRef(Kind);
     for (int32 I = 0; I < Tiles.Num(); ++I)
     {
         const auto& T = Tiles[I];
         if (T.Side != Side || T.Site != ESite::Tower || T.Garrisoned() || T.HP <= 0) continue;
-        if (!T.TowerState.GMPlaced) ++Status.Count;
-        if (UpgradeKind && T.Level < 4 && Status.UpgradeCell == INDEX_NONE &&
-            Towers[T.Tower]->GetIntegerField(TEXT("kind")) == UpgradeKind)
+        if (!T.TowerState.GMPlaced) ++Status.TotalCount;
+        if (!Kind || Towers[T.Tower]->GetIntegerField(TEXT("kind")) != Kind) continue;
+        if (!T.TowerState.GMPlaced) ++Status.KindCount;
+        if (T.Level < 4 && Status.UpgradeCell == INDEX_NONE)
             Status.UpgradeCell = I;
     }
+    const int32 Slot = Kind ? TowerSets[Side].Find(Kind) : INDEX_NONE;
+    if (Slot != INDEX_NONE)
+        Status.Available = FMath::Max(0, FMath::Min3(Hands[Side].TowerCredits[Slot],
+            Status.KindLimit - Status.KindCount, Status.TotalLimit - Status.TotalCount));
     return Status;
 }
 
-FString FBattle::TowerLimitMessage(int32 Side) const
+FString FBattle::TowerLimitMessage(int32 Side, int32 Kind) const
 {
-    const auto Status = TowerStatus(Side);
-    if (Status.Full()) return FString::Printf(TEXT("防御塔已达共享上限（%d 座）"), Status.Limit);
-    return FString::Printf(TEXT("防御塔额度不足，%d 秒后补充"), HandConfig.TowerQuota.SecondsUntilNext(Tick));
+    const auto Status = TowerStatus(Side, Kind);
+    if (Status.TotalFull()) return FString::Printf(TEXT("防御塔已达总上限（%d 座）"), Status.TotalLimit);
+    if (Status.KindFull()) return FString::Printf(TEXT("该塔种已达上限（%d 座）"), Status.KindLimit);
+    return FString::Printf(TEXT("该塔种额度不足，%d 秒后补充"), HandConfig.TowerQuota.SecondsUntilNext(Tick));
 }
 
 bool FBattle::CanDrop(int32 Side, int32 Token, int32 Cell) const
@@ -435,9 +459,9 @@ bool FBattle::CanDrop(int32 Side, int32 Token, int32 Cell) const
     const bool Home = T.InitialSide == Side;
     if (!Home && T.Side != Side) return false;
     if (const int32 Kind = HandRules::TowerKind(Token))
-        return !T.Occupied() && TowerSets[Side].Find(Kind) >= 0 && TowerRoot(Kind) >= 0 &&
+        return !T.Occupied() && TowerRoot(Kind) >= 0 &&
                (Home || (T.InitialSide == 1 - Side && HandConfig.CapturedTowerKinds.Contains(Kind))) &&
-               TowerStatus(Side).CanBuild();
+               TowerStatus(Side, Kind).CanBuild();
     const auto* C = Hands[Side].Find(Token);
     // Validate the stored troop before applying the tower bonus, including a promoted or GM-issued card.
     if (C && IsArrowTower(*C) && !CanTargetTroop(HandConfig.Specials[C->Special], {INDEX_NONE, C->Card, C->Level}))
@@ -465,7 +489,7 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell)
         return TEXT("该塔只能建在己方本土");
     if (!CanDrop(Side, Token, Cell))
     {
-        if (Kind) return TowerStatus(Side).CanBuild() ? TEXT("请选择可建塔的无人空地") : TowerLimitMessage(Side);
+        if (Kind) return TowerStatus(Side, Kind).CanBuild() ? TEXT("请选择可建塔的无人空地") : TowerLimitMessage(Side, Kind);
         const auto* C = Hands[Side].Find(Token);
         if (C && C->IsMine()) return TEXT("金矿需要己方无人空地");
         if (C && IsArrowTower(*C)) return TEXT("箭塔需要己方无人空地");
@@ -478,7 +502,10 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell)
     auto Deploy = [&](int32 At)
     {
         if (Kind)
+        {
+            --Hand.TowerCredits[TowerSets[Side].Find(Kind)];
             return CreateSite(Side, At, ESite::Tower, TowerRoot(Kind), false);
+        }
         // CanDrop has resolved the deal. Only mines live outside the numbered slots.
         if (Index == INDEX_NONE)
             return CreateSite(Side, At, ESite::Mine, 0, false);
@@ -505,6 +532,8 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell)
                   FMath::Min(4, Slot.Level));
     };
     Deploy(Cell);
+    // Only the original tower was paid for. A mirror starts at zero until upgraded.
+    if (Kind) Tiles[Cell].TowerState.SpentGold = Price;
     if (Index >= 0 && Hand.Slots[Index].IsTroop() && Hand.FreeTroop(Tick)) --Hand.FreeCount;
     // Recheck capacity, reservations and tower quotas after the first deployment, before consuming the token.
     // The spent card is still in the stack here, so it reserves the extra mine's slot.

@@ -3,7 +3,7 @@
 
 namespace ZGame
 {
-namespace
+namespace BlizzardArt
 {
 const FVector GroundX = FVector::ForwardVector;
 const FVector Z = FVector::UpVector;
@@ -13,6 +13,7 @@ constexpr float Turn = 2 * PI;
 
 void FBlizzardPaint::Star(FVector P, float Radius, float Alpha) const
 {
+    using namespace BlizzardArt;
     const auto White = WhiteIce.CopyWithNewOpacity(Alpha);
     const auto X = Right * Radius, Y = Up * Radius;
     Light.Quad(P - Y, P + X * .19, P + Y, P - X * .19, White, White);
@@ -22,6 +23,7 @@ void FBlizzardPaint::Star(FVector P, float Radius, float Alpha) const
 // The point of the long facet is the contact point. Keep a cobalt edge against pale terrain.
 void FBlizzardPaint::Ice(FVector Tip, FVector Axis, FVector Across, float Alpha) const
 {
+    using namespace BlizzardArt;
     const auto L = Tip + Axis * .66 - Across, R = Tip + Axis * .71 + Across * .88;
     const auto Cap = Tip + Axis, Shoulder = Tip + Axis * .93 + Across * .45;
     const auto Seam = Tip + Axis * .59 - Across * .26;
@@ -45,6 +47,7 @@ void FBlizzardPaint::Ice(FVector Tip, FVector Axis, FVector Across, float Alpha)
 
 void FBlizzardPaint::Staff(FVector P, float K, int32 Ms, int32 WindupMs) const
 {
+    using namespace BlizzardArt;
     const float A = FMath::SmoothStep(0.f, float(WindupMs), float(Ms));
     const float Beat = .5f + .5f * FMath::Cos((Ms - WindupMs) * .001f * Turn);
     const float R = K * (15 + 9 * Beat);
@@ -60,6 +63,7 @@ void FBlizzardPaint::Staff(FVector P, float K, int32 Ms, int32 WindupMs) const
 
 void FBlizzardPaint::Fall(FVector P, float T, float K, float Lean, float Alpha, FRandomStream& R) const
 {
+    using namespace BlizzardArt;
     const float H = R.FRandRange(182, 239);
     const auto Ray = Z - Right * Lean;
     const auto Axis = (Up * Up.Z - Right * Lean).GetSafeNormal();
@@ -97,6 +101,7 @@ void FBlizzardPaint::Fall(FVector P, float T, float K, float Lean, float Alpha, 
 
 void FBlizzardPaint::Shatter(FVector P, float Age, float K, bool Major, FRandomStream& R) const
 {
+    using namespace BlizzardArt;
     const float T = Age / (Major ? .53f : .31f);
     if (T >= 1)
         return;
@@ -163,6 +168,7 @@ void FBlizzardPaint::Shatter(FVector P, float Age, float K, bool Major, FRandomS
 
 void FBlizzardPaint::Snow(FVector P, float Time, float Alpha, int32 Count, FRandomStream& R) const
 {
+    using namespace BlizzardArt;
     for (int32 I = 0; I < Count; ++I)
     {
         const float Cycle = Time * R.FRandRange(.6f, 1.35f) + R.FRand();
@@ -196,6 +202,7 @@ void FBlizzardPaint::Snow(FVector P, float Time, float Alpha, int32 Count, FRand
 
 void FBlizzardPaint::Draw(const FBattle& G, const TArray<FVector>& Centers, int32 NowMs) const
 {
+    using namespace BlizzardArt;
     if (G.SnowStart >= 0 && NowMs < G.SnowEnd * BattleTime::Ms)
     {
         const float Age = (NowMs - G.SnowStart * BattleTime::Ms) * .001f;

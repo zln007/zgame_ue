@@ -5,7 +5,7 @@ namespace ZGame
 {
 // A frame contains the ordered inputs applied immediately before Step advances to its tick.
 enum class EMatchOp : uint8 { Build, Upgrade, Cast, Auto, PlayCard, MergeCards, UseSpecial, ChooseChest,
-                              AimSpecial, PairSpecial, DiscardSpecial, Recruit };
+                              AimSpecial, PairSpecial, DiscardSpecial, Recruit, SellTower };
 struct FMatchInput
 {
     EMatchOp Op = EMatchOp::Build;
@@ -39,7 +39,15 @@ struct FMatchSetup
     // Building attack speed advances laser charging only. Both modes hash the earned time.
     // Disintegrate follows tower AI and scales its magic damage with attack.
     // Garrisoned soldiers retain troop attack and attack speed bonuses.
-    static constexpr uint32 BuildingVersion = 45, HandVersion = 84;
+    // Laser pulses only damage the opposing army and its non-castle buildings.
+    // SellTower carries the cell and the tower's current sale token. Only actual spending is refundable.
+    // Bomber and Deathsworn blasts can target and damage the enemy castle.
+    // Sniper AI casts at skill range. Headshot is the only tower critical bonus.
+    // Sentry wards and healing scale with tower attack.
+    // Hand battles refresh tower credits per kind and cap the total number of live towers.
+    // Necromancer cooldowns no longer depend on deck composition in either mode.
+    // Soldier AI distinguishes towers from other valid targets.
+    static constexpr uint32 BuildingVersion = 54, HandVersion = 94;
     static constexpr uint32 RulesVersion = HandRules::Enabled ? HandVersion : BuildingVersion;
     bool HandMode = false;
     uint32 Config = 0;

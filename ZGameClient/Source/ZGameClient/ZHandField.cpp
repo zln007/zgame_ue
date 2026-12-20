@@ -65,14 +65,7 @@ void FBattle::MoveSite(int32 From, int32 To)
         for (auto& F : Fallen)
             if (F.Home == From) F.Home = To;
     }
-    A.Site = ESite::Empty;
-    A.Card = A.BuiltTick = A.CampRule = A.CampStars = A.PaidTick = INDEX_NONE;
-    A.CampRefreshedUntil = INDEX_NONE;
-    A.HP = A.MaxHP = A.Timer = A.Cooldown = 0;
-    A.Tower = A.Income = A.PaidGold = 0;
-    A.Level = 1;
-    A.TowerFocus = {};
-    A.TowerState = {};
+    A.ClearSite();
 }
 
 void FBattle::PushEnemies(int32 Side, int32 Center)

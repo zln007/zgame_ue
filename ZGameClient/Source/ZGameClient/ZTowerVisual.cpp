@@ -9,7 +9,6 @@ int32 FTowerCue::FlightMs() const
     switch (Skill)
     {
     case 3013: return 110;
-    case 3014: return 150;
     case 3031: return 80;
     case 3064: return 165;
     case 3065: return 450;
@@ -36,6 +35,9 @@ using Color = FLinearColor;
 const Color Dark(.015f, .009f, .028f), Gold(1, .58f, .08f), Cream(1, .96f, .64f), Ember(1, .135f, .016f);
 const Color Blue(.12f, .55f, 1), Ice(.56f, .96f, 1), Jade(.075f, .96f, .54f), Violet(.68f, .20f, 1);
 const Color Green(.49f, .94f, .075f), Scarlet(1, .025f, .09f);
+
+// Keep the soul trails, orbiting charges and shots on the same painted features.
+const FVector2D SoulOrb(187, 84), BellSkull(129, 140);
 
 void Stroke(FSurface& Surface, FVector A, FVector B, FVector HalfWidth, Color Begin, Color End)
 {
@@ -164,6 +166,9 @@ void FireWisp(FSurface& Glow, FVector Base, FVector Axis, FVector Width, float P
 constexpr float CannonPower(int32 Level) { return .8f + .2f * (Level - 1); }
 constexpr float MortarScale(bool Cluster) { return Cluster ? .62f : CannonPower(4) * .8f; }
 constexpr float BlastScale(int32 Level) { return 1 + .16f * (Level - 1); }
+constexpr double FireRadius = .45;
+constexpr int32 FireSpreadMs = 180;
+float FireSpread(int32 Age) { return FMath::SmoothStep(0.f, float(FireSpreadMs), float(Age)); }
 
 // The shock front lies on the board. Only the smoke and sparks face the camera.
 float CannonWave(const FTowerPaint& FX, FVector At, float T, int32 Level)
@@ -309,15 +314,25 @@ void Explosion(const FTowerPaint& FX, FVector At, float T, int32 Level)
                          Ember.CopyWithNewOpacity(0), 8);
     }
     Flare(FX.Glow, At, X * (A * 37), Y * (A * 42), Ember, A * A);
+    // The first upgrade adds an outward burst, the second a taller inner pair.
+    if (T < .56f)
+        for (int32 I = 1; I < Level; ++I)
+            for (int32 Side : {-1, 1})
+            {
+                const float Heat = 1 - T / .56f;
+                const auto Axis = X * (Side * (I == 1 ? 32 : 12)) + Y * (I == 1 ? 23 : 42);
+                FireWisp(FX.Glow, At + X * (Side * 4), Axis * (1 - Heat * Heat),
+                         X * (9 * Heat), T * 20 + Side * I, Heat, FX.Mobile ? 3 : 5);
+            }
     SparkFan(FX.Ink, At, X * 1.66, Y * 1.66, Gold, T, (FX.Mobile ? 1 : 2) * (4 + Level));
 }
 
 void Cast(const FTowerPaint& FX, FVector At, int32 Skill, float T)
 {
     const auto X = FX.X, Y = FX.Y;
-    const bool Bell = Skill == 3068 || Skill == 3069;
+    const bool Bell = Skill == 3068;
     const bool Sanctuary = Skill == 3061 || Skill == 3062;
-    const auto Dye = Sanctuary ? Gold : Skill == 3034 ? Green : Skill == 3069 ? Scarlet : Violet;
+    const auto Dye = Sanctuary ? Gold : Skill == 3034 ? Green : Violet;
     const float A = 1 - T;
     const float Radius = 8 + (1 - A * A) * (Bell ? 82 : Skill == 3062 ? 45 : 22);
     Halo(FX.Glow, At, X * Radius, Y * (Radius * .39), Dye.CopyWithNewOpacity(A), T * 3);
@@ -403,7 +418,7 @@ void FTowerPaint::MortarGround(const FMortarFire& Fire, FVector Center, double S
     if (Age < 0 || Left <= 0) return;
     const float Fade = FMath::SmoothStep(0.f, 340.f, float(Left));
     const float Time = Age * .001f;
-    const double Radius = Step * (.22 + .23 * FMath::SmoothStep(0.f, .18f, Time));
+    const double Radius = Step * FMath::Lerp(.22, FireRadius, double(FireSpread(Age)));
     const FVector Across = X * Radius, Depth = FVector::ForwardVector * Radius;
     const auto Ground = Center + FVector::UpVector * 2;
     Ink.Disc(Ground, Across, Depth, Color(.043, .011, .004, .93f * Fade), Color(.036, .008, .003, 0), 16);
@@ -470,7 +485,7 @@ FSniperPose FSniperPose::Sample(TConstArrayView<FTowerCue> Cues, int32 Cell, con
         const int32 AgeMs = NowMs - Cue.StartMs;
         if (Cue.From != Cell || Cue.TowerId != 142 || Cue.Side != Site.Side ||
             Cue.StartMs < Site.BuiltTick * BattleTime::Ms || AgeMs < 0 || AgeMs >= DurationMs) continue;
-        const float Power = Cue.Skill == 3013 ? 1.25f : Cue.Skill == 3014 ? 1.12f : 1.f;
+        const float Power = Cue.Skill == 3013 ? 1.25f : 1.f;
         const float T = float(AgeMs);
         // The stock pushes first. The muzzle then rises about the shoulder and settles a little later.
         const float Push = FMath::SmoothStep(0.f, 50.f, T) * (1 - FMath::SmoothStep(55.f, 305.f, T));
@@ -513,7 +528,7 @@ void FTowerPaint::Sniper(const FSniperPose& Pose, FSurface& Layer, const FAtlasR
         // A hot core and two short, asymmetric jets. The flash stays on the rising barrel.
         const float A = 1.f - FMath::SmoothStep(24.f, 135.f, T);
         const float Reach = (Pose.Skill == 3013 ? 52.f : 38.f) * A;
-        const float Width = (Pose.Skill == 3014 ? 15.f : 10.f) * A;
+        const float Width = 10.f * A;
         const FVector Mid = Tip + F * (Reach * .25f);
         Glow.Disc(Mid, F * Reach, V * (Width * 2.6), Ember.CopyWithNewOpacity(.84f * A), Color::Transparent, 10);
         const auto White = Cream.CopyWithNewOpacity(A), Hot = Gold.CopyWithNewOpacity(A * .84f);
@@ -555,6 +570,272 @@ void FTowerPaint::Sniper(const FSniperPose& Pose, FSurface& Layer, const FAtlasR
     }
 }
 
+void FTowerPaint::Ambient(int32 Id, FVector Head, int32 Cell, float Time, float Alpha,
+                          const FSniperPose& Pose, float LaserPower) const
+{
+    using namespace TowerArt;
+    if (Alpha <= 0) return;
+    const auto At = [&](double U, double V) { return Head + X * (U - 128) - Y * V; };
+    const auto Light = [&](FVector P, double W, double H, Color Tint, float Strength)
+    {
+        Glow.Disc(P, X * W, Y * H, Tint.CopyWithNewOpacity(Alpha * Strength),
+                  Tint.CopyWithNewOpacity(0), Mobile ? 7 : 12);
+    };
+    // Phase belongs to the cell, so adjacent towers breathe independently and replay seeks are exact.
+    const float Cycle = FMath::Frac(Time * .25f + FMath::Frac(Cell * .618034f));
+    const float A = 2 * PI * Cycle;
+    const auto Pulse = [](float Angle) { return .5f + .5f * FMath::Cos(Angle); };
+    const float Breath = Pulse(2 * A);
+    switch (Id)
+    {
+    case 141:
+    {
+        // Sap travels up the spiral. Separate fireflies lift from the leaves on each side.
+        const FVector Thorns[] = {At(103, 193), At(155, 171), At(81, 151), At(116, 131),
+                                  At(153, 101), At(115, 76), At(103, 42), At(144, 16), At(186, 30)};
+        const float Rise = FMath::Frac(2 * Cycle) * 12 - 2;
+        for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Thorns)); ++I)
+        {
+            const float Shine = 1 - FMath::SmoothStep(0.f, 1.65f, FMath::Abs(Rise - I));
+            if (Shine > 0) Light(Thorns[I], 20, 17, Green, .62f * Shine);
+        }
+        for (int32 I = 0; I < (Mobile ? 3 : 6); ++I)
+        {
+            const float T = FMath::Frac(Cycle + .381966f * I), Fade = FMath::Sin(PI * T);
+            const float Drift = (I % 2 ? 1 : -1) * (60 + 14 * FMath::Sin(T * 10 + I * 4));
+            const FVector P = At(119 + Drift, 222 - 192 * T + 7 * FMath::Cos(16 * T + I));
+            const float Shine = Fade * (.45f + .55f * Pulse(5 * A + I));
+            Light(P, 12, 12, Green, .65f * Shine);
+            Facet(Glow, P, X * 3, Y * 4 + X * 1.5, Cream.CopyWithNewOpacity(Alpha * Shine),
+                  Green.CopyWithNewOpacity(Alpha * Shine));
+        }
+        break;
+    }
+    case 142:
+    {
+        for (int32 Side : {-1, 1})
+            Light(At(128 + 72 * Side, 126), 18, 24, Gold, .21f + .38f * Pulse(3 * A + Side));
+        // The firing animation owns the lens until the rifle returns to the shoulder.
+        if (Pose.Age < 0)
+        {
+            const float Flash = FMath::SmoothStep(.79f, 1.f, Pulse(2 * A));
+            const FVector Lens = At(164, 33);
+            Light(Lens, 15, 13, Blue, .28f + .5f * Flash);
+            Flare(Glow, Lens, X * (8 + 23 * Flash), Y * (6 + 16 * Flash), Ice, Alpha * Flash);
+        }
+        break;
+    }
+    case 241:
+    {
+        const float Heat = .46f + .33f * Breath + .16f * Pulse(13 * A);
+        Light(At(116, 183), 24, 32, Ember, Heat * .72f);
+        Light(At(187, 42), 37, 30, Ember, Heat);
+        // Tongues tip out of the sloping lip, then the cinders drift upwards.
+        FireWisp(Glow, At(184, 44), X * 21 + Y * (39 + Heat * 24), X * 11, A * 5, Alpha * Heat, Mobile ? 3 : 6);
+        if (!Mobile)
+            FireWisp(Glow, At(201, 54), X * 14 + Y * (31 + 15 * Breath), X * 7, A * 5 + 2, Alpha * Heat, 5);
+        for (int32 I = 0; I < (Mobile ? 3 : 7); ++I)
+        {
+            const float T = FMath::Frac(Cycle * (3 + I % 2) + .618034f * I);
+            const float Fade = FMath::Sin(PI * T);
+            const FVector P = At(169 + I * 6 + 27 * T + 7 * FMath::Sin(8 * T + I), 31 + I * 4 - 66 * T);
+            Light(P, 6, 8, Ember, Fade * .77f);
+            Facet(Glow, P, X * 2, Y * 4 + X * 1.5, Gold.CopyWithNewOpacity(Alpha * Fade),
+                  Ember.CopyWithNewOpacity(Alpha * Fade));
+        }
+        break;
+    }
+    case 242:
+    {
+        // Red capacitor and blue output stay separate. Only send current along the bore under load.
+        Light(At(106, 180), 19, 20, Scarlet, .18f + .38f * Breath);
+        Light(At(85, 61), 25, 24, Scarlet, .23f + .46f * LaserPower);
+        if (LaserPower > 0)
+        {
+            const float T = FMath::Frac(Cycle * 5);
+            const FVector P = At(135 + T * 83, 64);
+            const float Power = (.35f + .65f * LaserPower) * FMath::Sin(PI * T);
+            Light(P, 27, 10, Blue, Power);
+            Light(P, 14, 3.8, Ice, Power);
+        }
+        break;
+    }
+    case 341:
+    {
+        // The four small gems pass a pulse to the crystal, then a glint runs out along its point.
+        const FVector Gems[] = {At(75, 141), At(179, 141), At(130, 145), At(134, 81)};
+        for (int32 I = 0; I < 4; ++I)
+            Light(Gems[I], 14, 16, Blue, .2f + .54f * Pulse(2 * A - I * 1.15f));
+        Light(At(137, 58), 35, 27, Blue, .12f + .22f * Breath);
+        const float T = FMath::Frac(2 * Cycle), Flash = FMath::Sin(PI * T);
+        Flare(Glow, At(116 + 85 * T, 58), X * 25, Y * (12 + 19 * Flash), Ice, Alpha * Flash * .88f);
+        for (int32 I = 0; I < (Mobile ? 1 : 3); ++I)
+        {
+            const float Angle = A + 2 * PI * I / 3;
+            const FVector P = At(134 + 46 * FMath::Cos(Angle), 58 + 29 * FMath::Sin(Angle));
+            Flare(Glow, P, X * 10, Y * 14, Ice, Alpha * .78f);
+        }
+        break;
+    }
+    case 342:
+    {
+        // Leave the slit black. The two halves of the iris close in, then flare apart.
+        const float Gaze = FMath::SmoothStep(.45f, 1.f, Pulse(A));
+        for (int32 Side : {-1, 1})
+        {
+            Light(At(125 + Side * (9 + 6 * Gaze), 88), 9 + 5 * Gaze, 17, Green, .31f + .53f * Gaze);
+            Light(At(122 + Side * 41, 113), 14, 17, Jade, .21f + .45f * Pulse(A * 3 + Side));
+            // Wisps curl past the brim of the hat, clear of the eye.
+            for (int32 I = 0; I < (Mobile ? 3 : 6); ++I)
+            {
+                const float T = FMath::Frac(Cycle * 2 + Side * .19f + 1 - I * .065f);
+                const FVector P = At(122 + Side * (43 + 42 * T + 11 * FMath::Sin(8 * T)), 112 - T * 76);
+                const float Shine = FMath::Sin(PI * T) * (1 - I * .16f);
+                Light(P, 10, 13, Jade, .54f * Shine);
+                if (!I) Flare(Glow, P, X * 6, Y * 12, Green, Alpha * Shine);
+            }
+        }
+        break;
+    }
+    case 343:
+    {
+        // Trace the painted, tilted accretion disk. Hide the far arc behind the event horizon.
+        const int32 Steps = Mobile ? 5 : 10;
+        for (int32 I = 0; I < 2; ++I)
+            for (int32 J = 0; J < Steps; ++J)
+            {
+                const float T = float(J) / Steps, Angle = 2 * A + PI * I - T * 1.5f;
+                const float U = 63 * FMath::Cos(Angle), V = 9 * FMath::Sin(Angle);
+                const float Near = V > 0 ? 1.f : FMath::SmoothStep(28.f, 45.f, FMath::Abs(U));
+                const FVector P = At(128 + U, 62 - U * .254 + V);
+                Light(P, 12, 8, Violet, Near * (1 - T) * .65f);
+                if (!J) Flare(Glow, P, X * 15 + Y * 4, Y * 13, Violet, Alpha * Near);
+            }
+        for (int32 I = 0; I < (Mobile ? 3 : 6); ++I)
+        {
+            const float T = FMath::Frac(Cycle * 2 + I * .381966f);
+            const float Angle = I * 2.4f + T * (2 + 3 * T), R = 78 - 46 * T;
+            const FVector P = At(128 + R * FMath::Cos(Angle), 62 + R * FMath::Sin(Angle));
+            const float Shine = FMath::Sin(PI * T);
+            Light(P, 8, 8, Violet, .68f * Shine);
+            const FVector Tangent = X * FMath::Sin(Angle) + Y * FMath::Cos(Angle);
+            const FVector Radial = X * FMath::Cos(Angle) - Y * FMath::Sin(Angle);
+            Facet(Glow, P, Radial * 2, Tangent * (3 + T * 5), Ice.CopyWithNewOpacity(Alpha * Shine),
+                  Violet.CopyWithNewOpacity(Alpha * Shine));
+        }
+        break;
+    }
+    case 441:
+    {
+        // The sunstone pulses first, then the light travels out along both wings.
+        const FVector Sun = At(127, 64);
+        const float Radiance = FMath::SmoothStep(.36f, 1.f, Breath);
+        const float Radius = 34 + 7 * Radiance;
+        Light(Sun, 54, 54, Gold, .24f + .44f * Radiance);
+        Halo(Glow, Sun, X * Radius, Y * Radius, Cream.CopyWithNewOpacity(Alpha * (.32f + .38f * Radiance)),
+             A, .055f, Mobile ? 14 : 24);
+        Flare(Glow, Sun, X * (14 + 21 * Radiance), Y * (17 + 27 * Radiance), Cream, Alpha * (.38f + .58f * Radiance));
+        for (int32 Side : {-1, 1})
+        {
+            Light(At(126 + Side * 33, 179), 14, 21, Gold, .24f + .33f * Pulse(4 * A + Side));
+            const float T = FMath::Frac(2 * Cycle);
+            const FVector Feather = At(127 + Side * (39 + 42 * T), 95 - 54 * T * T);
+            Light(Feather, 18, 15, Cream, .68f * FMath::Sin(PI * T));
+            // Tiny flecks rise beyond the feathers, leaving the shield unobscured.
+            for (int32 I = 0; I < (Mobile ? 1 : 3); ++I)
+            {
+                const float U = FMath::Frac(Cycle + I / 3.f + Side * .12f + 1);
+                const float Shine = FMath::Sin(PI * U) * (.45f + .55f * Pulse(5 * A + I + Side));
+                const FVector P = At(127 + Side * (75 + 19 * FMath::Sin(5 * U + I)), 115 - 123 * U);
+                Light(P, 9, 10, Gold, .66f * Shine);
+                Facet(Glow, P, X * 2.6, Y * 5, Cream.CopyWithNewOpacity(Alpha * Shine),
+                      Gold.CopyWithNewOpacity(Alpha * Shine));
+            }
+        }
+        break;
+    }
+    case 442:
+    {
+        // A warm reflection follows the two gilded limbs. The steel tip catches it last.
+        Light(At(78, 61), 21, 21, Gold, .17f + .42f * Breath);
+        const float T = FMath::Frac(2 * Cycle);
+        const float Sweep = FMath::SmoothStep(.04f, .54f, T);
+        const float Angle = Sweep * PI * .5f;
+        const float Gleam = 4 * Sweep * (1 - Sweep);
+        for (int32 Side : {-1, 1})
+        {
+            const FVector P = At(149 + 47 * FMath::Sin(Angle), 54 + Side * (10 + 25 * FMath::Cos(Angle)));
+            Light(P, 18, 13, Gold, .84f * Gleam);
+        }
+        const float Slide = FMath::SmoothStep(.32f, .77f, T);
+        const float Shine = 4 * Slide * (1 - Slide);
+        const FVector Bolt = At(103 + 115 * Slide, 54);
+        Light(Bolt, 28, 6, Cream, .81f * Shine);
+        if (!Mobile) Light(Bolt, 17, 2, Ice, Shine);
+        const float Flash = 1 - FMath::SmoothStep(0.f, .16f, FMath::Abs(T - .76f));
+        Flare(Glow, At(219, 54), X * (8 + 16 * Flash), Y * (10 + 18 * Flash), Ice, Alpha * Flash);
+        break;
+    }
+    case 541:
+    {
+        // Two tapered wisps spiral into the jaws. Keep the faceted soul counters distinct.
+        const FVector Orb = At(SoulOrb.X, SoulOrb.Y);
+        Light(At(123, 99), 14, 21, Jade, .06f + .42f * Pulse(2 * A + 1.7f));
+        Light(At(169, 58), 15, 7, Jade, .12f + .56f * Pulse(2 * A + .8f));
+        Light(Orb, 29, 27, Jade, .05f + .32f * Breath);
+        const int32 Steps = Mobile ? 4 : 8;
+        for (int32 I = 0; I < 2; ++I)
+        {
+            for (int32 J = 0; J < Steps; ++J)
+            {
+                const float Tail = float(J) / Steps;
+                const float T = FMath::Frac(Cycle * 2 + I * .5f + 1 - Tail * .2f);
+                const float Angle = T * (3 + 5 * T) + PI * I;
+                const float R = 44 - 37 * T;
+                const FVector P = Orb + X * (R * FMath::Cos(Angle)) + Y * (.83f * R * FMath::Sin(Angle));
+                const float Shine = FMath::Sin(PI * T) * (1 - Tail);
+                Light(P, 8 - 4 * Tail, 8 - 4 * Tail, Jade, .48f * Shine);
+                if (!J) Light(P, 3.5, 3.5, Ice, Shine);
+            }
+        }
+        break;
+    }
+    case 542:
+    {
+        // Light runs down the fracture before the echo spreads out from the clapper.
+        const FVector Skull = At(BellSkull.X, BellSkull.Y);
+        const float T = FMath::Frac(2 * Cycle);
+        const float Strike = FMath::SmoothStep(0.f, .24f, T);
+        Light(Skull + Y * (25 - 48 * Strike), 10, 19, Violet, 4 * Strike * (1 - Strike));
+        const float Echo = FMath::SmoothStep(.19f, .94f, T);
+        const float Shine = 4 * Echo * (1 - Echo);
+        if (Shine > 0)
+        {
+            const FVector Lip = Skull - Y * 31;
+            const FVector W = X * (26 + 76 * Echo), H = Y * (7 + 18 * Echo);
+            Halo(Glow, Lip, W, H, Violet.CopyWithNewOpacity(Alpha * Shine * .67f),
+                 PI * .5f, .048f, Mobile ? 16 : 28);
+            Light(Lip, 39, 13, Violet, .33f * Shine);
+        }
+        for (int32 Side : {-1, 1})
+        {
+            const FVector Torch = At(127 + Side * 48, 145);
+            Light(Torch, 16, 24, Violet, .14f + .39f * Pulse(5 * A + Side));
+            for (int32 I = 0; I < (Mobile ? 1 : 3); ++I)
+            {
+                const float U = FMath::Frac(2 * Cycle + I / 3.f + Side * .16f + 1);
+                const FVector P = Torch + Y * (53 * U) + X * (Side * (9 * U + 6 * FMath::Sin(8 * U + I)));
+                const float Fade = FMath::Sin(PI * U);
+                Light(P, 7, 10, Violet, .7f * Fade);
+                Facet(Glow, P, X * 2, Y * 5, Cream.CopyWithNewOpacity(Alpha * Fade),
+                      Violet.CopyWithNewOpacity(Alpha * Fade));
+            }
+        }
+        break;
+    }
+    }
+}
+
 FVector FTowerPaint::Socket(int32 TowerId, int32 Side, FVector Foot, FVector Right, FVector Up, double Height)
 {
     // Authored on the blue 256 canvas with the foot on row 248. Mirror the barrel with the body.
@@ -578,16 +859,16 @@ FVector FTowerPaint::Socket(int32 TowerId, int32 Side, FVector Foot, FVector Rig
     case 330: Pixel = {132, 53}; break;
     case 341: Pixel = {193, 58}; break;
     case 342: Pixel = {125, 88}; break;
-    case 410: Pixel = {167, 28}; break;
-    case 420: Pixel = {161, 75}; break;
-    case 430: Pixel = {219, 38}; break;
+    case 410: Pixel = {153, 44}; break; // Gap between the centre and right merlons.
+    case 420:
+    case 430: Pixel = {161, 75}; break; // Same opening under the two slate roofs.
     case 441: Pixel = {128, 64}; break;
     case 442: Pixel = {228, 55}; break;
-    case 510: Pixel = {128, 43}; break;
-    case 520: Pixel = {129, 68}; break;
-    case 530: Pixel = {132, 43}; break;
-    case 541: Pixel = {202, 110}; break;
-    case 542: Pixel = {130, 150}; break;
+    case 510: Pixel = {128, 46}; break;
+    case 520: Pixel = {128, 37}; break;
+    case 530: Pixel = {128, 36}; break;
+    case 541: Pixel = TowerArt::SoulOrb; break;
+    case 542: Pixel = TowerArt::BellSkull; break;
     default: break;
     }
     return Foot + (Right * ((Side ? -1 : 1) * (Pixel.X - 128)) + Up * (248 - Pixel.Y)) * (Height / 248.);
@@ -747,9 +1028,6 @@ void FTowerPaint::Shot(const FTowerCue& Cue, int32 NowMs, FVector Start, FVector
         const double Span = FMath::Min(12., Length * U / FMath::Max(.001, D.Size()));
         Facet(Ink, Head, D * Span, N * 1.8, Cream, Gold);
         Flare(Glow, Head, D * Span, N * 4, Ember, .94f);
-        if (Cue.Skill == 3014)
-            for (int32 S : {-1, 1})
-                Facet(Ink, Head + N * (U * S * 19), D * (Span * .76), N * 1.8, Cream, Ember);
     }
     else if (Id == 141)
     {
@@ -937,7 +1215,80 @@ void FTowerPaint::Contact(FVector Point, int32 Seed, int32 NowMs) const
     Glow.Disc(Point, X * 21, Y * 44, Ice.CopyWithNewOpacity(.92f - .52f * T), Color::Transparent, 16);
 }
 
-void FTowerPaint::Conditions(FVector Foot, const FSoldier& Unit, int32 Tick, int32 NowMs, bool MortarBurn, bool Gravity) const
+void FTowerPaint::UnitAuras(FVector Foot, FVector Depth, const FBattle::FAuras& Auras, int32 Serial, int32 NowMs) const
+{
+    using namespace TowerArt;
+    const float Angle = (NowMs % 6000) * (2 * PI / 6000.f) + (Serial % 11) * .57f;
+    const float Pulse = .5f + .5f * FMath::Cos(2 * Angle);
+    auto Axis = [&](float A) { return X * FMath::Cos(A) + Depth * (.38 * FMath::Sin(A)); };
+    // A continuous colored rim stays readable even at the dimmest point of the moving highlight.
+    auto Ring = [&](float Radius, Color Edge, Color Light)
+    {
+        const int32 N = Mobile ? 16 : 24;
+        FVector Last = X;
+        for (int32 I = 1; I <= N; ++I)
+        {
+            const float A = I * (2.f * PI / N);
+            const auto Next = Axis(A);
+            const float Shine = .5f + .5f * FMath::Cos(2 * (A - Angle));
+            const auto Lit = Light.CopyWithNewOpacity(.34f + .3f * Shine);
+            Ink.Quad(Foot + Last * Radius, Foot + Next * Radius,
+                     Foot + Next * (Radius - 3.5), Foot + Last * (Radius - 3.5),
+                     Edge.CopyWithNewOpacity(.82f), FMath::Lerp(Light, Color::White, .48f * Shine).CopyWithNewOpacity(.74f));
+            Glow.Quad(Foot + Last * (Radius + 4), Foot + Next * (Radius + 4),
+                      Foot + Next * Radius, Foot + Last * Radius, Color::Transparent, Lit);
+            Glow.Quad(Foot + Last * Radius, Foot + Next * Radius,
+                      Foot + Next * (Radius - 10), Foot + Last * (Radius - 10), Lit, Color::Transparent);
+            Last = Next;
+        }
+    };
+    if (Auras.MagicAttack > 0)
+    {
+        Ring(28, Color(.025f, .19f, .92f), Color(.08f, .92f, 1));
+        for (int32 I = 0; I < 3; ++I)
+        {
+            const float A = Angle + I * (2.f * PI / 3);
+            const FVector Gem = Foot + Axis(A) * 26.5 + Y * (2.5 + 1.5 * FMath::Sin(3 * A));
+            Glow.Disc(Gem, X * 9, Y * 10, Blue.CopyWithNewOpacity(.75f), Color::Transparent, 8);
+            Facet(Ink, Gem, X * 3.6, Y * 5.6, Blue, Color(.025f, .22f, 1));
+            Facet(Ink, Gem, X * 2.2, Y * 4, Color::White, Ice);
+        }
+    }
+    if (Auras.Defense > 0)
+    {
+        const float Radius = Auras.MagicAttack > 0 ? 36.f : 28.f;
+        Ring(Radius, Color(.91f, .29f, .018f), Gold);
+        for (int32 Side : {-1, 1})
+        {
+            const auto Center = Foot + X * (Side * (Radius - 1.5)) + Y * (3 + Pulse);
+            auto Shield = [&](double S, Color Top, Color Tip)
+            {
+                const auto W = X * (5 * S), H = Y * (5 * S);
+                for (int32 Half : {-1, 1})
+                    Ink.Quad(Center + H, Center + H + W * Half,
+                             Center + W * (.8 * Half) - H * .32, Center - H * 1.2, Top, Tip);
+            };
+            Glow.Disc(Center, X * 10, Y * 10, Gold.CopyWithNewOpacity(.48f), Color::Transparent, 8);
+            Shield(1, Cream, Gold);
+            Shield(.66, Color(.14f, .22f, .42f), Dark);
+            Facet(Ink, Center, X * 1.5, Y * 2.6, Cream, Gold);
+        }
+    }
+    if (Auras.Gravity > 0)
+    {
+        Ring(Auras.MagicAttack > 0 || Auras.Defense > 0 ? 20 : 25, Color(.35f, .045f, .73f), Violet);
+        for (float Offset : {0.f, .5f})
+        {
+            const float Phase = FMath::Frac(FMath::Max(0, NowMs) * .00085f + Offset);
+            const double Radius = 13 + 9 * Phase;
+            Halo(Glow, Foot + Y * (21 * (1 - Phase)), X * Radius, Y * (.34 * Radius),
+                 Violet.CopyWithNewOpacity(.85f * FMath::Sin(PI * Phase)), -NowMs * .006f - Serial,
+                 .13f, Mobile ? 12 : 18);
+        }
+    }
+}
+
+void FTowerPaint::Conditions(FVector Foot, const FSoldier& Unit, int32 Tick, int32 NowMs, bool MortarBurn) const
 {
     using namespace TowerArt;
     const auto& State = Unit.TowerDebuffs;
@@ -954,14 +1305,6 @@ void FTowerPaint::Conditions(FVector Foot, const FSoldier& Unit, int32 Tick, int
             Flare(Glow, Gem, X * 5, Y * 8, Violet, .8f * Fade);
         }
     }
-    if (Gravity)
-        for (float Offset : {0.f, .5f})
-        {
-            const float Phase = FMath::Frac(NowMs * .00085f + Offset);
-            const double Radius = 13 + 9 * Phase;
-            Halo(Glow, Foot + Y * (21 * (1 - Phase)), X * Radius, Y * (.34 * Radius),
-                 Violet.CopyWithNewOpacity(.85f * FMath::Sin(PI * Phase)), -Age, .13f, Mobile ? 12 : 18);
-        }
     if (MortarBurn)
     {
         // Fire clings to the lower silhouette after leaving the hex. Keep the face and badge clear.
@@ -1015,13 +1358,47 @@ void FTowerPaint::Conditions(FVector Foot, const FSoldier& Unit, int32 Tick, int
             Facet(Ink, Stem + Y * 3, X * 3, Y * 6 + X * (Sign * 3), Green, Dark);
         }
     }
-    if (State.AgeUntil > Tick)
-        for (int32 I = 0; I < 3; ++I)
+    if (State.Aged(Tick))
+    {
+        // A backwards clock under the victim, with an hourglass beside the feet. Use the
+        // battle clock so the sand and dial also stop when paused or reviewing a frame.
+        const float Fade = FMath::SmoothStep(0.f, 250.f, float(State.AgeUntil * BattleTime::Ms - NowMs));
+        const float Phase = FMath::Frac(NowMs * .0005f + (Unit.Serial & 7) * .125f);
+        const auto Rim = Violet.CopyWithNewOpacity(Fade), Sand = Gold.CopyWithNewOpacity(Fade);
+        const auto Edge = Dark.CopyWithNewOpacity(Fade), Highlight = Cream.CopyWithNewOpacity(Fade);
+        const auto Dial = Foot + Y * 2;
+        Halo(Ink, Dial, X * 21, Y * 6, Rim, 0, .14f, Mobile ? 16 : 24);
+        for (int32 I = 0; I < 12; ++I)
         {
-            const float T = FMath::Frac(Age * .19f + I / 3.f);
-            const auto P = Foot + X * (16 * FMath::Cos(Age + I * 2.1f)) + Y * (26 - 21 * T);
-            Facet(Ink, P, X * 3, Y * 5, Violet.CopyWithNewOpacity(1 - T), Dark.CopyWithNewOpacity(1 - T));
+            const float Angle = I * PI / 6;
+            const auto TickMark = X * (21 * FMath::Cos(Angle)) + Y * (6 * FMath::Sin(Angle));
+            Stroke(Ink, Dial + TickMark * (I % 3 ? .84 : .65), Dial + TickMark,
+                (X * -FMath::Sin(Angle) + Y * FMath::Cos(Angle)) * .85, Sand, Highlight);
         }
+        const float HandX = FMath::Cos(2 * PI * Phase), HandY = FMath::Sin(2 * PI * Phase);
+        Stroke(Ink, Dial, Dial + X * (17 * HandX) + Y * (5 * HandY), Y * HandX - X * HandY, Highlight, Sand);
+        const auto At = Foot + X * (Unit.Side ? 17 : -17) + Y * (19 + 1.5 * FMath::Sin(Age));
+        const float Turn = PI * FMath::SmoothStep(.82f, 1.f, Phase);
+        const auto R = X * FMath::Cos(Turn) + Y * FMath::Sin(Turn);
+        const auto Up = Y * FMath::Cos(Turn) - X * FMath::Sin(Turn);
+        Flare(Glow, At, X * 14, Y * 18, Violet, Fade * .72f);
+        const float Fill = FMath::Min(1.f, Phase / .82f);
+        const auto Level = At + Up * (7 * (1 - Fill));
+        for (int32 Sign : {-1, 1})
+        {
+            const auto V = Up * Sign;
+            const auto End = At + V * 9;
+            Ink.Quad(End - R * 8, End + R * 8, At + R * 2, At - R * 2, Edge, Edge);
+            Ink.Quad(End - R * 6, End + R * 6, At + R, At - R, Rim, Rim);
+            if (Sign > 0)
+                Ink.Quad(Level - R * (5 - 4 * Fill), Level + R * (5 - 4 * Fill), At + R, At - R, Highlight, Sand);
+            else
+                Ink.Quad(End - R * 5, End + R * 5, End - V * (7 * Fill) + R, End - V * (7 * Fill) - R, Sand, Highlight);
+            Stroke(Ink, End - R * 8, End + R * 8, V * 2.5, Edge, Edge);
+            Stroke(Ink, End - R * 7, End + R * 7, V * 1.3, Highlight, Sand);
+        }
+        Facet(Ink, At - Up * (7 * FMath::Frac(Phase * 8)), R, Up * 1.5, Highlight, Sand);
+    }
 }
 
 void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap<int32, FUnitPicture>& Pictures,
@@ -1029,9 +1406,36 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
 {
     using namespace TowerArt;
     const auto& Centers = Table.Centers;
+    auto CannonPoint = [&](const FTowerCue& Cue)
+    {
+        const auto Ground = Centers[Cue.To] + FVector::UpVector * 2;
+        if (Cue.Target < 0) return Ground;
+        const auto* Landing = Table.March.CannonLanding(Cue);
+        const auto* Target = Pictures.Find(Cue.Target);
+        const auto Foot = Landing ? *Landing : Target ? Target->Foot : Ground;
+        if (Cue.TowerId != 241) return Foot;
+        // The mortar ignites its original hex even if the target has already left it.
+        const FVector Offset(Foot.X - Ground.X, Foot.Y - Ground.Y, 0);
+        return Ground + Offset.GetClampedToMaxSize(FireRadius * ColumnStep);
+    };
     for (const auto& Fire : G.MortarFires)
-        if (Centers.IsValidIndex(Fire.Cell))
-            MortarGround(Fire, Centers[Fire.Cell], ColumnStep, NowMs);
+    {
+        if (!Centers.IsValidIndex(Fire.Cell)) continue;
+        auto Center = Centers[Fire.Cell];
+        const int32 Contact = Fire.Start * BattleTime::Ms, Age = NowMs - Contact;
+        // Spread from the shell's contact point to the whole tile as the coal bed opens.
+        if (Age >= 0 && Age < FireSpreadMs)
+        {
+            const auto* ShotCue = G.TowerCues.FindByPredicate([&](const FTowerCue& Cue)
+            {
+                return Cue.TowerId == 241 && !Cue.Skill && Cue.From == Fire.Source && Cue.To == Fire.Cell &&
+                       Cue.StartMs + Cue.FlightMs() == Contact;
+            });
+            if (ShotCue)
+                Center = FMath::Lerp(CannonPoint(*ShotCue) - FVector::UpVector * 2, Center, double(FireSpread(Age)));
+        }
+        MortarGround(Fire, Center, ColumnStep, NowMs);
+    }
     auto Building = [&](int32 Cell)
     {
         return Table.Buildings.FindByPredicate([&](const FBoardLabel& Label) { return Label.Id == Cell; });
@@ -1069,19 +1473,9 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         const int32 Cell = Absorb ? Cue.From : Cue.To;
         auto A = Muzzle(Cue.TowerId, Origin, Cue.Side);
         auto B = Centers[Cell] + Y * 17;
-        const auto* Target = Pictures.Find(Cue.Target);
         if (Cue.TowerId / 100 == 2)
-        {
-            // Mortar fire belongs to the whole hex. Ordinary shells meet the primary
-            // soldier's feet, then keep that ground point for the entire shockwave.
-            B = Centers[Cell] + FVector::UpVector * 2;
-            if (Cue.TowerId != 241 && Cue.Target >= 0)
-            {
-                if (const auto* Landing = Table.March.CannonLanding(Cue)) B = *Landing;
-                else if (Target) B = Target->Foot;
-            }
-        }
-        else if (Target)
+            B = CannonPoint(Cue);
+        else if (const auto* Target = Pictures.Find(Cue.Target))
             B = Target->Foot + Y * Target->BodyHeight;
         else if (const auto* Body = Building(Cell); Body && !Absorb)
             B = FMath::Lerp(Body->Foot, Body->Head, .49);
@@ -1115,19 +1509,9 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         }
         if (Stats.Trait.Id == 3003)
         {
-            // The permanent aura stays low and local. Only allies in its actual radius get a foot glint.
+            // The tower keeps its own base light. Each recipient draws its combined bonuses once.
             const auto Base = Centers[Cell] + FVector::UpVector * 2;
             Halo(Glow, Base, X * 41, FVector::ForwardVector * 41, Blue.CopyWithNewOpacity(.31f), Seconds * .5f, .038f);
-            for (const auto& Unit : Table.Units)
-            {
-                const auto& U = G.Army[Unit.Id];
-                if (U.HP <= 0 || U.Side != Site.Side || G.AttackKind(U) != EDamageKind::Magic ||
-                    G.Distance(Cell, U.Cell) > Stats.Trait.Param[0]) continue;
-                const float T = FMath::Frac(Seconds * .47f + (U.Serial % 13) * .37f);
-                if (T > .35f) continue;
-                const auto P = Unit.Foot + X * 11 + Y * (4 + 28 * T) - Look * 5;
-                Facet(Glow, P, X * 1.8, Y * 3, Ice.CopyWithNewOpacity(.5f - T), Blue.CopyWithNewOpacity(.32f));
-            }
         }
         if (Id != 242) continue;
         const int32 EndCell = G.LaserEndCell(Cell);
@@ -1146,16 +1530,16 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         B.Y = Left ? -Reach : Reach;
         Laser(A, B, Phase, Progress, NowMs);
         if (Phase != ETowerPhase::Firing || EndCell == Cell) continue;
-        // Draw contact sparks continuously, between actual damage ticks. Include friendly targets.
+        // Keep contact sparks on enemy targets between damage ticks.
         for (const auto& Other : Table.Buildings)
         {
-            if (G.Tiles[Other.Id].IsDamageableStructure() && G.LaserCovers(Cell, Other.Id))
+            if (G.Tiles[Other.Id].IsEnemySkillBuilding(Site.Side) && G.LaserCovers(Cell, Other.Id))
                 Contact(FMath::ClosestPointOnSegment(Front(Centers[Other.Id], Depth), A, B), Other.Id, NowMs);
         }
         for (const auto& Unit : Table.Units)
         {
             const auto& U = G.Army[Unit.Id];
-            if (!G.LaserCovers(Cell, U.Cell)) continue;
+            if (U.Side != 1 - Site.Side || !G.LaserCovers(Cell, U.Cell)) continue;
             const auto* Pic = Pictures.Find(U.Serial);
             if (!Pic) continue;
             const auto C = Front(Pic->Foot + Y * Pic->BodyHeight, Depth);

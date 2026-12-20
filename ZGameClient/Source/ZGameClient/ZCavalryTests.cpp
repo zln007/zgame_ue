@@ -142,6 +142,7 @@ bool FZCavalryTest::RunTest(const FString&)
         return true;
     };
 
+    const float RiderPower = Card.Attack * 1.15f;
     for (int32 Stars = 1; Stars <= 4; ++Stars)
     {
         Reset(Stars);
@@ -151,7 +152,7 @@ bool FZCavalryTest::RunTest(const FString&)
         TestTrue(TEXT("Four stars alone do not promote the rider"), Card.BattleForm(0, EUnitForm::Standard) == EUnitForm::Base);
         G.Army[0].ChargeTicks = 10;
         G.Step();
-        const float Power = 28 * 1.15f * (Stars == 4 ? 1.3f : 1.f);
+        const float Power = RiderPower * (Stars == 4 ? 1.3f : 1.f);
         TestTrue(TEXT("Attack boost, assassin bonus and interruption of a short run"),
                  G.Army[0].ChargeTicks == 0 && Near(1000 - G.Army[1].HP, Power - G.Cards[Archer].Defense));
 
@@ -161,14 +162,15 @@ bool FZCavalryTest::RunTest(const FString&)
         G.Army[1].Cooldown = 0;
         G.Step();
         TestTrue(TEXT("Only star three upgrades armor, both sides use their own stars and neither is infantry"),
-                 Near(300 - G.Army[0].HP, 32.2f - (Stars >= 3 ? 4.6f : 4.f)) &&
-                 Near(1000 - G.Army[1].HP, 32.2f - 4.6f));
+                 Near(300 - G.Army[0].HP, RiderPower - (Stars >= 3 ? 4.6f : 4.f)) &&
+                 Near(1000 - G.Army[1].HP, RiderPower - 4.6f));
     }
 
     for (bool Royal : {false, true})
     {
         Reset(4);
         const auto& C = Card.Spec(Royal ? EUnitForm::Advanced : EUnitForm::Base);
+        const float Power = C.Attack * 1.15f;
         const int32 Ticks = BattleTime::FromTenths(Royal ? 20 : 25);
         const float Speed = Royal ? 3.f : 2.f, Damage = Royal ? 2.5f : 2.f;
         if (!G.GMSpawn(0, Cell - 8, Rider, Royal).IsEmpty())
@@ -202,13 +204,13 @@ bool FZCavalryTest::RunTest(const FString&)
         const float Armor = G.Cards[Pike].Armor(4);
         TestTrue(TEXT("Warrior bonus and charge stack once, with the finisher's contact time"),
                  G.Army[0].ChargeTicks == INDEX_NONE && G.Army[0].ChargeFinish &&
-                 Near(1000 - G.Army[1].HP, 32.2f * Damage * 1.3f - Armor) &&
+                 Near(1000 - G.Army[1].HP, Power * Damage * 1.3f - Armor) &&
                  G.Impacts.Num() == 1 && G.Impacts[0].DelayMs == 190);
         const float HP = G.Army[1].HP;
         for (int32 I = 0; I < BattleTime::FromTenths(15) && G.Army[1].HP == HP; ++I)
             G.Step();
         TestTrue(TEXT("Follow-up is an ordinary strike, keeping the job bonus"),
-                 Near(HP - G.Army[1].HP, 32.2f * 1.3f - Armor) && !G.Impacts.IsEmpty() && G.Impacts.Last().DelayMs == C.ImpactMs);
+                 Near(HP - G.Army[1].HP, Power * 1.3f - Armor) && !G.Impacts.IsEmpty() && G.Impacts.Last().DelayMs == C.ImpactMs);
 
         Reset(4);
         if (!Duel(Royal, Pike, true))
@@ -217,7 +219,7 @@ bool FZCavalryTest::RunTest(const FString&)
         G.Step();
         TestTrue(TEXT("1030 spends the charge without a finisher or either bonus"),
                  G.Army[0].ChargeTicks == INDEX_NONE && !G.Army[0].ChargeFinish &&
-                 Near(1000 - G.Army[1].HP, (Card.AttackPower(4) - G.Cards[Pike].AdvancedSpec.Armor(4)) *
+                 Near(1000 - G.Army[1].HP, (Power - G.Cards[Pike].AdvancedSpec.Armor(4)) *
                       G.Cards[Pike].AdvancedSpec.Multipliers(4).PhysicalTaken));
 
         Reset(4);
@@ -226,7 +228,7 @@ bool FZCavalryTest::RunTest(const FString&)
         G.Army[0].ChargeTicks = Ticks;
         const float Before = G.Tiles[Cell + 1].HP;
         G.Step();
-        TestTrue(TEXT("Buildings take charge but no infantry bonus"), Near(Before - G.Tiles[Cell + 1].HP, 32.2f * Damage));
+        TestTrue(TEXT("Buildings take charge but no infantry bonus"), Near(Before - G.Tiles[Cell + 1].HP, Power * Damage));
     }
 
     Reset(4);

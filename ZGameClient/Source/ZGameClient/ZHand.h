@@ -61,9 +61,11 @@ struct FBuildQuota
 
 struct FTowerStatus
 {
-    int32 Count = 0, Limit = 0, Available = 0, UpgradeCell = INDEX_NONE;
-    bool Full() const { return Count >= Limit; }
-    bool CanBuild() const { return Available > 0 && !Full(); }
+    int32 TotalCount = 0, TotalLimit = 0, KindCount = 0, KindLimit = 0;
+    int32 Available = 0, UpgradeCell = INDEX_NONE;
+    bool TotalFull() const { return TotalCount >= TotalLimit; }
+    bool KindFull() const { return KindLimit > 0 && KindCount >= KindLimit; }
+    bool CanBuild() const { return Available > 0; }
 };
 
 enum class ESpecialEffect : uint8
@@ -120,6 +122,7 @@ struct FHandConfig
     int32 FirstSpeedup = 0, SecondSpeedup = 0, SpeedupStep = 0;
     int32 SpecialCount = 0, SpecialChance = 0, MirrorChance = 0;
     FBuildQuota TowerQuota, MineQuota;
+    TMap<int32, int32> TowerKindLimits; // tower.xlsx kind -> live towers per side
     int32 GuardHP = 0, GuardDefense = 0; // tower.xlsx / 特殊箭塔
     // Hand-mode prices count live mines only. The legacy building mode uses Landscape.json.
     int32 MineCosts[3] = {}, MineUpgradeCost = 0;
@@ -216,7 +219,8 @@ struct FBattleHand
     FSpecialPlay LastSpecial;
     TArray<FWheelSpin> WheelSpins;
     int32 NextToken = 1, Elapsed = 0;
-    int32 TowerCredits = 0;
+    // One balance per equipped kind. Slots stay fixed throughout a match.
+    int32 TowerCredits[HandRules::MaxTowerSlots] = {};
     int32 RecruitReady = 0;
     int32 Debt = 0, HalfGold = 0, GoldRushEnd = 0, FortuneEnd = 0, FreeEnd = 0, FreeCount = 0, Doubles = 0;
     TArray<FHandCard> Gifts; // Only guaranteed rewards wait for an open slot. Refills never queue.

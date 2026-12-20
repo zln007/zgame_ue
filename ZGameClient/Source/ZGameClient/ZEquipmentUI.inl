@@ -88,6 +88,8 @@ void FPaint::EquipmentCards(float X, float Y, float Width, float Height, bool Lo
             Hit(Left, Top, CW, CH, A::EquipmentSlot, I);
             continue;
         }
+        if (EquipmentSlot == I)
+            Box(Left - 3, Top - 3, CW + 6, CH + 6, Gold, 10);
         Frame(Left, Top, CW, CH, Active ? RGB(0x412c25) : RGB(0x162841), Active ? Gold : RGB(0x447b99), 9);
         const int32 Counter = Set.Skill();
         const int32 Uses = (Side ? G.RedUses : G.Uses)[Counter];
@@ -119,7 +121,65 @@ void FPaint::EquipmentCards(float X, float Y, float Width, float Height, bool Lo
             Active && !Uses ? Dim * .55f : L::White);
         Text(Copy.Name, Mid, Top + CH * .715f, Mobile ? 14 : 18, Paper, CW - 5, true);
         Description(Summary, Mid, Top + CH * .89f, Mobile ? 13 : 16, CW - 4);
-        Hit(Left, Top, CW, CH, Active && !H.Watching() ? A::Cast : A::None, 0);
+        Hit(Left, Top, CW, CH, H.Watching() ? A::None : Active ? A::Cast : A::EquipmentSlot, I);
+        if (Mobile && EquipmentSlot == I) HandBubble(Mid, Top);
+    }
+}
+
+void FPaint::MeasureEquipment(float Width)
+{
+    const auto& Set = G.Loadouts[H.MySide()];
+    const int32 Id = Set.Ids[EquipmentSlot];
+    const auto& Rank = G.EquipmentText[Id].Ranks[Set.RankAt(EquipmentSlot) - 1];
+    const float Inner = Width - 32;
+    EquipmentDetails.Effect = Wrap(EquipmentSlot == 0 ? Rank.Active : Rank.Passive, {}, Inner, FEquipmentDetails::Font);
+    EquipmentDetails.Bonus = G.EquipmentBuffs.Find(G.HandConfig.EquipmentRules[Id].Set);
+    if (EquipmentDetails.Bonus)
+        EquipmentDetails.SetEffect = Wrap(EquipmentDetails.Bonus->Detail, {}, Inner, FEquipmentDetails::Font);
+}
+
+void FPaint::BattleEquipmentDetail(float X, float Y, float Width)
+{
+    const int32 Side = H.MySide();
+    const auto& Set = G.Loadouts[Side];
+    const int32 Id = Set.Ids[EquipmentSlot];
+    const float Mid = X + Width / 2;
+    Box(X + 10, Y + 8, 56, 56, Deep, 8);
+    Art(Equipment::Cards[Id].Icon, X + 12, Y + 10, 52, 52);
+    Text(G.EquipmentText[Id].Name, Mid, Y + 22, 21, Gold, Width - 160, true);
+    FString Status = FString::Printf(TEXT("%d 阶"), Set.RankAt(EquipmentSlot));
+    if (EquipmentSlot == 0)
+    {
+        const int32 Uses = (Side ? G.RedUses : G.Uses)[Set.Skill()];
+        const int32 Cool = (Side ? G.RedReady : G.Ready)[Set.Skill()] - G.Tick;
+        if (Uses >= 0) Status += FString::Printf(TEXT("  剩余 %d 次"), Uses);
+        if (G.Tick >= 0 && Cool > 0) Status += FString::Printf(TEXT("  冷却 %.1f 秒"), Cool * BattleTime::Seconds);
+    }
+    ColoredLine({{SlotLabel(EquipmentSlot), SlotInk(EquipmentSlot)}, {Status, L::White}}, Mid, Y + 51, 15, Width - 146);
+    Box(X + 12, Y + 71, Width - 24, 1, Edge);
+    float Top = Y + 81;
+    auto DrawLines = [&](const TArray<FLine>& Lines)
+    {
+        for (const auto& Line : Lines)
+        {
+            float Left = Mid - Line.Width / 2;
+            for (const auto& Run : Line.Runs)
+            {
+                DrawRun(Run, {}, Left, Top, FEquipmentDetails::Font, FEquipmentDetails::Step);
+                Left += Run.Width;
+            }
+            Top += FEquipmentDetails::Step;
+        }
+    };
+    DrawLines(EquipmentDetails.Effect);
+    if (const auto* Bonus = EquipmentDetails.Bonus)
+    {
+        Box(X + 12, Top + 9, Width - 24, 1, Edge);
+        const bool Complete = Bonus->Complete(Set);
+        ColoredLine({{Bonus->Name, Gold}, {Complete ? TEXT("已激活") : TEXT("集齐后激活"), Complete ? Green : Dim}},
+                    Mid, Top + 26, 16, Width - 32);
+        Top += 42;
+        DrawLines(EquipmentDetails.SetEffect);
     }
 }
 

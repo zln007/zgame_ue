@@ -70,7 +70,7 @@ int32 FBattle::BlastTarget(const FSoldier& U) const
     const auto& Spec = Card.Spec(U.Form);
     if (Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(U.Stars(Card))))
         for (int32 N : Here.Adjacent)
-            if (Tiles[N].IsEnemySkillBuilding(U.Side))
+            if (Tiles[N].IsEnemyBuilding(U.Side))
                 return N;
     return INDEX_NONE;
 }
@@ -90,7 +90,7 @@ bool FBattle::StartBlast(FSoldier& U, const FAIOrder& Order)
     else if (Order.Target.Kind == EAITarget::Building)
     {
         if (!Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(Stars)) ||
-            !Tiles[U.Cell].Adjacent.Contains(Target) || !Tiles[Target].IsEnemySkillBuilding(U.Side))
+            !Tiles[U.Cell].Adjacent.Contains(Target) || !Tiles[Target].IsEnemyBuilding(U.Side))
             return false;
     }
     else if (Order.Target.Kind != EAITarget::Unit || Target != U.Cell)

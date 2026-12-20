@@ -331,6 +331,12 @@ bool FBattle::Load(bool WithArt)
     Maps = Records(Data, TEXT("maps"));
     Towers = Records(Data, TEXT("towers"));
     if (!LoadTowerRoutes()) return false;
+    for (const auto& Route : TowerRoutes)
+        if (!HandConfig.TowerKindLimits.Contains(Route.Kind))
+        {
+            UE_LOG(LogTemp, Error, TEXT("Missing hand.xlsx tower limit for kind %d."), Route.Kind);
+            return false;
+        }
     Skills = Records(Data, TEXT("skills"));
     if (Skills.Num() != 3) return false;
     const auto Horn = Records(Skills[0], TEXT("effects"));
@@ -764,6 +770,7 @@ void FBattle::Start(int32 Map, int32 Seed, bool UseHand)
     RedAuto = true;
     Haste = Slow = RedHaste = BlueSlow = 0;
     NextSerial = 0;
+    NextTowerToken = 1;
     Army.Reset();
     Tiles.Reset();
     for (int32 I = 0; I < 3; ++I)
@@ -854,7 +861,7 @@ void FBattle::Start(int32 Map, int32 Seed, bool UseHand)
             Hands[S].Random.Initialize(Seed ^ (S ? 0x76f74a27 : 0x42d5ac19));
             for (int32 I = 0; I < HandConfig.Opening; ++I)
                 DrawCard(S);
-            Hands[S].TowerCredits = HandConfig.TowerQuota.Opening;
+            for (int32& Credits : Hands[S].TowerCredits) Credits = HandConfig.TowerQuota.Opening;
             for (int32 I = 0; I < HandConfig.MineQuota.Opening; ++I)
                 Hands[S].AddMine(Tick);
             continue;
@@ -919,7 +926,10 @@ FString FBattle::Build(int32 Side, int32 Cell, int32 Tower)
     Gold[Side] -= Cost;
     T.Marker = -1;
     if (M < 2)
+    {
         CreateSite(Side, Cell, M == 0 ? ESite::Mine : ESite::Tower, Tower, false);
+        if (M == 1) T.TowerState.SpentGold = Cost;
+    }
     else
     {
         const auto Odds = BuildOdds(Side, M);
@@ -958,7 +968,6 @@ void FBattle::CreateSite(int32 Side, int32 Cell, ESite Site, int32 Option, bool 
     T.Ruin = false;
     T.CampExpired = false;
     T.Site = Site;
-    if (HandMode && !GM && Site == ESite::Tower && GuardSerial == INDEX_NONE) --Hands[Side].TowerCredits;
     T.Level = 1;
     T.Timer = T.Cooldown = 0;
     T.PaidTick = INDEX_NONE;
@@ -969,6 +978,7 @@ void FBattle::CreateSite(int32 Side, int32 Cell, ESite Site, int32 Option, bool 
     T.TowerFocus = {};
     T.TowerState = {};
     T.TowerState.GuardSerial = GuardSerial;
+    if (Site == ESite::Tower && !T.Garrisoned()) T.TowerState.SaleToken = NextTowerToken++;
     T.Income = Site == ESite::Mine ? Mines[0]->GetIntegerField(TEXT("goldPerSecond")) + int32(Passive(Side, Equipment::EEffect::Pick)) : 0;
     T.HP = T.MaxHP = T.Garrisoned() ? HandConfig.GuardHP : Site == ESite::Camp ? Cards[Option].BuildingHP
                       : (Site == ESite::Mine ? Mines[0] : Towers[Option])->GetNumberField(TEXT("hp"));
@@ -1059,8 +1069,17 @@ bool FBattle::LoadTowerRoutes()
                    I, Root->GetIntegerField(TEXT("id")), Root->GetIntegerField(TEXT("trait")), Reason);
             return false;
         };
-        if (!TowerStats.AddDefaulted_GetRef().Load(Root))
+        auto& Stats = TowerStats.AddDefaulted_GetRef();
+        if (!Stats.Load(Root))
             return Reject(TEXT("Invalid or unsupported abilities. Check the tower/skill export and loaded client version."));
+        const auto& Abilities = Root->GetArrayField(TEXT("abilities"));
+        for (int32 Slot = 0; Slot < Abilities.Num(); ++Slot)
+        {
+            const auto& Row = Abilities[Slot]->AsObject();
+            auto& Ability = Slot ? Stats.Skills[Slot - 1] : Stats.Trait;
+            if (!ReadTipSpans(Row, Row->GetStringField(TEXT("detail")), Ability.Links, Ability.Spans))
+                return Reject(TEXT("Invalid tower ability link or value range."));
+        }
         if (!AI.ValidTowerTarget({Root->GetIntegerField(TEXT("seek"))}))
             return Reject(TEXT("Invalid tower target (seek)."));
         if (Root->GetIntegerField(TEXT("level")) != 1) continue;
@@ -1162,13 +1181,54 @@ FString FBattle::Upgrade(int32 Side, int32 Cell, int32 Branch)
     if (Next >= 0)
     {
         T.Tower = Next;
+        T.TowerState.SpentGold += Price;
+        T.TowerState.SaleToken = NextTowerToken++;
         StartTowerSkills(T, TowerStats[Next], Tick);
     }
     else
         T.Income = Row->GetIntegerField(TEXT("goldPerSecond")) + int32(Passive(Side, Equipment::EEffect::Pick));
     ++T.Level;
-    T.HP += Row->GetNumberField(TEXT("hp")) - T.MaxHP;
-    T.MaxHP = Row->GetNumberField(TEXT("hp"));
+    // The sniper branch has less health than its prerequisite. A paid upgrade cannot kill the tower.
+    const float NewMax = Row->GetNumberField(TEXT("hp"));
+    T.HP = NewMax < T.MaxHP ? T.HP * (NewMax / T.MaxHP) : T.HP + (NewMax - T.MaxHP);
+    T.MaxHP = NewMax;
+    return {};
+}
+
+void FTile::ClearSite()
+{
+    // Leave ownership, terrain, troops and movement reservations on the cell.
+    Site = ESite::Empty;
+    Card = BuiltTick = CampRule = CampStars = CampRefreshedUntil = PaidTick = INDEX_NONE;
+    HP = MaxHP = Timer = Cooldown = 0;
+    Tower = Income = PaidGold = 0;
+    Level = 1;
+    TowerFocus = {};
+    TowerState = {};
+}
+
+int32 FBattle::TowerRefund(int32 Side, int32 Cell) const
+{
+    if (Tick < 0 || Winner != -2 || (Side != 0 && Side != 1) || !Tiles.IsValidIndex(Cell))
+        return INDEX_NONE;
+    const auto& T = Tiles[Cell];
+    if (T.Side != Side || T.Site != ESite::Tower || T.HP <= 0 || T.Garrisoned() || !T.TowerState.SaleToken)
+        return INDEX_NONE;
+    // Round down once, after summing all payments for this tower.
+    return T.TowerState.SpentGold * 7 / 10;
+}
+
+FString FBattle::SellTower(int32 Side, int32 Cell, int32 SaleToken)
+{
+    const int32 Refund = TowerRefund(Side, Cell);
+    if (Refund < 0 || Tiles[Cell].TowerState.SaleToken != SaleToken)
+        return TEXT("防御塔已变化，请重新选择");
+    auto& T = Tiles[Cell];
+    // Only a regular construction lot gets its marker back. Hand credits refill on schedule.
+    if (!HandMode && !T.TowerState.GMPlaced) T.Marker = 1;
+    T.ClearSite();
+    T.PaidTick = Tick;
+    T.PaidGold = CreditGold(Side, Refund);
     return {};
 }
 
@@ -1498,8 +1558,9 @@ bool FBattle::RollSkill(int32 SourceSide, float Chance)
 
 float FBattle::Strike(int32 Target, float Power, float DefenseScale, const FSoldier* Attacker, bool Critical,
                      int32 Source, bool Smite, const FMageSource* Spell, EMageHit Hit, EDamageKind Kind, int32 DelayMs,
-                     bool Tower)
+                     int32 TowerSkill)
 {
+    const bool Tower = TowerSkill != INDEX_NONE; // Zero denotes a tower's basic attack.
     auto& U = Army[Target];
     if (U.HP <= 0 || U.Invincible(Tick))
         return 0;
@@ -1576,6 +1637,8 @@ float FBattle::Strike(int32 Target, float Power, float DefenseScale, const FSold
             ++Kills[1 - U.Side];
         if (Reap)
             ReapedSouls.Add({ContactMs, U.Serial, U.Cell, U.Side, U.Slot, InstantDeath});
+        if (Smite && TowerSkill == 3013)
+            Impacts.Last().InstantDeath = true;
         RecordDeath(U, ContactMs);
     }
     return Amount;
@@ -1627,14 +1690,15 @@ FBattle::FBuffIcons FBattle::BuffIcons(const FSoldier& U, int32 AtMs) const
         Add(104);
     if (U.Infection.Active(Tick))
         Add(105);
-    if (U.TowerDebuffs.AgeUntil > 0 && Tick < U.TowerDebuffs.AgeUntil)
+    if (U.TowerDebuffs.Aged(Tick))
         Add(106);
     if (U.Diseased(Tick))
         Add(107);
     if (U.Sealed(Tick))
         Add(118);
-    if (U.Fear.Active(Tick))
-        Add(120);
+    if (const auto* Fear = Buffs.Find(120); Fear && !Fear->Sprite.IsEmpty() &&
+        (U.Fear.Active(Tick) || TowerAuras(U).BellFear.FromAura()))
+        Icons.AddUnique(Fear);
     if (FortuneTicks(U.Side) > 0)
         Add(121);
     return Icons;
@@ -1911,7 +1975,9 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
             return E::None;
         }
         U.Cooldown = C.Interval;
-        if (U.Fear.Active(Tick) && RollSkill(U.Fear.SourceSide, U.Fear.Chance))
+        const auto Bonuses = Auras(U);
+        const auto Fear = Bonuses.FearOn(U, Tick);
+        if (Fear.Active(Tick) && RollSkill(Fear.SourceSide, Fear.Chance))
         {
             // Spend this swing once. Do not roll again on every decision tick.
             U.Fear.MissedAt = Tick;
@@ -1934,7 +2000,6 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
         if (C.Sonic(Stars))
             U.PlaySkill(4, Tick);
         const bool Crit = Random.FRand() < C.CritChance(Stars);
-        const auto Bonuses = Auras(U);
         const float Attack = EffectiveAttack(U, Bonuses, Charged && !Fortified, Target && !Fortified ? Target->JobId : 0);
         const float Hit = Attack * (Crit ? 1.5f : 1.f);
         const bool Sword = U.Angel.Sword(Tick);
@@ -2130,7 +2195,9 @@ void FBattle::StrikeSkillBuilding(const FMageSource& Owner, int32 Slot, int32 Ce
     const auto& Body = Cards[Owner.Card].Spec(Owner.Form);
     auto& Tile = Tiles[Cell];
     // Recheck the current occupant. Projectiles can outlive the caster or the original building.
-    if (!Body.CanDamageBuildings(Slot) || !Tile.IsEnemySkillBuilding(Owner.Side) || Power <= 0)
+    const bool Blast = Body.Bomber.Enabled() && (Slot == FBomberRules::Blast || Slot == FBomberRules::Upgrade);
+    const bool ValidTarget = Blast ? Tile.IsEnemyBuilding(Owner.Side) : Tile.IsEnemySkillBuilding(Owner.Side);
+    if (!Body.CanDamageBuildings(Slot) || !ValidTarget || Power <= 0)
         return;
     const float Amount = DamageBuilding(Tile, Power, Kind);
     Reports[Owner.Side][Owner.Card].Record(Tick, Amount);
@@ -2139,7 +2206,7 @@ void FBattle::StrikeSkillBuilding(const FMageSource& Owner, int32 Slot, int32 Ce
     Event.SourceCard = Owner.Card;
     Event.SourceForm = Owner.Form;
     Event.MageHit = Hit;
-    Event.Blast = Body.Bomber.Enabled();
+    Event.Blast = Blast;
     Event.Blizzard = Body.Blizzard.Slot == Slot;
     Impact(Event, nullptr);
 }

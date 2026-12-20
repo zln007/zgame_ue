@@ -5,7 +5,7 @@ namespace ZGame
 {
 namespace
 {
-const FLinearColor IceBlue(.14f,.82f,1), Violet(.56f,.19f,1), Amber(1,.49f,.07f), Pale(1,.93f,.64f);
+const FLinearColor IceBlue(.14f,.82f,1), MageViolet(.56f,.19f,1), Amber(1,.49f,.07f), Pale(1,.93f,.64f);
 constexpr float Tau = 2 * PI;
 float Clamp01(float T) { return FMath::Clamp(T, 0.f, 1.f); }
 
@@ -67,7 +67,7 @@ void FMagePaint::Orb(FVector Source, FVector Target, float Scale, const FImpact&
         return;
     const bool Star = Hit.SourceForm == EUnitForm::Advanced;
     const FLinearColor Edge = Star ? FLinearColor(.012f,.075f,.61f) : FLinearColor(.22f,.013f,.61f);
-    const FLinearColor Light = Star ? IceBlue : Violet;
+    const FLinearColor Light = Star ? IceBlue : MageViolet;
     const FLinearColor Core = Star ? FLinearColor(.83f,1,1) : Pale;
     const FVector V = Target - Source;
     const FVector D = (X * V.Dot(X) + Y * V.Dot(Y)).GetSafeNormal(UE_SMALL_NUMBER, X);
@@ -190,7 +190,7 @@ void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScal
     const FVector R = X * FrontScale, U = Y * FrontScale;
     if (!First)
     {
-        Orbit(Glow, Foot, R * 34, U * 12.5, 0, Tau, .055f, Violet.CopyWithNewOpacity(.6f + .4f * T));
+        Orbit(Glow, Foot, R * 34, U * 12.5, 0, Tau, .055f, MageViolet.CopyWithNewOpacity(.6f + .4f * T));
         Orbit(Ink, Foot, R * 28, U * 10, 0, Tau, .04f, IceBlue);
         for (int32 I = 0; I < 6; ++I)
         {
@@ -198,7 +198,7 @@ void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScal
             const FVector Start = Foot + R * (24 * FMath::Cos(A)) + U * (8.5 * FMath::Sin(A));
             const FVector End = Foot + R * (24 * FMath::Cos(B)) + U * (8.5 * FMath::Sin(B));
             const FVector W = (End - Start).Cross(X.Cross(Y)).GetSafeNormal() * (.48f * FrontScale);
-            Ink.Quad(Start + W, End + W, End - W, Start - W, IceBlue, Violet);
+            Ink.Quad(Start + W, End + W, End - W, Start - W, IceBlue, MageViolet);
         }
         for (int32 I = 0; I < 8; ++I)
         {

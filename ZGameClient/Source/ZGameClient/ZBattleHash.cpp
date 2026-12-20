@@ -69,7 +69,7 @@ struct FStateDigest
 uint32 FBattle::StateHash() const
 {
     FStateDigest H;
-    H(MatchHash(HandMode), MapId, Tick, Winner, NextSerial, Random.GetCurrentSeed(), UnitRandom.GetCurrentSeed(),
+    H(MatchHash(HandMode), MapId, Tick, Winner, NextSerial, NextTowerToken, Random.GetCurrentSeed(), UnitRandom.GetCurrentSeed(),
       MeteorRandom.GetCurrentSeed(), Auto, RedAuto, Haste, RedHaste, BlueSlow, Slow);
     if (HandMode) H.List(SpecialPool);
     for (int32 I = 0; I < 3; ++I)
@@ -88,7 +88,8 @@ uint32 FBattle::StateHash() const
             for (int32 Id : Loadouts[Side].Ids) H(Id);
             for (int32 Kind : TowerSets[Side].Kinds) H(Kind);
             const auto& Hand = Hands[Side];
-            H(Hand.NextToken, Hand.Elapsed, Hand.TowerCredits, Hand.RecruitReady, Hand.Random.GetCurrentSeed(), Hand.Debt, Hand.HalfGold,
+            for (int32 Credits : Hand.TowerCredits) H(Credits);
+            H(Hand.NextToken, Hand.Elapsed, Hand.RecruitReady, Hand.Random.GetCurrentSeed(), Hand.Debt, Hand.HalfGold,
               Hand.GoldRushEnd, Hand.FortuneEnd, Hand.FreeCount, Hand.FreeEnd, Hand.Doubles, Hand.Gifts.Num());
             for (const auto& C : Hand.Gifts) H(C.Card, C.Level, C.Special);
             H(RecentLosses[Side].Num());
@@ -111,8 +112,8 @@ uint32 FBattle::StateHash() const
         if (T.Site == ESite::Tower)
         {
             const auto& State = T.TowerState;
-            H(State.Souls, State.ReadyAt[0], State.ReadyAt[1], State.LaserStart, State.LaserAdvance,
-              State.AttackSpeed.Percent, State.AttackSpeed.Until);
+            H(State.SpentGold, State.SaleToken, State.Souls, State.ReadyAt[0], State.ReadyAt[1],
+              State.LaserStart, State.LaserAdvance, State.AttackSpeed.Percent, State.AttackSpeed.Until);
         }
         if (T.TowerState.GMPlaced) H(T.TowerState.GMPlaced);
         if (T.Garrisoned()) H(T.TowerState.GuardSerial);
@@ -131,6 +132,7 @@ uint32 FBattle::StateHash() const
         H(U.StoneStart, U.StoneUntil, U.StoneReady);
         const auto& D = U.TowerDebuffs;
         H(D.RootUntil, D.FrogUntil, D.FrogMove, D.SlowUntil, D.SlowMul, D.AgeUntil, D.AgeMul);
+        if (D.AgeUntil > 0) H(D.AgeAttackMul);
         H.List(D.AgeEnds);
         for (int32 Slot = 1; Slot <= 6; ++Slot)
             if (U.CastDuration[Slot]) H(Slot, U.CastDuration[Slot]);

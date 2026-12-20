@@ -10,14 +10,17 @@ const content = path.join(__dirname, '../Content/B');
 const surfaces = {cloister:[2048,682], paving:[1024,1024], ice:[512,512], water:[512,512],
                   lava:[512,512], marsh:[512,512], column:[192,576], rubble:[512,170],
                   marsh_skull:[36,32], marsh_skull_sunk:[36,32]};
-const buildings = ['tower_343','guard_tower','keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','crypt_lv2','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
+const buildings = ['guard_tower','keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','crypt_lv2','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
                    'necromancer','necromancer_lv2','grim_reaper',
                    'sanctum_lv2','stables','stables_lv2','archery','archery_lv2','belfry','bastion','orb','lantern','ossuary','ossuary_lv2','roost','roost_lv2','blood_manor','blood_manor_lv2',
                    'nighthall','nighthall_lv2','pagoda','pagoda_lv2','cathedral','cathedral_lv2','belfry_ghost_graveyard','belfry_ghost_graveyard_lv2'];
 const masters = {
+  tower_120: 'archer_towers_v6/masters/tower_120.png',
+  tower_130: 'archer_towers_v6/masters/tower_130.png',
   tower_141: 'thorn_vine_141_v1/masters/tower_141.png',
   tower_142: 'sniper_tower_142_v2/masters/tower_142.png',
-  tower_343: 'black_hole_tower_v1/tower_343.png',
+  tower_410: 'sentry_towers_v2/masters/tower_410.png',
+  tower_430: 'sentry_towers_v2/masters/tower_430.png',
   guard_tower: 'guard_tower_v1/guard_tower.png',
   grim_reaper: 'grim_reaper_lv1_v3/grim_reaper.png',
   pagoda: 'pagoda_lv1_v4/pagoda_source.png',
@@ -30,9 +33,12 @@ const masters = {
   nighthall_lv2: 'nighthall_lv2_v1/nighthall_lv2_source.png',
 };
 for (const kind of [1, 2, 3, 4, 5]) {
-  for (const suffix of [10, 20, 30, 41, 42]) {
+  const forms = kind === 3 ? [10, 20, 30, 41, 42, 43] : [10, 20, 30, 41, 42];
+  for (const suffix of forms) {
     const directory = kind === 1 ? 'archer_towers_v5/masters'
-      : kind === 2 && suffix !== 10 ? 'cannon_towers_v2/masters' : 'towers_p0';
+      : kind === 2 && suffix !== 10 ? 'cannon_towers_v2/masters'
+      : kind === 3 ? 'magic_towers_v2/masters'
+      : kind === 5 ? 'bone_towers_v2/masters' : 'towers_p0';
     const key = 'tower_' + (kind * 100 + suffix);
     buildings.push(key);
     masters[key] ??= directory + '/' + key + '.png';
@@ -69,8 +75,10 @@ async function exportTexture(name, check) {
     const sprite = registration
       ? sharp(source).extract(registration.crop)
       : sharp(source).trim({threshold:12,background:'#00000000'});
+    // Leave room for the sentry roof and six pixels of growth per bone tower upgrade.
+    const maxHeight = {tower_410: 220, tower_510: 232, tower_520: 238}[name] ?? 244;
     const {data,info} = await sprite
-      .resize(244,244,{fit:'inside',withoutEnlargement:true}).png().toBuffer({resolveWithObject:true});
+      .resize(244,maxHeight,{fit:'inside',withoutEnlargement:true}).png().toBuffer({resolveWithObject:true});
     const left = Math.floor((width-info.width)/2), top = 248-info.height;
     const layers = [{input:data, left, top}];
     if (registration?.extra && name.endsWith('_lv2')) {
@@ -105,6 +113,7 @@ async function exportTexture(name, check) {
   const check = process.argv.includes('--check');
   const input = process.argv.slice(2).filter(name => name !== '--check');
   const names = input.length ? input : check ? buildings : [...Object.keys(surfaces), ...buildings];
-  if (check) assert(names.every(name => buildings.includes(name)), '--check accepts building names only');
+  if (check) assert(names.every(name => buildings.includes(name) || name === 'marsh_skull' || name === 'marsh_skull_sunk'),
+    '--check accepts buildings and the two native marsh skull sprites');
   for (const name of names) await exportTexture(name, check);
 })();

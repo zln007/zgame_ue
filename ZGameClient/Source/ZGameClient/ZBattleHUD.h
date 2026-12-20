@@ -12,7 +12,11 @@ enum class EZTitleArt : uint8
 {
     Classic,
     Dusk,
-    Abyss,
+    Siege,
+    Breach,
+    Sortie,
+    Clash,
+    Legion,
     Count
 };
 
@@ -73,7 +77,6 @@ enum class EZAction : uint8
     CancelSwap,
     SelectMap,
     TowerList,
-    Bonds,
     Detail,
     Pause,
     Speed,
@@ -91,6 +94,7 @@ enum class EZAction : uint8
     Build,
     TowerChoice,
     Improve,
+    SellTower,
     Cast,
     Follow,
     Close,
@@ -188,6 +192,11 @@ class AZBattleHUD : public AHUD
     bool Online() const { return Match && Match->Link.IsValid(); }
     bool Watching() const { return Match && Match->Playback; }
     int32 MySide() const { return Online() ? Match->Link->Side() : 0; }
+    float ResultAge() const { return Clock - ResultShownAt; }
+    bool PressingResult(EZAction Action) const
+    {
+        return Down && !Dragging && !IgnoreClick && First.Action == Action && First.Contains(Pointer);
+    }
     int32 PickedToken = INDEX_NONE;
     ZGame::FTowerLoadout TowerPresets[3];
     int32 TowerPage = 0;
@@ -201,11 +210,17 @@ class AZBattleHUD : public AHUD
     int32 SpecialFocus = 0;
     FZScroll SpecialGrid;
     bool ShowCardOdds = false;
-    EZTitleArt TitleArt = EZTitleArt::Classic;
+    EZTitleArt TitleArt = EZTitleArt::Clash;
+    // One batch per roster slot, then maps, loadout and shared controls.
+    int32 LobbyBatches() const { return EditingDeck().Num() + 3; }
+    bool LoadingLobby() const { return Pane == TitlePane && LobbyBatch < LobbyBatches(); }
+    float LobbyProgress() const { return float(LobbyBatch) / LobbyBatches(); }
     static constexpr int32 BattleLobby = 4, EquipmentPane = 7;
     static constexpr int32 DualFilter = 3, SetFilter = 4;
     int32 EquipmentRank = 1, SetTip = 0;
     bool AimDeathBook = false;
+    int8 PassiveSlot = INDEX_NONE;
+    int32 InspectedEquipmentSlot() const;
     // The catalog only previews. Only a slot click in BattleLobby opens the picker.
     int32 EquipmentFocus = 0, EquipmentFilter = 0, ChosenSlot = INDEX_NONE;
     FZScroll EquipmentGrid;
@@ -262,7 +277,7 @@ class AZBattleHUD : public AHUD
     bool InspectingCard() const { return InBattle && Pane == 5; }
     FZUnitInspection UnitInspection() const;
     bool ReportOpen = false;
-    float SpecialPoolShownAt = -1;
+    float SpecialPoolShownAt = -1, SpecialPoolExitAt = -1;
     int32 ChestToken = INDEX_NONE, MarketMask = 0;
     int32 PairSource = INDEX_NONE, PairTarget = INDEX_NONE;
     int32 FirstChoice(int32 Token) const { return Token == PairSource ? PairTarget : INDEX_NONE; }
@@ -305,6 +320,8 @@ class AZBattleHUD : public AHUD
 
   private:
     UPROPERTY(Transient) TMap<FString, TObjectPtr<UTexture2D>> Images;
+    int32 LobbyBatch = 0;
+    void PreloadLobbyBatch();
     TArray<FString> DetailBackgrounds;
     TArray<int32> Decks[3];
     friend class UZLandscapeUI;
@@ -315,6 +332,8 @@ class AZBattleHUD : public AHUD
     float PinchTarget = 0;
     bool Down = false, Dragging = false, Panning = false, Preview = false;
     float PressTime = 0;
+    bool CanInspectHand() const;
+    bool HoldingCard(EZAction Action) const;
     FZHit First;
     FZScroll* DragList = nullptr;
     FZScroll* ScrollAt(FVector2D Point);
@@ -338,7 +357,7 @@ class AZBattleHUD : public AHUD
     void OpenMatchClock();
     TSharedPtr<ZGame::FBattle> LobbyState;
     int32 LobbyMap = INDEX_NONE;
-    bool Finished = false;
+    float ResultShownAt = -1;
     bool CanPickSite() const;
     bool HasMarker(int32 Cell) const;
     int32 MinTowerPrice = MAX_int32;

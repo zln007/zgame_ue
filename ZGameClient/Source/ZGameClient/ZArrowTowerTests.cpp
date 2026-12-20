@@ -72,9 +72,11 @@ bool FZArrowTowerTest::RunTest(const FString&)
         if (!TestTrue(TEXT("Only the special tower is deployed, even at zero regular credits"),
             G.PlayCard(Side, 4, At).IsEmpty() && !Hand.Find(4) && G.Gold[Side] == 500 - Cost &&
             T.Garrisoned() && T.HP == G.HandConfig.GuardHP && AbbeySite(G, T) == GuardTowerArt &&
-            G.Army.Num() == 1 && G.TowerGuard(T) == &G.Army[0] && !Hand.TowerCredits &&
-            !G.TowerStatus(Side, 1).Count && !G.Upgrade(Side, At).IsEmpty() && !G.CanMoveSite(Side, At, INDEX_NONE))) return false;
+            G.Army.Num() == 1 && G.TowerGuard(T) == &G.Army[0] && !Hand.TowerCredits[0] &&
+            !G.TowerStatus(Side).TotalCount && !G.Upgrade(Side, At).IsEmpty() && !G.CanMoveSite(Side, At, INDEX_NONE))) return false;
         const int32 Serial = G.Army[0].Serial;
+        TestTrue(TEXT("The garrisoned card cannot be sold as a regular tower"),
+            G.TowerRefund(Side, At) == INDEX_NONE && !G.SellTower(Side, At, T.TowerState.SaleToken).IsEmpty());
         TestTrue(TEXT("Tower life and armor replace troop stats, no recall or movement"),
             G.MaxHP(G.Army[0]) == T.MaxHP && G.Army[0].HP == T.HP && G.Armor(G.Army[0]) == G.HandConfig.GuardDefense &&
             !G.MoveRate(G.Army[0]) && !G.CanAimUnit(Side, ESpecialEffect::Recall, G.Army[0]));
@@ -110,7 +112,6 @@ bool FZArrowTowerTest::RunTest(const FString&)
         if (!Side) TestTrue(TEXT("Sniper pierce and soldier damage survive garrisoning"),
             Hit.PierceShot && FMath::IsNearlyEqual(Hit.Amount, G.EffectiveAttack(G.Army[0], false, G.Cards[Warrior].JobId) *
                 (Hit.Critical ? 1.5f : 1.f)));
-        G.Hands[1 - Side].TowerCredits = 1;
         const int32 Other = T.Adjacent[0];
         if (!G.GMBuild(1 - Side, Other, ESite::Tower, G.TowerRoot(1)).IsEmpty()) return false;
         G.Step();

@@ -211,9 +211,11 @@ bool FZAngelTest::RunTest(const FString&)
     Add(1008, 0, 0, true);
     Add(1001, 0, 1).HP = 20;
     Add(2002, 1, 1);
+    const float UndeadHP = G.Army[2].HP;
+    const float SeraphPulse = 50.f + Card.AdvancedSpec.Knowledge;
     Through(Release + BattleTime::Hz);
     TestTrue(TEXT("Seraph's field heals and damages on the same pulse"),
-             G.Army[1].HP == 106 && G.Army[2].HP == 134);
+             G.Army[1].HP == 20 + SeraphPulse && G.Army[2].HP == UndeadHP - SeraphPulse);
     Reset(4);
     G.Programs[0].Add(1008, FAIProgram{});
     Add(1008, 0, 0, true);

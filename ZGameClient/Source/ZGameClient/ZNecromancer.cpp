@@ -18,22 +18,9 @@ bool FNecromancerRules::Load(const FRow& Row)
     PoisonTicks = BattleTime::FromSeconds(R.GetNumberField(TEXT("poisonSeconds")));
     PoisonFraction = R.GetNumberField(TEXT("poisonMaxHpPercent")) / 100.;
     KingCooldown = BattleTime::FromSeconds(R.GetNumberField(TEXT("kingCooldown")));
-    BondReduction = BattleTime::FromSeconds(R.GetNumberField(TEXT("bondSeconds")));
-    for (const auto& Item : R.GetArrayField(TEXT("bondUnits")))
-        BondUnits.Add(Item->AsNumber());
     return Range > 0 && RaiseCooldown > 0 && CurseCooldown > 0 && Duration > 0 && DefenseDown > 0 &&
            BlastMultiplier > 0 && BlastCooldown > 0 && PoisonTicks > 0 && PoisonFraction > 0 && PoisonFraction <= 1 &&
-           DefenseDown <= 1 && KingCooldown > 0 && BondReduction >= 0 && BondUnits.Contains(2006);
-}
-
-int32 FBattle::NecromancerCooldown(int32 Side, const FNecromancerRules& Rules, int32 Slot) const
-{
-    const int32 Base = Slot == Rules.Raise ? Rules.RaiseCooldown : Slot == Rules.Curse ? Rules.CurseCooldown :
-                       Slot == Rules.Blast ? Rules.BlastCooldown : Slot == Rules.King ? Rules.KingCooldown : 0;
-    for (int32 Id : Rules.BondUnits)
-        if (!Deck[Side].ContainsByPredicate([&](int32 I) { return Cards[I].Id == Id; }))
-            return Base;
-    return FMath::Max(0, Base - Rules.BondReduction);
+           DefenseDown <= 1 && KingCooldown > 0;
 }
 
 int32 FBattle::SummonCell(int32 Side, int32 Cell) const
@@ -101,7 +88,7 @@ bool FBattle::TryNecromancerCast(FSoldier& U, const FAIOrder& Order)
             return true;
         }
         Slot = Rules.Raise;
-        Cast.RaiseReady = StartCooldown(U, Slot, NecromancerCooldown(U.Side, Rules, Slot));
+        Cast.RaiseReady = StartCooldown(U, Slot, Rules.RaiseCooldown);
     }
     const bool Curse = Tick >= Cast.CurseReady && Spec.AllowsCast(Rules.Curse, Stars, Order);
     const bool Blast = Tick >= Cast.BlastReady && Spec.AllowsCast(Rules.Blast, Stars, Order);
@@ -119,7 +106,7 @@ bool FBattle::TryNecromancerCast(FSoldier& U, const FAIOrder& Order)
         {
             Slot = CurseTarget ? Rules.Curse : Rules.Blast;
             int32& ReadyTick = CurseTarget ? Cast.CurseReady : Cast.BlastReady;
-            ReadyTick = StartCooldown(U, Slot, NecromancerCooldown(U.Side, Rules, Slot));
+            ReadyTick = StartCooldown(U, Slot, CurseTarget ? Rules.CurseCooldown : Rules.BlastCooldown);
         }
     }
     if (!Slot && Tick >= Cast.KingReady && Spec.AllowsCast(Rules.King, Stars, Order) &&
@@ -127,7 +114,7 @@ bool FBattle::TryNecromancerCast(FSoldier& U, const FAIOrder& Order)
     {
         Slot = Rules.King;
         Cell = U.Cell;
-        Cast.KingReady = StartCooldown(U, Slot, NecromancerCooldown(U.Side, Rules, Slot));
+        Cast.KingReady = StartCooldown(U, Slot, Rules.KingCooldown);
     }
     if (!Slot)
         return false;

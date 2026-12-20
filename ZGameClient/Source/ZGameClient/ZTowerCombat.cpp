@@ -84,21 +84,22 @@ bool FTowerStats::Load(const FRow& Row)
         int32 Required = 0, CD = INDEX_NONE;
         switch (A.Id)
         {
-            case 3001: case 3065: Required = 1; break;
+            case 3001: case 3014: case 3065: case 3069: Required = 1; break;
             case 3002: break;
             case 3003: case 3060: case 3070: case 3011: case 3021: case 3033: case 3063: case 3066: case 3067:
                 Required = 2; break;
             case 3071: Required = 1; CD = 0; break;
-            case 3012: case 3014: case 3031: case 3032: case 3062: case 3069:
+            case 3012: case 3031: case 3032: case 3062:
                 Required = 2; CD = 1; break;
             case 3034: Required = 3; CD = 1; break;
-            case 3013: case 3022: case 3061: case 3064: case 3068:
+            case 3013: Required = 4; CD = 2; break;
+            case 3022: case 3061: case 3064: case 3068:
                 Required = 3; CD = 2; break;
             case 3023: Required = 1; break;
             case 3024: Required = 3; break;
             default: return false;
         }
-        if (N < Required || ((A.Id == 3068 || A.Id == 3069) && B < 1) ||
+        if (N < Required || (A.Id == 3068 && B != 2) || (A.Id == 3069 && (N != 1 || B != 1)) ||
             (A.Id == 3063 && A.TargetJob < 1)) return false;
         if (CD != INDEX_NONE)
         {
@@ -181,10 +182,14 @@ FBattle::FAuras FBattle::TowerAuras(const FSoldier& Unit) const
         const auto& Stats = TowerStats[T.Tower];
         if (T.Side != Unit.Side)
         {
-            // Gravity is a passive with its own range, independent of the inherited friendly aura.
+            if (Unit.HP <= 0 || Unit.Invincible(Tick)) continue;
+            // Enemy auras follow occupied cells, never the next reserved step.
             const auto* Gravity = Stats.Skill(3070);
-            if (Gravity && !Unit.Invincible(Tick) && Distance(I, Unit.Cell) <= Gravity->Param[0])
+            if (Gravity && Distance(I, Unit.Cell) <= Gravity->Param[0])
                 Bonus.Gravity = FMath::Max(Bonus.Gravity, Gravity->Param[1] * .01f);
+            const auto* Wail = Stats.Skill(3069);
+            if (Wail && Distance(I, Unit.Cell) <= Wail->Param[0] && Wail->Buff[0] * .01f > Bonus.BellFear.Chance)
+                Bonus.BellFear = {INDEX_NONE, Wail->Buff[0] * .01f, T.Side, INDEX_NONE, Unit.Fear.MissedAt};
             continue;
         }
         const int32 Radius = TowerAuraRadius(T);
@@ -280,11 +285,11 @@ struct FTowerCombat
         return Event.FlightMs();
     }
 
-    float Damage(int32 Index, float Power, EDamageKind Kind, int32 Delay, bool Execute = false,
+    float Damage(int32 Index, float Power, EDamageKind Kind, int32 Delay, int32 Skill, bool Execute = false,
                  float ArmorScale = 1.f, bool Critical = false) const
     {
         return G.Strike(Index, Power, Kind == EDamageKind::Magic ? .8f : ArmorScale, nullptr, Critical, Cell,
-                        Execute, nullptr, EMageHit::None, Kind, Delay, true);
+                        Execute, nullptr, EMageHit::None, Kind, Delay, Skill);
     }
 
     void Laser() const
@@ -312,11 +317,12 @@ struct FTowerCombat
         for (int32 At = Cell + Step; G.LaserCovers(Cell, At); At += Step)
         {
             const auto& T = G.Tiles[At];
-            // A castle takes no damage, but does not stop the beam.
-            if (T.IsDamageableStructure())
+            // The beam crosses every tile. Soldiers can share a tile with the other side.
+            if (T.IsEnemySkillBuilding(Side))
                 Shots.Add({Cell, At, 0, Power, EDamageKind::Physical});
             for (int32 J : T.Occupants)
-                Damage(J, Power, EDamageKind::Physical, 0);
+                if (G.Army[J].Side == 1 - Side)
+                    Damage(J, Power, EDamageKind::Physical, 0, 3024);
         }
     }
 
@@ -353,7 +359,7 @@ struct FTowerCombat
             if (Kind != EDamageKind::NonPhysical) break;
         }
         const bool Physical = Kind == EDamageKind::Physical;
-        const auto Target = G.PickTowerTarget(Cell, Hostiles, Physical, Ground);
+        const auto Target = G.PickTowerTarget(Cell, Hostiles, Range, Physical, Ground);
         if (Target.Cell == INDEX_NONE) return;
         const int32 Delay = Cue(0, Target.Cell, Target.Index);
         // 0 = a single entity, 1 = its entire hex, 2 = that hex and its neighbours.
@@ -372,7 +378,7 @@ struct FTowerCombat
                 Power *= Row->GetNumberField(TEXT("bonusMul"));
             if (Pierce && G.Cards[U.Card].JobId == Pierce->TargetJob)
                 Power *= 1 + Pierce->Param[1] * .01f;
-            if (Damage(J, Power, Kind, Delay, false, Pierce ? 1 - Pierce->Param[0] * .01f : 1.f, Critical) > 0)
+            if (Damage(J, Power, Kind, Delay, 0, false, Pierce ? 1 - Pierce->Param[0] * .01f : 1.f, Critical) > 0)
                 OnHit(U, Delay);
         }
         for (int32 Other : Hostiles)
@@ -401,16 +407,17 @@ struct FTowerCombat
         }
         if (Best < 0) return false;
         auto& Chosen = G.Army[Best];
+        const float Amount = Attack * A.Param[0];
         Cue(A.Id, Chosen.Cell, Shield ? Best : INDEX_NONE);
         if (Shield)
-            Chosen.Ward = {A.Param[0], A.Param[0], Now + A.Ticks(1)};
+            Chosen.Ward = {Amount, Amount, Now + A.Ticks(1)};
         else
             for (int32 I : G.Tiles[Chosen.Cell].Occupants)
             {
                 auto& U = G.Army[I];
                 if (U.Side != Side || U.HP <= 0 || U.OnTower()) continue;
                 CleanseOne(U, Now);
-                G.Heal(U, A.Param[0]);
+                G.Heal(U, Amount);
             }
         return true;
     }
@@ -439,34 +446,13 @@ struct FTowerCombat
         const int32 Last = Targets[N - 1];
         const int32 Delay = Cue(A.Id, G.Army[Last].Cell, Last);
         for (int32 J = 0; J < N; ++J)
-            Damage(Targets[J], Attack * A.Param[1], EDamageKind::Physical, Delay);
-    }
-
-    void Volley(const FTowerAbility& A) const
-    {
-        Site.TowerState.Souls = 0;
-        int32 Next = 0;
-        for (int32 Shot = 0; Shot < int32(A.Param[0]); ++Shot)
-        {
-            bool Found = false;
-            for (int32 N = 0; N < G.Army.Num(); ++N)
-            {
-                const int32 J = Next;
-                Next = (Next + 1) % G.Army.Num();
-                const auto& U = G.Army[J];
-                if (!CanHit(U) || G.Distance(Cell, U.Cell) > Range) continue;
-                Damage(J, A.Param[1], EDamageKind::Magic, Cue(A.Id, U.Cell, J));
-                Found = true;
-                break;
-            }
-            if (!Found) break;
-        }
+            Damage(Targets[J], Attack * A.Param[1], EDamageKind::Physical, Delay, A.Id);
     }
 
     bool BlackHole() const
     {
         // Target preferences still apply. Never offer buildings as the centre of this spell.
-        const auto Pick = G.PickTowerTarget(Cell, {}, false, Ground);
+        const auto Pick = G.PickTowerTarget(Cell, {}, Range, false, Ground);
         if (Pick.Cell == INDEX_NONE) return false;
         Cue(3071, Pick.Cell);
         const int32 Contact = Now * BattleTime::Ms;
@@ -489,47 +475,48 @@ struct FTowerCombat
         if (A.Id == 3061 || A.Id == 3062) return Support(A);
         auto& Souls = Site.TowerState.Souls;
         const auto& P = A.Param;
-        if (A.Id == 3031)
+        if ((A.Id == 3066 && Souls < Stats.Trait.Param[0]) || (A.Id == 3068 && Souls < P[0])) return false;
+        if (A.Id == 3013 || A.Id == 3031 || A.Id == 3066)
         {
             // A unit-only spell must not break a basic attack's lock on a building.
+            const bool Snipe = A.Id == 3013;
             const auto Focus = Site.TowerFocus;
-            const auto Pick = G.PickTowerTarget(Cell, {}, false, Ground);
+            const auto Pick = G.PickTowerTarget(Cell, {}, A.CastRange(Range), Snipe, Ground);
             if (Focus.Kind == EAITarget::Building) Site.TowerFocus = Focus;
             if (Pick.Index == INDEX_NONE) return false;
-            const bool Execute = G.Cards[G.Army[Pick.Index].Card].Rank <= 2;
-            Damage(Pick.Index, Attack * P[0], EDamageKind::Magic, Cue(A.Id, Pick.Cell, Pick.Index), Execute);
+            if (A.Id == 3066)
+            {
+                // One AI decision for the whole volley. Strike ignores further hits after death.
+                Souls = 0;
+                for (int32 Shot = 0; Shot < int32(P[0]); ++Shot)
+                    Damage(Pick.Index, Attack * P[1], EDamageKind::Magic, Cue(A.Id, Pick.Cell, Pick.Index), A.Id);
+                return true;
+            }
+            const int32 Rank = G.Cards[G.Army[Pick.Index].Card].Rank;
+            // The Fortune card guarantees soldier skills only, never a tower execution.
+            const bool Execute = (Rank == 1 || Rank == 2) && (!Snipe || G.Random.FRand() < P[1] * .01f);
+            Damage(Pick.Index, Attack * P[0], Snipe ? EDamageKind::Physical : EDamageKind::Magic,
+                   Cue(A.Id, Pick.Cell, Pick.Index), A.Id, Execute);
             return true;
         }
-        if ((A.Id == 3066 && Souls < Stats.Trait.Param[0]) || (A.Id == 3068 && Souls < P[0])) return false;
-        const bool Physical = A.Id == 3013 || A.Id == 3014 || A.Id == 3022 || A.Id == 3064;
-        const bool GroundOnly = A.Id == 3012 || A.Id == 3069;
-        const int32 Radius = A.Id == 3069 ? A.Scope - 1 : Range;
+        const bool Physical = A.Id == 3022 || A.Id == 3064;
+        const bool GroundOnly = A.Id == 3012;
         int32 Best = INDEX_NONE;
-        float BestScore = -MAX_flt;
+        int32 BestDistance = Range + 1;
         for (int32 I = 0; I < G.Army.Num(); ++I)
         {
             const auto& U = G.Army[I];
             if (!CanHit(U, Physical, GroundOnly)) continue;
             const int32 D = G.Distance(Cell, U.Cell);
-            if (D > Radius || (A.Id == 3034 && G.Cards[U.Card].Rank >= LegendaryRank)) continue;
-            const float Score = A.Id == 3013 ? U.HP : -D;
-            if (Score > BestScore)
-            {
-                Best = I;
-                BestScore = Score;
-            }
+            if (D >= BestDistance || (A.Id == 3034 && G.Cards[U.Card].Rank >= LegendaryRank)) continue;
+            Best = I;
+            BestDistance = D;
         }
         if (Best < 0) return false;
         auto& Target = G.Army[Best];
-        const int32 Center = A.Id == 3069 ? Cell : Target.Cell;
+        const int32 Center = Target.Cell;
         switch (A.Id)
         {
-        case 3013:
-        {
-            const bool Execute = G.Cards[Target.Card].Rank <= 2 && G.RollSkill(Side, P[1] * .01f);
-            Damage(Best, Attack * P[0], EDamageKind::Physical, Cue(A.Id, Center, Best), Execute);
-            return true;
-        }
         case 3022:
         {
             const auto& Ring = G.Tiles[Center].Adjacent;
@@ -541,7 +528,7 @@ struct FTowerCombat
                 const int32 Delay = Cue(A.Id, At);
                 for (int32 J : G.Tiles[At].Occupants)
                     if (CanHit(G.Army[J], true))
-                        Damage(J, P[1], EDamageKind::Physical, Delay);
+                        Damage(J, P[1], EDamageKind::Physical, Delay, A.Id);
             }
             return true;
         }
@@ -553,9 +540,6 @@ struct FTowerCombat
             return true;
         case 3064:
             PierceLine(A, Best);
-            return true;
-        case 3066:
-            Volley(A);
             return true;
         case 3068:
             Souls -= int32(P[0]);
@@ -575,9 +559,6 @@ struct FTowerCombat
                 D.RootUntil = FMath::Max(D.RootUntil, Now + A.Ticks(0));
                 U.InterruptCharge();
                 break;
-            case 3014:
-                Damage(J, Attack * P[0], EDamageKind::Physical, Delay);
-                break;
             case 3032:
             {
                 const int32 Until = Now + A.Ticks(0);
@@ -590,11 +571,9 @@ struct FTowerCombat
                 D.AgeEnds.Add(Now + A.Ticks(1));
                 D.AgeUntil = FMath::Max(D.AgeUntil, D.AgeEnds.Last());
                 D.AgeMul = 1 - A.Buff[0] * .01f;
+                D.AgeAttackMul = 1 - A.Buff[1] * .01f;
                 U.HP = FMath::Min(U.HP, G.MaxHP(U));
                 U.RevealHealth(Now);
-                break;
-            case 3069:
-                U.Fear = {Now + A.Ticks(0), A.Buff[0] * .01f, Side, Now * BattleTime::Ms};
                 break;
             }
         }

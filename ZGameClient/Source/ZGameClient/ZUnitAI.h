@@ -11,6 +11,7 @@ struct FAIRef
     static constexpr int32 And = 10001, Or = 10002;
     // ai_condition, ai_target and ai_action have separate ID spaces.
     static constexpr int32 CorpsesAtLeast = 30, CorpsesBelow = 31;
+    static constexpr int32 TargetIsTower = 32, TargetIsNotTower = 33;
     static constexpr int32 NearestEnemyUnit = 21, NearestEnemyMine = 22, NearestEnemyTower = 23,
                            NearestInvader = 24, EnemyCastle = 25, NearestInRadius = 26;
     static constexpr int32 Reclaim = 21, FocusAttack = 22;

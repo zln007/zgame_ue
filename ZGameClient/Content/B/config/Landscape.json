@@ -588,7 +588,7 @@
       "rank": 1,
       "faction": "human",
       "hp": 160,
-      "atk": 8,
+      "atk": 11,
       "interval": 1,
       "range": 1,
       "speed": 1.14,
@@ -711,10 +711,10 @@
         }
       ],
       "advStats": {
-        "hp": 160,
-        "atk": 8,
+        "hp": 195,
+        "atk": 12,
         "knowledge": 0,
-        "def": 3,
+        "def": 4,
         "moveSpeed": 1.14,
         "atkSpeed": 1,
         "crit": 5,
@@ -1079,7 +1079,7 @@
       "rank": 1,
       "faction": "human",
       "hp": 125,
-      "atk": 12,
+      "atk": 16,
       "interval": 1,
       "range": 1,
       "speed": 1.22,
@@ -1184,8 +1184,8 @@
         }
       ],
       "advStats": {
-        "hp": 125,
-        "atk": 12,
+        "hp": 140,
+        "atk": 20,
         "knowledge": 0,
         "def": 2,
         "moveSpeed": 1.22,
@@ -1495,8 +1495,8 @@
       "rank": 2,
       "faction": "human",
       "hp": 80,
-      "atk": 17,
-      "interval": 0.8333333333333334,
+      "atk": 25,
+      "interval": 0.7142857142857143,
       "range": 3,
       "speed": 1.3,
       "spawnInterval": 3,
@@ -1601,12 +1601,12 @@
       ],
       "advStats": {
         "hp": 80,
-        "atk": 17,
+        "atk": 31,
         "knowledge": 0,
         "def": 1,
         "moveSpeed": 1.3,
-        "atkSpeed": 1.2,
-        "crit": 10,
+        "atkSpeed": 1.4,
+        "crit": 15,
         "range": 3,
         "spawnInterval": 3,
         "campDuration": 17,
@@ -1932,8 +1932,8 @@
       "rank": 2,
       "faction": "human",
       "hp": 110,
-      "atk": 8,
-      "interval": 1.25,
+      "atk": 17,
+      "interval": 1,
       "range": 2,
       "speed": 1.22,
       "spawnInterval": 3.5,
@@ -2018,11 +2018,11 @@
       "advMats": 8,
       "advStats": {
         "hp": 110,
-        "atk": 8,
-        "knowledge": 14,
+        "atk": 19,
+        "knowledge": 19,
         "def": 1,
-        "moveSpeed": 1.22,
-        "atkSpeed": 0.8,
+        "moveSpeed": 1.35,
+        "atkSpeed": 1,
         "crit": 0,
         "range": 3,
         "spawnInterval": 3.5,
@@ -2045,7 +2045,7 @@
               "cellTarget": false,
               "monk": {
                 "effect": "ward",
-                "amount": 128,
+                "amount": 138,
                 "seconds": 10
               }
             },
@@ -2061,7 +2061,7 @@
               "cellTarget": false,
               "monk": {
                 "effect": "heal",
-                "amount": 28,
+                "amount": 38,
                 "count": 1,
                 "self": true,
                 "cleanse": true
@@ -2416,10 +2416,10 @@
       "rank": 3,
       "faction": "human",
       "hp": 150,
-      "atk": 20,
+      "atk": 38,
       "interval": 1,
       "range": 1,
-      "speed": 1.67,
+      "speed": 2.1,
       "spawnInterval": 4.5,
       "cap": 2,
       "sprite": "unit_archer",
@@ -2431,8 +2431,8 @@
       "defense": 1,
       "knowledge": 22,
       "critChance": 0.05,
-      "blastDamage": 90,
-      "blastDamage4": 135,
+      "blastDamage": 126,
+      "blastDamage4": 189,
       "bomber": {
         "attackMul": 2,
         "flatDamage": 50,
@@ -2477,17 +2477,17 @@
       "advMats": 12,
       "advStats": {
         "hp": 150,
-        "atk": 20,
+        "atk": 48,
         "knowledge": 22,
         "def": 1,
-        "moveSpeed": 1.67,
+        "moveSpeed": 2.35,
         "atkSpeed": 1,
         "crit": 5,
         "range": 1,
         "spawnInterval": 4.5,
         "campDuration": 15.5,
-        "blastDamage": 90,
-        "blastDamage4": 135,
+        "blastDamage": 146,
+        "blastDamage4": 219,
         "bomber": {
           "attackMul": 2,
           "flatDamage": 50,
@@ -2775,8 +2775,8 @@
       "rank": 3,
       "faction": "human",
       "hp": 300,
-      "atk": 28,
-      "interval": 1.1111111111111112,
+      "atk": 34,
+      "interval": 0.9523809523809523,
       "range": 1,
       "speed": 3.04,
       "spawnInterval": 5,
@@ -2832,12 +2832,12 @@
       "advCost": 12,
       "advMats": 30,
       "advStats": {
-        "hp": 300,
-        "atk": 28,
+        "hp": 345,
+        "atk": 37,
         "knowledge": 0,
         "def": 4,
         "moveSpeed": 3.81,
-        "atkSpeed": 0.9,
+        "atkSpeed": 1.05,
         "crit": 8,
         "range": 1,
         "spawnInterval": 5,
@@ -3251,7 +3251,7 @@
       "rank": 4,
       "faction": "human",
       "hp": 260,
-      "atk": 14,
+      "atk": 18,
       "interval": 1.4285714285714286,
       "range": 3,
       "speed": 1.14,
@@ -3264,7 +3264,7 @@
       "race": 1,
       "corpse": true,
       "defense": 1,
-      "knowledge": 48,
+      "knowledge": 56,
       "critChance": 0.05,
       "mage": {
         "aura": 0.1,
@@ -3286,7 +3286,7 @@
             "cellTarget": true,
             "mage": {
               "effect": "blizzard",
-              "damage": 24,
+              "damage": 28,
               "seconds": 5,
               "chillSeconds": 4,
               "freezeAfter": 3,
@@ -3321,8 +3321,8 @@
             "cellTarget": true,
             "mage": {
               "effect": "fireball",
-              "damage": 96,
-              "burn": 24,
+              "damage": 112,
+              "burn": 28,
               "seconds": 3
             }
           }
@@ -3362,8 +3362,8 @@
       "advMats": 20,
       "advStats": {
         "hp": 260,
-        "atk": 14,
-        "knowledge": 48,
+        "atk": 21,
+        "knowledge": 62,
         "def": 1,
         "moveSpeed": 1.14,
         "atkSpeed": 0.7,
@@ -3391,7 +3391,7 @@
               "cellTarget": true,
               "mage": {
                 "effect": "blizzard",
-                "damage": 24,
+                "damage": 31,
                 "seconds": 5,
                 "chillSeconds": 4,
                 "freezeAfter": 3,
@@ -3426,8 +3426,8 @@
               "cellTarget": true,
               "mage": {
                 "effect": "fireball",
-                "damage": 96,
-                "burn": 24,
+                "damage": 124,
+                "burn": 31,
                 "seconds": 3
               }
             },
@@ -3443,7 +3443,7 @@
               "cellTarget": true,
               "mage": {
                 "effect": "meteor",
-                "damage": 240,
+                "damage": 310,
                 "count": 8,
                 "minCenterHits": 1
               }
@@ -4042,7 +4042,7 @@
       "rank": 4,
       "faction": "human",
       "hp": 520,
-      "atk": 30,
+      "atk": 36,
       "interval": 1,
       "range": 1,
       "speed": 1.67,
@@ -4156,8 +4156,8 @@
       "advMats": 20,
       "advStats": {
         "hp": 520,
-        "atk": 30,
-        "knowledge": 36,
+        "atk": 40,
+        "knowledge": 42,
         "def": 3,
         "moveSpeed": 1.67,
         "atkSpeed": 1,
@@ -4198,8 +4198,8 @@
               "cellTarget": true,
               "angel": {
                 "effect": "holyLight",
-                "heal": 86,
-                "damage": 86,
+                "heal": 92,
+                "damage": 92,
                 "seconds": 8
               }
             },
@@ -4680,7 +4680,7 @@
       "rank": 1,
       "faction": "undead",
       "hp": 90,
-      "atk": 10,
+      "atk": 12,
       "interval": 1,
       "range": 1,
       "speed": 1.3,
@@ -4756,11 +4756,11 @@
       ],
       "advStats": {
         "hp": 90,
-        "atk": 10,
+        "atk": 13,
         "knowledge": 0,
         "def": 1,
         "moveSpeed": 1.3,
-        "atkSpeed": 1,
+        "atkSpeed": 1.1,
         "crit": 80,
         "range": 1,
         "spawnInterval": 2,
@@ -5031,7 +5031,7 @@
       "rank": 2,
       "faction": "undead",
       "hp": 200,
-      "atk": 14,
+      "atk": 17,
       "interval": 1.6666666666666667,
       "range": 1,
       "speed": 0.55,
@@ -5119,7 +5119,7 @@
         }
       ],
       "advStats": {
-        "hp": 500,
+        "hp": 400,
         "atk": 25,
         "knowledge": 0,
         "def": 1,
@@ -5492,11 +5492,11 @@
       "rarity": "rare",
       "rank": 2,
       "faction": "undead",
-      "hp": 100,
+      "hp": 65,
       "atk": 16,
-      "interval": 0.9090909090909091,
+      "interval": 1,
       "range": 2,
-      "speed": 1.52,
+      "speed": 1.4,
       "spawnInterval": 3,
       "cap": 3,
       "sprite": "unit_archer",
@@ -5630,12 +5630,12 @@
         ]
       ],
       "advStats": {
-        "hp": 100,
-        "atk": 16,
+        "hp": 70,
+        "atk": 18,
         "knowledge": 8,
         "def": 0,
-        "moveSpeed": 1.52,
-        "atkSpeed": 1.1,
+        "moveSpeed": 1.4,
+        "atkSpeed": 1.2,
         "crit": 8,
         "range": 2,
         "spawnInterval": 3,
@@ -5964,11 +5964,11 @@
       "rarity": "rare",
       "rank": 2,
       "faction": "undead",
-      "hp": 170,
+      "hp": 130,
       "atk": 15,
-      "interval": 1,
+      "interval": 1.25,
       "range": 1,
-      "speed": 1.67,
+      "speed": 1.2,
       "spawnInterval": 3.5,
       "cap": 3,
       "sprite": "unit_whelp",
@@ -5977,7 +5977,7 @@
       "job": 7,
       "race": 2,
       "corpse": false,
-      "defense": 3,
+      "defense": 2,
       "knowledge": 6,
       "skills": [
         {
@@ -6070,12 +6070,12 @@
         "releaseMs": 145
       },
       "advStats": {
-        "hp": 170,
-        "atk": 15,
+        "hp": 155,
+        "atk": 17,
         "knowledge": 6,
         "def": 3,
-        "moveSpeed": 1.67,
-        "atkSpeed": 1,
+        "moveSpeed": 1.2,
+        "atkSpeed": 0.8,
         "crit": 5,
         "range": 1,
         "spawnInterval": 3.5,
@@ -6431,9 +6431,9 @@
       "rarity": "epic",
       "rank": 3,
       "faction": "undead",
-      "hp": 240,
-      "atk": 24,
-      "interval": 1,
+      "hp": 190,
+      "atk": 25,
+      "interval": 1.0526315789473684,
       "range": 1,
       "speed": 1.45,
       "spawnInterval": 5,
@@ -6535,12 +6535,12 @@
         }
       ],
       "advStats": {
-        "hp": 240,
-        "atk": 24,
+        "hp": 190,
+        "atk": 28,
         "knowledge": 12,
         "def": 2,
         "moveSpeed": 1.45,
-        "atkSpeed": 1,
+        "atkSpeed": 1.05,
         "crit": 10,
         "range": 1,
         "spawnInterval": 5,
@@ -6927,8 +6927,8 @@
       "rarity": "epic",
       "rank": 3,
       "faction": "undead",
-      "hp": 140,
-      "atk": 10,
+      "hp": 105,
+      "atk": 13,
       "interval": 1.25,
       "range": 3,
       "speed": 1.14,
@@ -6941,7 +6941,7 @@
       "race": 2,
       "corpse": false,
       "defense": 1,
-      "knowledge": 30,
+      "knowledge": 34,
       "statMul": {
         "hp": 1.15,
         "atk": 1,
@@ -7015,18 +7015,12 @@
         "blastMultiplier": 2,
         "poisonSeconds": 6,
         "blastCooldown": 10,
-        "poisonMaxHpPercent": 8,
-        "bondUnits": [
-          2001,
-          2002,
-          2006
-        ],
-        "bondSeconds": 1
+        "poisonMaxHpPercent": 8
       },
       "advStats": {
-        "hp": 140,
-        "atk": 10,
-        "knowledge": 30,
+        "hp": 125,
+        "atk": 14,
+        "knowledge": 39,
         "def": 1,
         "moveSpeed": 1.14,
         "atkSpeed": 0.8,
@@ -7432,8 +7426,8 @@
       "rarity": "legend",
       "rank": 4,
       "faction": "undead",
-      "hp": 460,
-      "atk": 40,
+      "hp": 425,
+      "atk": 47,
       "interval": 1.1111111111111112,
       "range": 1,
       "speed": 1.52,
@@ -7493,8 +7487,8 @@
         "castMs": 1440
       },
       "advStats": {
-        "hp": 460,
-        "atk": 40,
+        "hp": 475,
+        "atk": 52,
         "knowledge": 18,
         "def": 4,
         "moveSpeed": 1.52,
@@ -7899,11 +7893,11 @@
       "rarity": "legend",
       "rank": 4,
       "faction": "undead",
-      "hp": 520,
-      "atk": 28,
+      "hp": 360,
+      "atk": 33,
       "interval": 1.25,
       "range": 1,
-      "speed": 1.22,
+      "speed": 1.6,
       "spawnInterval": 12,
       "cap": 1,
       "sprite": "unit_archer",
@@ -7912,7 +7906,7 @@
       "job": 2,
       "race": 2,
       "corpse": false,
-      "defense": 3,
+      "defense": 2,
       "knowledge": 70,
       "skills": [
         {
@@ -7991,12 +7985,12 @@
       "advCost": 20,
       "advMats": 20,
       "advStats": {
-        "hp": 520,
-        "atk": 28,
+        "hp": 400,
+        "atk": 37,
         "knowledge": 70,
-        "def": 3,
-        "moveSpeed": 1.22,
-        "atkSpeed": 0.8,
+        "def": 2,
+        "moveSpeed": 1.85,
+        "atkSpeed": 0.95,
         "crit": 5,
         "range": 1,
         "spawnInterval": 12,
@@ -8856,7 +8850,7 @@
     }
   ],
   "castle": {
-    "hp": 3000,
+    "hp": 2600,
     "atk": 30,
     "interval": 1,
     "range": 3,
@@ -8898,8 +8892,8 @@
       "atk": 14,
       "defense": 2,
       "atkSpeed": 1.25,
-      "crit": 10,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -8943,8 +8937,8 @@
       "atk": 18,
       "defense": 2,
       "atkSpeed": 1.25,
-      "crit": 10,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -8988,8 +8982,8 @@
       "atk": 22,
       "defense": 3,
       "atkSpeed": 1.43,
-      "crit": 10,
-      "range": 5,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -9033,8 +9027,8 @@
       "atk": 24,
       "defense": 3,
       "atkSpeed": 2,
-      "crit": 15,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -9091,17 +9085,17 @@
     {
       "id": 142,
       "kind": 1,
-      "name": "狙击塔",
+      "name": "皇家狙击塔",
       "level": 4,
       "branch": 2,
       "prereq": 130,
       "price": 175,
-      "hp": 275,
+      "hp": 200,
       "atk": 60,
       "defense": 3,
       "atkSpeed": 0.67,
-      "crit": 20,
-      "range": 6,
+      "crit": 30,
+      "range": 4,
       "damageTypes": [
         101,
         103
@@ -9115,8 +9109,8 @@
         3014
       ],
       "sprite": "tower_142",
-      "tag": "远射·重击·点杀精英",
-      "desc": "狙击手伏在垛口后，透过瞄准镜寻找远处的目标。他总是先瞄准敌阵里最大的家伙。",
+      "tag": "远射·狙杀·爆头",
+      "desc": "狙击手伏在垛口后，透过瞄准镜锁定目标。即使敌人还没进入普攻射程，他也能一枪将其击倒。",
       "race": 0,
       "abilities": [
         {
@@ -9132,25 +9126,25 @@
         {
           "id": 3013,
           "name": "狙杀",
-          "detail": "对射程内生命最高的敌军造成攻击×3的物理、远程伤害，目标为普通或稀有单位时有30%概率直接击杀，冷却时间 10 秒",
+          "detail": "对目标单位造成攻击×3的物理伤害，目标为普通或稀有单位时有50%概率直接秒杀。射程 6 格，冷却时间 10 秒。",
           "params": [
             3,
-            30,
-            10
+            50,
+            10,
+            6
           ],
           "buffParams": [],
           "scope": 0
         },
         {
           "id": 3014,
-          "name": "霰弹",
-          "detail": "对目标格及邻近1格内的所有敌军造成攻击×1.5的物理伤害，冷却时间 6 秒",
+          "name": "爆头",
+          "detail": "暴击率+30%",
           "params": [
-            1.5,
-            6
+            30
           ],
           "buffParams": [],
-          "scope": 2
+          "scope": 0
         }
       ],
       "bonusMul": 1.2,
@@ -9169,7 +9163,7 @@
       "defense": 4,
       "atkSpeed": 0.4,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         101
       ],
@@ -9209,7 +9203,7 @@
       "defense": 4,
       "atkSpeed": 0.4,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         101
       ],
@@ -9249,7 +9243,7 @@
       "defense": 5,
       "atkSpeed": 0.45,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         101
       ],
@@ -9289,7 +9283,7 @@
       "defense": 5,
       "atkSpeed": 0.33,
       "crit": 0,
-      "range": 5,
+      "range": 3,
       "damageTypes": [
         101
       ],
@@ -9318,6 +9312,22 @@
           "id": 3021,
           "name": "燃烧弹",
           "detail": "普攻和集束弹点燃落点 3 秒。地面敌军触火后燃烧 3 秒，每秒造成 10 点火焰伤害。",
+          "links": [
+            {
+              "start": 22,
+              "end": 24,
+              "kind": "buff",
+              "buffId": 101,
+              "title": "燃烧",
+              "body": "对目标单位造成持续伤害10/s",
+              "bodyValueRanges": [
+                {
+                  "start": 11,
+                  "end": 13
+                }
+              ]
+            }
+          ],
           "params": [
             10,
             3
@@ -9352,7 +9362,7 @@
       "defense": 5,
       "atkSpeed": 1,
       "crit": 0,
-      "range": 22,
+      "range": 3,
       "damageTypes": [
         101
       ],
@@ -9366,7 +9376,7 @@
       ],
       "sprite": "tower_242",
       "tag": "蓄力·直线贯穿",
-      "desc": "聚光镜蓄力后沿前方整排开火。除了主城，沿途的敌我单位和建筑都会被激光击中。",
+      "desc": "聚光镜蓄力后沿前方整排开火。激光只伤害敌军和敌方建筑，主城除外。",
       "race": 0,
       "abilities": [
         {
@@ -9390,7 +9400,7 @@
         {
           "id": 3024,
           "name": "激光炮",
-          "detail": "向前方整排发射激光，持续 5 秒。除主城外，沿途的敌我单位和建筑每秒受到攻击×20的物理伤害。冷却时间 5 秒。",
+          "detail": "向前方整排发射激光，持续 5 秒。每秒只对沿途的敌军和敌方建筑（主城除外）造成攻击×20的物理伤害。冷却时间 5 秒。",
           "params": [
             5,
             20,
@@ -9435,6 +9445,16 @@
           "id": 3003,
           "name": "秘法光环",
           "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
           "params": [
             2,
             20
@@ -9478,6 +9498,16 @@
           "id": 3003,
           "name": "秘法光环",
           "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
           "params": [
             2,
             20
@@ -9500,7 +9530,7 @@
       "defense": 2,
       "atkSpeed": 0.71,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -9521,6 +9551,16 @@
           "id": 3003,
           "name": "秘法光环",
           "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
           "params": [
             2,
             20
@@ -9543,7 +9583,7 @@
       "defense": 2,
       "atkSpeed": 0.67,
       "crit": 0,
-      "range": 5,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -9556,7 +9596,7 @@
         3032
       ],
       "sprite": "tower_341",
-      "tag": "超远单发·瓦解·封印技能",
+      "tag": "单发·瓦解·封印技能",
       "desc": "尖塔直指夜空，顶端的射线能把血肉与魂火一并拆散。它最讨厌会施法的敌人。",
       "race": 0,
       "abilities": [
@@ -9564,6 +9604,16 @@
           "id": 3003,
           "name": "秘法光环",
           "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
           "params": [
             2,
             20
@@ -9608,7 +9658,7 @@
       "defense": 2,
       "atkSpeed": 0.83,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -9629,6 +9679,16 @@
           "id": 3003,
           "name": "秘法光环",
           "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
           "params": [
             2,
             20
@@ -9650,10 +9710,10 @@
         {
           "id": 3034,
           "name": "蛙变术",
-          "detail": "将目标变成蟾蜍，持续 4 秒。期间无法攻击或释放技能，移速降低 50%。对传说和远古单位无效，冷却时间 12 秒。",
+          "detail": "将目标变成蟾蜍，持续 4 秒。期间无法攻击或释放技能，移速降低 50%。对传说和远古单位无效，冷却时间 6 秒。",
           "params": [
             4,
-            12,
+            6,
             50
           ],
           "buffParams": [],
@@ -9674,7 +9734,7 @@
       "defense": 2,
       "atkSpeed": 0,
       "crit": 0,
-      "range": 2,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -9695,6 +9755,16 @@
           "id": 3003,
           "name": "秘法光环",
           "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
           "params": [
             2,
             20
@@ -9737,8 +9807,8 @@
       "atk": 16,
       "defense": 3,
       "atkSpeed": 1,
-      "crit": 5,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -9781,8 +9851,8 @@
       "atk": 21,
       "defense": 3,
       "atkSpeed": 1.05,
-      "crit": 5,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -9825,8 +9895,8 @@
       "atk": 26,
       "defense": 4,
       "atkSpeed": 1.15,
-      "crit": 5,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -9869,8 +9939,8 @@
       "atk": 30,
       "defense": 5,
       "atkSpeed": 1.15,
-      "crit": 5,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
@@ -9902,9 +9972,9 @@
         {
           "id": 3061,
           "name": "圣光庇护",
-          "detail": "为范围内生命比例最低的友军施加可吸收 50 点伤害的护盾，持续 5 秒，冷却时间 10 秒。",
+          "detail": "为范围内生命比例最低的友军施加护盾，可吸收塔攻击力×2的伤害，持续 5 秒，冷却时间 10 秒。",
           "params": [
-            50,
+            2,
             5,
             10
           ],
@@ -9914,10 +9984,10 @@
         {
           "id": 3062,
           "name": "救赎之光",
-          "detail": "为目标格内每名友军恢复 40 点生命，并解除一种可净化的异常状态。冷却时间 15 秒。",
+          "detail": "为目标格内每名友军恢复相当于塔攻击力×2的生命，并解除一种可净化的异常状态。冷却时间 13 秒。",
           "params": [
-            40,
-            15
+            2,
+            13
           ],
           "buffParams": [],
           "scope": 1
@@ -9936,8 +10006,8 @@
       "atk": 54,
       "defense": 4,
       "atkSpeed": 0.8,
-      "crit": 10,
-      "range": 5,
+      "crit": 0,
+      "range": 4,
       "damageTypes": [
         101,
         103
@@ -9981,7 +10051,7 @@
         {
           "id": 3064,
           "name": "穿阵射击",
-          "detail": "沿直线贯穿至多 3 名敌兵，分别造成攻击×1.8的物理、远程伤害。冷却时间 8 秒。",
+          "detail": "沿直线贯穿至多 3 名敌兵，分别造成攻击×1.8的物理伤害。冷却时间 8 秒。",
           "params": [
             3,
             1.8,
@@ -10089,7 +10159,7 @@
       "defense": 2,
       "atkSpeed": 1,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -10131,7 +10201,7 @@
       "defense": 2,
       "atkSpeed": 1,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -10145,7 +10215,7 @@
       ],
       "sprite": "tower_541",
       "tag": "魂弹·击杀修复",
-      "desc": "灵魂集满时，魂弹分头追逐敌兵。塔楼以普攻击杀敌兵后会自行修复。",
+      "desc": "灵魂集满时，魂弹集中攻击 AI 选中的敌兵。塔楼以普攻击杀敌兵后会自行修复。",
       "race": 2,
       "abilities": [
         {
@@ -10161,10 +10231,10 @@
         {
           "id": 3066,
           "name": "灵魂齐射",
-          "detail": "灵魂集满后消耗全部灵魂，发射 6 枚魂弹，优先攻击不同敌兵。每枚造成 25 点魔法伤害。",
+          "detail": "灵魂集满后消耗全部灵魂，向 AI 选中的目标发射 6 枚魂弹，每枚造成攻击力×0.3的魔法伤害。",
           "params": [
             6,
-            25
+            0.3
           ],
           "buffParams": [],
           "scope": 0
@@ -10195,7 +10265,7 @@
       "defense": 2,
       "atkSpeed": 1,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
@@ -10209,7 +10279,7 @@
       ],
       "sprite": "tower_542",
       "tag": "衰老·恐惧",
-      "desc": "丧钟消耗灵魂，使敌军迅速衰老。靠近塔楼的地面敌军还会陷入恐惧。",
+      "desc": "丧钟消耗灵魂，使敌军迅速衰老。进入丧钟光环的敌兵还会陷入恐惧。",
       "race": 2,
       "abilities": [
         {
@@ -10226,12 +10296,33 @@
           "id": 3068,
           "name": "衰亡钟声",
           "detail": "消耗 3 点灵魂，对目标格及邻格内敌兵施加衰老，持续 5 秒，冷却时间 8 秒。",
+          "links": [
+            {
+              "start": 21,
+              "end": 23,
+              "kind": "buff",
+              "buffId": 106,
+              "title": "衰老",
+              "body": "最大生命上限降低 25%，攻速降低25%",
+              "bodyValueRanges": [
+                {
+                  "start": 9,
+                  "end": 11
+                },
+                {
+                  "start": 17,
+                  "end": 19
+                }
+              ]
+            }
+          ],
           "params": [
             3,
             5,
             8
           ],
           "buffParams": [
+            25,
             25
           ],
           "scope": 2
@@ -10239,28 +10330,31 @@
         {
           "id": 3069,
           "name": "亡者恸哭",
-          "detail": "对塔所在格及邻格内的地面敌兵施加恐惧，持续 2 秒，冷却时间 14 秒。",
+          "detail": "自身格及周围 2 格内的敌兵受到恐惧影响，离开范围后解除。",
+          "links": [
+            {
+              "start": 16,
+              "end": 18,
+              "kind": "buff",
+              "buffId": 120,
+              "title": "恐惧",
+              "body": "受该状态影响的单位在攻击时有50%概率无法行动",
+              "bodyValueRanges": [
+                {
+                  "start": 14,
+                  "end": 16
+                }
+              ]
+            }
+          ],
           "params": [
-            2,
-            14
+            2
           ],
           "buffParams": [
             50
           ],
-          "scope": 2
+          "scope": 0
         }
-      ]
-    }
-  ],
-  "bonds": [
-    {
-      "id": 1001,
-      "name": "亡者统御光环",
-      "desc": "骷髅，僵尸单位的生命，攻击，防御+10%，死灵法师技能冷却时间-1 秒\n团队单位击杀非亡灵，非元素单位时，有 35% 概率使其尸体变成骷髅加入我方",
-      "units": [
-        2001,
-        2002,
-        2006
       ]
     }
   ],

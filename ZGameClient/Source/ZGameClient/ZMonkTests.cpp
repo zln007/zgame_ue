@@ -157,17 +157,19 @@ bool FZMonkTest::RunTest(const FString&)
     const auto& Ward = G.Army[1].Ward;
     TestTrue(TEXT("Ward prefers another ally and expires at ten seconds"),
              Ward.Amount == 128 && Ward.Maximum == 128 && Ward.Active(G.Tick + 10 * BattleTime::Hz - 1) && !Ward.Active(G.Tick + 10 * BattleTime::Hz));
-    for (float Absorb : {5.f, 20.f})
+    const float BoneHit = G.Cards[Index(2001)].Attack * 1.1f;
+    for (float Absorb : {5.f, BoneHit + 9.f})
     {
         Reset(2);
         Add(1004, 0, 0).Ward = {Absorb, Absorb, 100};
         Add(2001, 1, 0).Cooldown = 0;
         G.Cards[Index(2001)].Crit = 0;
         G.Step();
-        TestTrue(TEXT("The skeleton's 11 damage spends ward before defense and reports only HP loss"),
-                 FMath::IsNearlyEqual(G.Army[0].HP, Absorb == 5 ? 116.1f : 121.f, .001f) &&
-                 G.Army[0].Ward.Amount == (Absorb == 5 ? 0 : 9) &&
-                 FMath::IsNearlyEqual(G.Reports[0][M].Taken, Absorb == 5 ? 4.9f : 0.f));
+        const float Lost = FMath::Max(0.f, BoneHit - Absorb - Card.Armor(2));
+        TestTrue(TEXT("The skeleton spends ward before defense and reports only HP loss"),
+                 FMath::IsNearlyEqual(G.Army[0].HP, Card.MaxHP(2) - Lost, .001f) &&
+                 FMath::IsNearlyEqual(G.Army[0].Ward.Amount, FMath::Max(0.f, Absorb - BoneHit), .001f) &&
+                 FMath::IsNearlyEqual(G.Reports[0][M].Taken, Lost, .001f));
     }
     Reset(1);
     auto& Protected = Add(1001, 0, 0);

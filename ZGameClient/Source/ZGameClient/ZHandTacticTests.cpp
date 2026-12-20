@@ -299,6 +299,15 @@ bool FZTacticField::RunTest(const FString&)
     TestTrue(TEXT("Move preserves building state but not the old location"), G.AimSpecial(0, 1, At, To).IsEmpty() &&
         G.Tiles[To].Level == 2 && G.Tiles[To].HP == 98 && G.Tiles[To].Timer == 13 &&
         G.Tiles[To].Site == ESite::Mine && G.Tiles[At].Site == ESite::Empty);
+    At = G.Reset(20);
+    H.TowerCredits[0] = 1;
+    G.Gold[0] = 1000;
+    if (!G.PlayCard(0, HandRules::TowerToken(1), At).IsEmpty() || !G.Upgrade(0, At).IsEmpty()) return false;
+    const int32 Sale = G.Tiles[At].TowerState.SaleToken, Refund = (1000 - G.Gold[0]) * 7 / 10;
+    TestTrue(TEXT("Relocation moves the entire investment to the new hex"),
+        G.AimSpecial(0, 1, At, To).IsEmpty() && !G.SellTower(0, At, Sale).IsEmpty() &&
+        G.TowerStatus(0, 1).KindCount == 1 && G.TowerRefund(0, To) == Refund &&
+        G.SellTower(0, To, Sale).IsEmpty() && !H.TowerCredits[0]);
     At = G.Reset(30);
     if (!G.GMSpawn(0, At, Friend, true).IsEmpty()) return false;
     G.Army[0].HP = 1;
@@ -781,7 +790,6 @@ bool FZNeutralSummonTest::RunTest(const FString&)
         if (!G.AimSpecial(Side, 1, Near).IsEmpty()) return false;
         auto Neighbors = G.Tiles[Near].Adjacent;
         Neighbors.Remove(G.Castle[Side]);
-        G.Hands[1 - Side].TowerCredits = 1;
         if (!TestTrue(TEXT("Surround the reaper with buildings of both sides"), Neighbors.Num() >= 4 &&
             G.GMBuild(Side, Neighbors[0], ESite::Mine).IsEmpty() &&
             G.GMBuild(1 - Side, Neighbors[1], ESite::Tower, G.TowerRoot(1)).IsEmpty() &&

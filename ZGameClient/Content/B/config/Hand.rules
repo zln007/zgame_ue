@@ -59,6 +59,28 @@
     "intervalMs": 10000,
     "limit": 3
   },
+  "towerKindLimits": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      4,
+      2
+    ],
+    [
+      5,
+      2
+    ]
+  ],
   "mineQuota": {
     "opening": 1,
     "intervalMs": 30000,

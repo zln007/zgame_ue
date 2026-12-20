@@ -176,7 +176,8 @@ bool FZZombieTest::RunTest(const FString&)
     }
     Reset(4);
     Add(Z, 0).Cooldown = 0;
-    Add(Man, 1).Ward = {20, 20, 100};
+    const float Ward = G.Cards[Z].Attack + 6.f;
+    Add(Man, 1).Ward = {Ward, Ward, 100};
     G.Step();
     TestTrue(TEXT("Full ward prevents both on-hit effects"), G.BuffIcons(G.Army[1]).IsEmpty() && G.Army[1].Ward.Amount == 6);
     Through(BattleTime::DecisionPeriod);
@@ -198,7 +199,9 @@ bool FZZombieTest::RunTest(const FString&)
     TestEqual(TEXT("One pulse after shield"), G.Army[1].HP, Before - Rules.Damage(G.MaxHP(G.Army[1])), .001f);
 
     Reset(4);
-    Add(Z, 0, 0, true).HP = 500;
+    const auto& King = G.Cards[Z].AdvancedSpec;
+    const float KingLife = King.HP * 1.1f; // 1001 adds 10% to this form's own base HP.
+    Add(Z, 0, 0, true).HP = King.HP;
     Add(Z, 0, 0, true);
     Add(Man, 1);
     Add(Man, 1, 1);
@@ -210,7 +213,8 @@ bool FZZombieTest::RunTest(const FString&)
         !G.Army[4].Infection.Active(G.Tick) && !G.Army[5].Infection.Active(G.Tick));
     const float MaxHP = G.MaxHP(G.Army[3]);
     TestEqual(TEXT("Overlapping kings share one pulse"), G.Army[3].HP, MaxHP - Rules.Damage(MaxHP), .001f);
-    TestEqual(TEXT("King regenerates from enhanced max HP"), G.Army[0].HP, 500.f + Rules.Regeneration(4, G.MaxHP(G.Army[0])), .001f);
+    TestEqual(TEXT("King regenerates from enhanced max HP"), G.Army[0].HP,
+              FMath::Min(KingLife, King.HP + King.Zombie.Regeneration(4, KingLife)), .001f);
     G.Army[3].Cell = Cell + 2;
     Through(Second + G.Cards[Z].AdvancedSpec.Zombie.AuraTicks);
     TestTrue(TEXT("Configured aura tail"), G.Army[3].Infection.Active(G.Tick) && G.Army[3].Infection.AuraAt == 1 + Second);
@@ -236,10 +240,14 @@ bool FZZombieTest::RunTest(const FString&)
         // No card, victim's card, or a saved loadout in a building battle.
         Reset(4, Side, Side != 0);
         Add(Z, 0).Cooldown = 0;
-        Add(Man, 1).HP = 12;
+        Add(Man, 1);
+        // Leave one HP for the infection pulse. A lethal bite tests a different conversion path.
+        G.Army[1].HP = FMath::Max(1.f, G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1])) + 1.f;
         G.Step();
         G.Army[0].Cooldown = 30;
-        TestTrue(TEXT("Infection still damages without a complete set"), G.Army[1].Infection.Active(G.Tick));
+        if (!TestTrue(TEXT("Only the infection pulse should be lethal"),
+            G.Army.Num() == 2 && FMath::IsNearlyEqual(G.Army[1].HP, 1.f, .001f) && G.Army[1].Infection.Active(G.Tick)))
+            return false;
         Through(1 + Second);
         TestTrue(TEXT("Only the infecting side's full set can convert"),
             G.Army.Num() == 1 && G.Kills[0] == 1 && G.Fallen.Num() == 1 &&
@@ -346,7 +354,9 @@ bool FZZombieTest::RunTest(const FString&)
     Camp.Timer = G.Cards[Z].AdvancedSpec.Spawn;
     G.Step();
     TestTrue(TEXT("A promoted camp uses the king stats and aura"), G.Army.Num() == 1 &&
-        G.Army[0].Form == EUnitForm::Advanced && G.Army[0].HP == 550 && G.Army[0].Home == Cell);
+        G.Army[0].Form == EUnitForm::Advanced && G.Army[0].Home == Cell &&
+        FMath::IsNearlyEqual(G.Army[0].HP, KingLife, .001f) &&
+        FMath::IsNearlyEqual(G.EffectiveAttack(G.Army[0]), King.Attack, .001f) && King.Zombie.AuraTicks > 0);
     return true;
 }
 

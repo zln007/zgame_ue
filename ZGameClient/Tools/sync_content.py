@@ -7,7 +7,7 @@ assets = project.parents[2] / 'assets'
 content = project / 'Content'
 # The seraph clips and holy-sword sockets are generated together in UE by
 # prepare_seraph_frames.cjs. The infection and attack-down icons are also authored for UE.
-retired = ('buildings/vampire_castle/',
+retired = ('config/Bond.bin', 'buildings/vampire_castle/',
            'battleunits/angel/card_hd/', 'battleunits/angel/effect/card_hd/',
            'battleunits/angel/flight/', 'battleunits/angel_v2/', 'fx/holy_sword/manifest.json',
            'battleunits/death_knight/', 'battleunits/death_knight_v2/',  # prepare_death_knight_frames.cjs
@@ -16,7 +16,7 @@ retired = ('buildings/vampire_castle/',
            'battleunits/grim_reaper/',
            'battleunits/zombie_v2/decay/attack/', 'battleunits/zombie_v2/decay/animation.json',
            'battleunits/vampire_v2/attack/', 'battleunits/vampire_v2/animation.json',
-           'badges/common/buff_105.png', 'badges/common/buff_107.png',
+           'badges/common/buff_105.png', 'badges/common/buff_106.png', 'badges/common/buff_107.png',
            'badges/common/buff_110.png', 'badges/common/buff_111.png', 'badges/common/buff_112.png')
 paths = {}
 for bundle in ('sub_package', 'hotpatch_package'):

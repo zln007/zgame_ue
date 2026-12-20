@@ -207,7 +207,6 @@ bool FZTowerCombatTest::RunTest(const FString&)
     auto Reset = [&](bool Hand)
     {
         G.Start(G.MapFor(false), 47, Hand);
-        if (Hand) G.Hands[0].TowerCredits = G.Hands[1].TowerCredits = G.HandConfig.TowerQuota.Limit;
         G.RedAuto = false;
         G.Tick = 0;
     };
@@ -236,7 +235,7 @@ bool FZTowerCombatTest::RunTest(const FString&)
             TestTrue(TEXT("Simultaneous lethal hits capture both cells and free both slots"),
                 Blue.Ruin && Red.Ruin && Blue.Side == 1 && Red.Side == 0 &&
                 Blue.Site == ESite::Empty && Red.Site == ESite::Empty && G.Impacts.Last().Amount == 1 &&
-                !G.TowerStatus(0, Route.Kind).Count && !G.TowerStatus(1, Route.Kind).Count);
+                !G.TowerStatus(0, Route.Kind).KindCount && !G.TowerStatus(1, Route.Kind).KindCount);
         }
 
     Reset(true);
@@ -434,17 +433,17 @@ bool FZGMTowersTest::RunTest(const FString&)
             if (Hand)
             {
                 G.Tick = 31 * BattleTime::Hz;
-                G.Hands[Side].TowerCredits = I % 3;
+                for (int32& Credits : G.Hands[Side].TowerCredits) Credits = I % 3;
             }
-            const int32 Credits = G.Hands[Side].TowerCredits;
             const int32 Gold = G.Gold[Side], Count = G.Hands[Side].Count(), Start = FMath::Max(0, G.Tick);
             if (!TestTrue(TEXT("GM places the selected form"), G.GMBuild(Side, Cell, ESite::Tower, I).IsEmpty() &&
                 G.GMUsed && T.Site == ESite::Tower && T.Side == Side && T.Tower == I && !T.Garrisoned() &&
                 T.Level == Row->GetIntegerField(TEXT("level")) && T.HP == T.MaxHP && T.HP == Row->GetNumberField(TEXT("hp"))))
                 return false;
             TestTrue(TEXT("GM uses no gold, cards, credits or regular tower slots"),
-                     G.Gold[Side] == Gold && G.Hands[Side].Count() == Count && !G.TowerStatus(Side).Count &&
-                     G.Hands[Side].TowerCredits == Credits);
+                     G.Gold[Side] == Gold && G.Hands[Side].Count() == Count && !G.TowerStatus(Side).TotalCount);
+            for (int32 Credits : G.Hands[Side].TowerCredits)
+                TestEqual(TEXT("GM leaves every kind's balance intact"), Credits, Hand ? I % 3 : 0);
             TestTrue(TEXT("Visible immediately, cooldowns count from placement or battle start"),
                      T.TowerState.GMPlaced && T.TowerState.ReadyAt[0] == Start + Stats.Skills[0].Cooldown &&
                      T.TowerState.ReadyAt[1] == Start + Stats.Skills[1].Cooldown);
@@ -466,11 +465,13 @@ bool FZGMTowersTest::RunTest(const FString&)
     const auto& Route = G.TowerRoutes[0];
     TestTrue(TEXT("Regular construction still requires level one"), !G.Build(0, At, Route.Third).IsEmpty());
     if (!G.GMBuild(0, At, ESite::Tower, Route.Third).IsEmpty()) return false;
+    TestEqual(TEXT("Free GM placement cannot generate gold"), G.TowerRefund(0, At), 0);
     ++G.Tick;
     TestTrue(TEXT("Placed level three can upgrade once, retaining the original cooldown start"),
              G.Upgrade(0, At, 1).IsEmpty() && Site.Tower == Route.Branches[0] && Site.Level == 4 &&
              Site.TowerState.ReadyAt[1] == 100 + G.TowerStats[Site.Tower].Skills[1].Cooldown &&
              !G.Upgrade(0, At, 2).IsEmpty());
+    TestEqual(TEXT("Only the paid branch contributes to resale"), G.TowerRefund(0, At), (10000 - G.Gold[0]) * 7 / 10);
     return true;
 }
 
@@ -3205,13 +3206,104 @@ void AZBattleHUD::CheckControls()
             const bool Handled = Gesture(Center, Center);
             // This fixture asserts the command result on the same line, including while time is stopped.
             if (Handled && InBattle && (Action == A::Build || Action == A::TowerChoice || Action == A::Improve ||
-                                       Action == A::Cast || Action == A::Auto || Action == A::Recruit))
+                                       Action == A::SellTower || Action == A::Cast || Action == A::Auto || Action == A::Recruit))
                 Match->ApplyTestInputs(Game);
             return Handled;
         }
         return false;
     };
+    auto TowerActions = [&](int32 Upgrades)
+    {
+        const auto* Sale = Hits.FindByPredicate([](const FZHit& R) { return R.Action == A::SellTower; });
+        if (!Sale || Sale->Max.X >= UnitDetails.Bounds.Min.X ||
+            HitAt((Sale->Min + Sale->Max) * .5).Action != A::SellTower) return false;
+        int32 Count = 0;
+        for (const auto& Hit : Hits)
+        {
+            if (Hit.Action == A::SellTower && &Hit != Sale) return false;
+            if (Hit.Action != A::Improve) continue;
+            if (Hit.Min.Y != Sale->Min.Y || Hit.Max.Y != Sale->Max.Y || Hit.Max.X >= Sale->Min.X) return false;
+            ++Count;
+        }
+        return Count == Upgrades;
+    };
     const bool Capture = FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI"));
+    if (Preview && FParse::Param(FCommandLine::Get(), TEXT("ZCheckResult")))
+    {
+        // Keep the preview's actual armies, control of the map and damage. Change only the ending.
+        auto Shot = [&](const TCHAR* State)
+        {
+            if (Capture)
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Result-%s-%s.png"),
+                    Mobile ? TEXT("Mobile") : TEXT("Desktop"), State), true, false);
+        };
+        bool OK = true;
+        if (TestStep == 0)
+        {
+            OK = InBattle && Game.Winner == -2;
+            Game.Tiles[Game.Castle[1]].HP = 0;
+            Game.Winner = 0;
+        }
+        else if (TestStep == 30)
+        {
+            OK = Hits.Num() == 3 && !Press(A::Pause) && !Press(A::ToggleGM) &&
+                 HitAt({500, 400}).Action == A::None;
+            Shot(TEXT("Victory"));
+        }
+        else if (TestStep == 32)
+        {
+            Game.Tiles[Game.Castle[0]].HP = 0;
+            Game.Tiles[Game.Castle[1]].HP = 458;
+            Game.Winner = 1;
+            Game.GMUsed = true;
+        }
+        else if (TestStep == 35)
+            Shot(TEXT("Defeat"));
+        else if (TestStep == 37)
+        {
+            Game.Tiles[Game.Castle[1]].HP = 0;
+            Game.GMUsed = false;
+            Game.Winner = -1;
+        }
+        else if (TestStep == 40)
+            Shot(TEXT("Draw"));
+        else if (TestStep == 42)
+        {
+            Match->Playback = true;
+            Game.Tiles[Game.Castle[0]].HP = Game.Tiles[Game.Castle[1]].HP = 1250;
+            Game.Tick = BattleTime::Limit;
+            Game.Winner = Game.Area(0) == Game.Area(1) ? -1 : Game.Area(0) > Game.Area(1) ? 0 : 1;
+        }
+        else if (TestStep == 45)
+        {
+            OK = Hits.Num() == 2 && !Press(A::Play);
+            Shot(TEXT("Replay"));
+        }
+        else if (TestStep == 47)
+            Match->Playback = false;
+        else if (TestStep == 49)
+            OK = Press(A::Play) && InBattle && Game.Winner == -2 && !Game.GMUsed;
+        else if (TestStep == 51)
+            OK = Press(A::Pause) && Paused;
+        else if (TestStep == 53)
+        {
+            OK = Press(A::Pause) && !Paused;
+            Game.Tiles[Game.Castle[0]].HP = 0;
+            Game.Winner = 1;
+        }
+        else if (TestStep == 56)
+            OK = Press(A::Home) && !InBattle && Pane == BattleLobby;
+        if (!OK)
+        {
+            UE_LOG(LogTemp, Error, TEXT("ZGame result check failed step=%d hits=%d"), TestStep, Hits.Num());
+        }
+        else if (TestStep == 56)
+        {
+            UE_LOG(LogTemp, Display, TEXT("ZGame result check OK mobile=%d"), Mobile);
+        }
+        TestStep = !OK || TestStep == 56 ? INDEX_NONE : TestStep + 1;
+        return;
+    }
     if (!Preview && FParse::Param(FCommandLine::Get(), TEXT("ZCheckTitle")))
     {
         bool OK = !InBattle;
@@ -3220,9 +3312,59 @@ void AZBattleHUD::CheckControls()
         const int32 TapStep = Mobile ? 0 : 2 * Count;
         if (TestStep <= TapStep && TestStep % 2 == 0)
         {
-            const int32 Initial = FParse::Param(FCommandLine::Get(), TEXT("ZTitleAbyss")) ? int32(EZTitleArt::Abyss)
-                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleDusk")) ? int32(EZTitleArt::Dusk) : 0;
+            const int32 Initial = FParse::Param(FCommandLine::Get(), TEXT("ZTitleClassic")) ? int32(EZTitleArt::Classic)
+                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleDusk")) ? int32(EZTitleArt::Dusk)
+                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleSiege")) ? int32(EZTitleArt::Siege)
+                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleBreach")) ? int32(EZTitleArt::Breach)
+                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleSortie")) ? int32(EZTitleArt::Sortie)
+                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleClash")) ? int32(EZTitleArt::Clash)
+                                : FParse::Param(FCommandLine::Get(), TEXT("ZTitleLegion")) ? int32(EZTitleArt::Legion)
+                                : int32(EZTitleArt::Clash);
             OK &= Pane == TitlePane && int32(TitleArt) == (Initial + TestStep / 2) % Count && Hits.Num() == 1;
+            OK &= LobbyProgress() == 1.f && Images.FindRef(TEXT("common/title/sortie/bar")) != nullptr;
+            OK &= Images.FindRef(TEXT("textures/sunken_pass/vista")) != nullptr;
+            const bool Gilded = TitleArt == EZTitleArt::Legion || TitleArt == EZTitleArt::Dusk || TitleArt == EZTitleArt::Breach;
+            OK &= Images.FindRef(Gilded ? TEXT("common/title/legion/logo") : TEXT("common/title/clash/logo")) != nullptr;
+            if (TitleArt == EZTitleArt::Legion)
+            {
+                OK &= Images.FindRef(TEXT("common/title/dusk/enter")) != nullptr;
+                const TCHAR* Scene = Screen.X < Screen.Y * 1.74 ? TEXT("common/title/legion/storm_tablet")
+                                   : Screen.X >= Screen.Y * 2 ? TEXT("common/title/legion/storm_wide")
+                                   : TEXT("common/title/legion/storm");
+                OK &= Images.FindRef(Scene) != nullptr;
+            }
+            if (TitleArt == EZTitleArt::Clash)
+            {
+                OK &= Images.FindRef(TEXT("common/title/sortie/enter")) != nullptr;
+                const TCHAR* Scene = Screen.X < Screen.Y * 1.74 ? TEXT("common/title/clash/valley_tablet")
+                                   : Screen.X >= Screen.Y * 2 ? TEXT("common/title/clash/valley_wide")
+                                   : TEXT("common/title/clash/valley");
+                OK &= Images.FindRef(Scene) != nullptr;
+            }
+            if (TitleArt == EZTitleArt::Legion || TitleArt == EZTitleArt::Clash)
+            {
+                if (Hits.Num() == 1)
+                {
+                    const auto Pixel = Origin + (Hits[0].Min + Hits[0].Max) * (.5 * Ratio);
+                    OK &= FMath::Abs(Pixel.X - Screen.X * .5) < 1 && Pixel.Y > Screen.Y * .75;
+                }
+            }
+            if (TitleArt == EZTitleArt::Sortie)
+            {
+                OK &= Images.FindRef(TEXT("common/title/sortie/enter")) != nullptr;
+                const TCHAR* Scene = Screen.X < Screen.Y * 1.74 ? TEXT("common/title/sortie/road_tablet")
+                                   : Screen.X >= Screen.Y * 2 ? TEXT("common/title/sortie/road_wide")
+                                   : TEXT("common/title/sortie/road");
+                OK &= Images.FindRef(Scene) != nullptr;
+            }
+            if (TitleArt == EZTitleArt::Breach)
+            {
+                OK &= Images.FindRef(TEXT("common/title/breach/enter")) != nullptr;
+                const TCHAR* Scene = Screen.X < Screen.Y * 1.74 ? TEXT("common/title/breach/gate_tablet")
+                                   : Screen.X >= Screen.Y * 2 ? TEXT("common/title/breach/gate_wide")
+                                   : TEXT("common/title/breach/gate");
+                OK &= Images.FindRef(Scene) != nullptr;
+            }
             if (OK && TestStep < TapStep)
             {
                 auto& App = FSlateApplication::Get();
@@ -3318,7 +3460,6 @@ void AZBattleHUD::CheckControls()
         case 0:
             GMCheckProfile = EncodeProfile();
             Game.Auto = Game.RedAuto = false;
-            if (Game.HandMode) Game.Hands[0].TowerCredits = Game.Hands[1].TowerCredits = 0;
             OK = Press(A::ToggleGM);
             break;
         case 2: OK = Press(A::GMTowers) && Deploying(); break;
@@ -3327,12 +3468,12 @@ void AZBattleHUD::CheckControls()
             // Four placements during countdown exceed the regular three-tower limit.
             for (int32 Cell = FirstTowerCell; Cell < FirstTowerCell + 4 && OK; ++Cell)
                 OK = Tap(Cell) && Game.Tiles[Cell].Tower == Laser && Game.LaserPhase(Cell) == ETowerPhase::Charging;
-            OK &= !Game.Hands[0].TowerCredits && !Game.TowerStatus(0).Count;
+            OK &= !Game.TowerStatus(0).TotalCount && !Game.TowerStatus(0, 2).Available;
             break;
         case 8: OK = Press(A::GMSide, 1) && Press(A::GMTower, Bone); break;
         case 10:
             OK = Tap(Enemy) && Game.Tiles[Enemy].Tower == Bone && Game.Tiles[Enemy].Side == 1 &&
-                 Game.Tiles[Enemy].Level == 4 && Game.GMUsed && !Game.Hands[1].TowerCredits;
+                 Game.Tiles[Enemy].Level == 4 && Game.GMUsed && !Game.TowerStatus(1).TotalCount;
             break;
         case 13: OK = Press(A::GMTower, Bone) && GMTool == A::None && Press(A::GMBuildings); break;
         case 15: OK = Press(A::GMTowers) && GMTool == A::None; break;
@@ -3477,7 +3618,8 @@ void AZBattleHUD::CheckControls()
             int32 Frame = TestStep - 4, RouteIndex = 0;
             while (Game.TowerRoutes.IsValidIndex(RouteIndex))
             {
-                const int32 Duration = 2 + 3 * (3 + Game.TowerRoutes[RouteIndex].Branches.Num());
+                const int32 Duration = 2 + 3 * (3 + Game.TowerRoutes[RouteIndex].Branches.Num()) +
+                    (Game.TowerRoutes[RouteIndex].Kind == 5 ? 6 : 0);
                 if (Frame < Duration) break;
                 Frame -= Duration;
                 ++RouteIndex;
@@ -3493,12 +3635,25 @@ void AZBattleHUD::CheckControls()
             else if (Frame >= 0)
             {
                 const auto& Route = Game.TowerRoutes[RouteIndex];
+                const int32 LinkFrame = Frame - 2 - 3 * (3 + Route.Branches.Num());
                 if (Frame == 0)
                     OK = Press(A::TowerPage, RouteIndex) && TowerForm == INDEX_NONE;
                 else if (Frame == 1)
                 {
                     OK = Algo::CountIf(Hits, [](const FZHit& H) { return H.Action == A::EditAI; }) == 1;
                     Shot(*FString::Printf(TEXT("TowerOverview%d"), Route.Kind));
+                }
+                else if (LinkFrame >= 0)
+                {
+                    const int32 Key = LinkFrame < 3 ? 3068 : 3069;
+                    if (LinkFrame % 3 == 0)
+                        OK = Press(A::Tip, Key, 0) && Tip == Key && TipInlineLink == 0;
+                    else if (LinkFrame % 3 == 1)
+                    {
+                        OK = Tip == Key && Hits.ContainsByPredicate([](const FZHit& H) { return H.Action == A::TipBack; });
+                        Shot(Key == 3068 ? TEXT("TowerAging") : TEXT("TowerFear"));
+                    }
+                    else OK = Press(A::TipBack) && !Tip;
                 }
                 else
                 {
@@ -3957,6 +4112,75 @@ void AZBattleHUD::CheckControls()
                 return;
             }
         }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckEquipmentDetail")))
+        {
+            using E = Equipment::EEffect;
+            auto& Set = Game.Loadouts[0];
+            const auto* Cast = Hits.FindByPredicate([](const FZHit& Hit) { return Hit.Action == A::Cast; });
+            const auto Active = Cast ? (Cast->Min + Cast->Max) * .5 : FVector2D(-1, -1);
+            const auto* Close = Hits.FindByPredicate([](const FZHit& Hit) { return Hit.Action == A::Close; });
+            switch (TestStep)
+            {
+            case 0:
+                Game.Auto = Game.RedAuto = false;
+                OK = !Press(A::EquipmentSlot, 3);
+                Set = {{int32(E::Haste), int32(E::Fortify), int32(E::Draw), int32(E::Income)}};
+                break;
+            case 2: OK = Press(A::HandCard, 1) && ActiveToken() == 1; break;
+            case 3: OK = Press(A::EquipmentSlot, 1) && InspectedEquipmentSlot() == 1 && ActiveToken() < 0; break;
+            case 5:
+                OK = Close && (Mobile ? Close->Max.X <= 1334 && Close->Max.Y < Active.Y :
+                    Close->Min.X > 1559 && Close->Min.Y > 245 && Close->Max.Y < Ranks[0].Bounds.Min.Y);
+                Shot(TEXT("PassiveDetail"));
+                break;
+            case 6: OK = Press(A::EquipmentSlot, 2) && InspectedEquipmentSlot() == 2; break;
+            case 7: Shot(TEXT("DualPassive")); break;
+            case 8: OK = Press(A::EquipmentSlot, 2) && InspectedEquipmentSlot() < 0; break;
+            case 9: OK = !Close && Press(A::EquipmentSlot, 3) && InspectedEquipmentSlot() == 3; break;
+            case 10: OK = Press(A::Close) && InspectedEquipmentSlot() < 0; break;
+            case 11:
+                Game.Tick = 1;
+                OK = Cast && Press(A::HandCard, 1);
+                Pointer = Active;
+                PointerInput(true, false);
+                OK &= InspectedEquipmentSlot() < 0;
+                PressTime -= .5f;
+                break;
+            case 13:
+                OK = InspectedEquipmentSlot() == 0 && ActiveToken() < 0 && !Close;
+                Shot(TEXT("ActiveDetail"));
+                break;
+            case 14:
+                PointerInput(false, false);
+                Match->ApplyTestInputs(Game);
+                OK = InspectedEquipmentSlot() < 0 && ActiveToken() == 1 && !Game.Haste &&
+                     Game.Uses[0] == int32(Game.HandConfig.EquipmentRules[int32(E::Haste)].Params[3]);
+                break;
+            case 15: OK = Press(A::Cast) && Game.Haste > Game.Tick && ActiveToken() < 0; break;
+            case 16:
+                Set = {{int32(E::DeathBook), int32(E::Crown), int32(E::Cloak), int32(E::Ring)}};
+                Game.Uses[0] = INDEX_NONE;
+                Game.Haste = 0;
+                break;
+            case 17:
+                OK = Cast && Gesture(Active, Active, false, .5f) && !AimDeathBook && Game.Ready[0] <= Game.Tick;
+                Pointer = Active;
+                PointerInput(true, false);
+                PressTime -= .5f;
+                break;
+            case 19: OK = InspectedEquipmentSlot() == 0; Shot(TEXT("ActiveSetDetail")); break;
+            case 20:
+                PointerInput(false, false);
+                OK = !AimDeathBook && Press(A::Cast) && AimDeathBook;
+                break;
+            case 21: OK = Press(A::EquipmentSlot, 1) && !AimDeathBook && InspectedEquipmentSlot() == 1; break;
+            case 22: OK = Press(A::HandCard, 1) && InspectedEquipmentSlot() < 0 && ActiveToken() == 1; break;
+            case 23:
+                UE_LOG(LogTemp, Display, TEXT("ZGame equipment detail OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+        }
         else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckHandDetail")))
         {
             const int32 Monk = Game.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1004; });
@@ -3985,7 +4209,7 @@ void AZBattleHUD::CheckControls()
                 if (Monk < 0 || Infantry < 0) { OK = false; break; }
                 Game.Auto = Game.RedAuto = false;
                 Hand = {};
-                Hand.TowerCredits = 1;
+                Hand.TowerCredits[0] = 1;
                 Hand.Slots[0] = {1, Monk, 3};
                 Hand.Slots[1] = {2, Infantry, 0};
                 Hand.Slots[2] = {3, Monk, HandRules::Breakthrough};
@@ -4503,17 +4727,25 @@ void AZBattleHUD::CheckControls()
                 Game.Auto = Game.RedAuto = false;
                 Game.Tick = -BattleTime::Hz;
                 Accumulator = 0;
+                // CheckControls starts after warmup. Capture the first visible frame as well.
+                SpecialPoolShownAt = SpecialPoolExitAt = -1;
+                break;
+            case 1: case 57: case 69:
+                OK = SpecialPoolShownAt == Clock && SpecialPoolExitAt < 0 && HitAt(Center).Action == A::None;
                 break;
             case 20: case 62:
-                OK = HitAt(Center).Action == A::None;
+                OK = SpecialPoolShownAt >= 0 && SpecialPoolShownAt < Clock && SpecialPoolExitAt < 0 &&
+                     HitAt(Center).Action == A::None;
                 break;
-            case 32: case 66:
-                OK = SpecialPoolShownAt >= 0 && HitAt(Center).Action == A::Select && BattlePopup == A::None;
+            case 32: case 66: case 72:
+                OK = SpecialPoolExitAt >= SpecialPoolShownAt && SpecialPoolShownAt >= 0 &&
+                     HitAt(Center).Action == A::Select && BattlePopup == A::None;
                 break;
             case 56: OK = SpecialPoolShownAt < 0 && Press(A::SpecialPool) && BattlePopup == A::SpecialPool; break;
-            case 64: OK = Press(A::SpecialPool) && BattlePopup == A::None; break;
-            case 86:
-                if (SpecialPoolShownAt >= 0) { OK = false; break; }
+            case 68: OK = SpecialPoolExitAt >= 0 && Press(A::SpecialPool) && BattlePopup == A::SpecialPool; break;
+            case 64: case 70: OK = Press(A::SpecialPool) && BattlePopup == A::None; break;
+            case 92:
+                if (SpecialPoolShownAt >= 0 || SpecialPoolExitAt >= 0) { OK = false; break; }
                 UE_LOG(LogTemp, Display, TEXT("ZGame special pool FX OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
@@ -5024,7 +5256,7 @@ void AZBattleHUD::CheckControls()
                 OK = Gesture(Point(Arrow), Point(Arrow)) && ActiveToken() < 0 && Notice.Contains(TEXT("额度不足"));
                 Game.Tick = Game.HandConfig.TowerQuota.Interval - 1;
                 Game.Step();
-                OK &= Hand.TowerCredits == 1;
+                OK &= Game.TowerStatus(0, 1).Available == 1 && Game.TowerStatus(0, 2).Available == 1;
                 break;
             case 23:
                 OK = Gesture(Point(Arrow), Point(Cannon)) && Hand.Count() == 8 && Game.Gold[0] == 1200;
@@ -5051,7 +5283,7 @@ void AZBattleHUD::CheckControls()
             case 26:
                 Shot(TEXT("TowerUpgradeFirst"));
                 // Only the right-hand inspector keeps a close button.
-                OK = !Hits.ContainsByPredicate([&](const FZHit& R)
+                OK = TowerActions(1) && !Hits.ContainsByPredicate([&](const FZHit& R)
                     { return R.Action == A::Close && R.Min.X < UnitDetails.Bounds.Min.X; });
                 break;
             case 27:
@@ -5064,7 +5296,7 @@ void AZBattleHUD::CheckControls()
                 }
                 break;
             }
-            case 28: Shot(TEXT("TowerUpgradeShort")); break;
+            case 28: OK = TowerActions(1); Shot(TEXT("TowerUpgradeShort")); break;
             case 29:
             {
                 const int32 Before = Game.Gold[0];
@@ -5106,12 +5338,11 @@ void AZBattleHUD::CheckControls()
                      Cell != INDEX_NONE && Press(A::Select, Cell) && Selected == Cell;
                 break;
             }
-            case 35: Shot(TEXT("TowerBranches")); break;
+            case 35: OK = TowerActions(2); Shot(TEXT("TowerBranches")); break;
             case 36: OK = Press(A::Improve, 2) && Game.Tiles[Selected].Level == 4 && Hand.Count() == 8; break;
             case 37: Shot(TEXT("TowerSkills")); break;
             case 38:
-                OK = !Hits.ContainsByPredicate([](const FZHit& R) { return R.Action == A::Improve; }) &&
-                     UnitDetails.Bounds.Max.Y > UnitDetails.Bounds.Min.Y;
+                OK = TowerActions(0) && UnitDetails.Bounds.Max.Y > UnitDetails.Bounds.Min.Y;
                 if (Mobile) OK &= Press(A::ToggleReport) && ReportOpen;
                 break;
             case 40:
@@ -5129,13 +5360,32 @@ void AZBattleHUD::CheckControls()
                 OK &= Press(A::Close) && Selected == INDEX_NONE;
                 break;
             case 43:
-                OK = Gesture(Point(Cannon), Point(Cannon)) && ActiveToken() < 0 &&
-                     Notice.Contains(TEXT("额度不足")) && Game.TowerStatus(0).Count == 1;
+                OK = Gesture(Point(Arrow), Point(Arrow)) && ActiveToken() < 0 && Notice.Contains(TEXT("额度不足")) &&
+                     Game.TowerStatus(0, 1).KindCount == 1 && Game.TowerStatus(0, 2).CanBuild() &&
+                     Gesture(Point(Cannon), Point(Cannon)) && ActiveToken() == Cannon;
                 break;
-            case 44: Shot(TEXT("TowersBuilt")); break;
-            case 45: OK = Press(A::Odds); break;
-            case 47: Shot(TEXT("TowerOdds")); break;
-            case 49:
+            case 44: Shot(TEXT("TowersBuilt")); OK = Press(A::HandCard, Cannon) && ActiveToken() < 0; break;
+            case 45:
+            {
+                const int32 Cell = Game.Tiles.IndexOfByPredicate([](const FTile& T)
+                    { return T.Site == ESite::Tower && T.Side == 0 && T.Level == 4; });
+                OK = Cell >= 0 && Press(A::Select, Cell) && Selected == Cell;
+                break;
+            }
+            case 47:
+            {
+                const int32 Cell = Selected, Gold = Game.Gold[0];
+                const int32 Refund = Game.TowerRefund(0, Cell);
+                OK = Refund > 0 && Press(A::SellTower, Game.Tiles[Cell].TowerState.SaleToken) &&
+                     Selected == INDEX_NONE && Game.Tiles[Cell].Site == ESite::Empty && Game.Gold[0] == Gold + Refund &&
+                     Notice.Contains(TEXT("已出售")) && !Game.TowerStatus(0).TotalCount &&
+                     !Game.TowerStatus(0, 1).CanBuild() && Game.TowerStatus(0, 2).CanBuild();
+                break;
+            }
+            case 49: Shot(TEXT("TowerSold")); break;
+            case 50: NoticeTime = 0; OK = Press(A::Odds); break;
+            case 52: Shot(TEXT("TowerOdds")); break;
+            case 54:
                 UE_LOG(LogTemp, Display, TEXT("ZGame tower hand controls OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
@@ -5971,6 +6221,48 @@ void AZBattleHUD::CheckControls()
             FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("BuildView-%s-%s.png"),
                 Mobile ? TEXT("Mobile") : TEXT("Desktop"), State), true, false);
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckTowerSale")))
+    {
+        const int32 Cell = Game.Castle[0] + 1;
+        auto& Tile = Game.Tiles[Cell];
+        const int32 Root = Game.TowerRoot(4);
+        const int32 Cost = Game.Towers[Root]->GetIntegerField(TEXT("price"));
+        bool OK = true;
+        switch (TestStep)
+        {
+        case 0:
+            Game.Auto = Game.RedAuto = false;
+            Speed = 0;
+            Game.Tick = 0;
+            Game.Gold[0] = Cost * 2;
+            Tile.Marker = 1;
+            OK = Game.Build(0, Cell, Root).IsEmpty() && Press(A::BuildMode) && ChoosingSite;
+            Game.Tick = BattleTime::Hz;
+            break;
+        case 1:
+        {
+            if (Table->BuildBlend < 1) return;
+            const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
+            OK = Gesture(P, P) && Selected == Cell;
+            break;
+        }
+        case 2:
+            OK = TowerActions(1);
+            CaptureSite(TEXT("TowerSale"));
+            break;
+        case 3:
+            OK = Press(A::SellTower, Tile.TowerState.SaleToken) &&
+                 Selected == INDEX_NONE && Tile.Site == ESite::Empty && Game.Gold[0] == Cost + Cost * 7 / 10;
+            break;
+        default:
+            OK = !HasControl(A::SellTower) && Tile.Marker == 1 && Press(A::Build, Cell) && TowerCell == Cell;
+            if (OK) UE_LOG(LogTemp, Display, TEXT("ZGame construction tower sale OK mobile=%d"), Mobile);
+            break;
+        }
+        if (!OK) UE_LOG(LogTemp, Error, TEXT("ZGame construction tower sale failed at step %d"), TestStep);
+        if (!OK || ++TestStep > 4) TestStep = INDEX_NONE;
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckCampUpgrade")))
     {
         const int32 Cell = Game.Castle[0] + 1;
@@ -7006,10 +7298,10 @@ void AZBattleHUD::CheckControls()
         Success = Press(A::Roster, 2) && Pane == 2;
         break;
     case 27:
-        Success = Press(A::Roster, 3) && Pane == 3;
+        Success = !Press(A::Roster, 3) && Press(A::Roster, AllCardsPane) && Pane == AllCardsPane;
         break;
     case 28:
-        Success = Press(A::Roster, 4) && Pane == 4;
+        Success = Press(A::Roster, BattleLobby) && Pane == BattleLobby;
         break;
     case 29:
         // Keep -ZMap=103 through the lobby so the same build checks run on sand and stone.

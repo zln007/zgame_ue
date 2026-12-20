@@ -99,12 +99,12 @@ void FPaint::HandFace(const FHandCard& Item, float X, float Y, float Width, floa
         Art(Mine ? FString(TEXT("buildings/abbey/mine")) : TowerIcon(G.Towers[Base]), X + 3, Y + 6, Width - 6, Photo - 4);
         if (Tower)
         {
-            const auto Status = G.TowerStatus(Side);
+            const auto Status = G.TowerStatus(Side, Kind);
             if (!Status.CanBuild()) Box(X + 2, Y + 2, Width - 4, Photo, RGB(0x100d20, .55f), 5);
-            const FString Quota = Status.Full() ? FString::Printf(TEXT("已满 %d/%d"), Status.Count, Status.Limit) :
+            const FString Quota = Status.TotalFull() ? TEXT("总数已满") : Status.KindFull() ? TEXT("同种已满") :
                 Status.CanBuild() ? FString::Printf(TEXT("可建 %d"), Status.Available) :
                 FString::Printf(TEXT("%d秒后"), G.HandConfig.TowerQuota.SecondsUntilNext(G.Tick));
-            Text(Quota, Mid, Y + Height * .727f, Mobile ? 13 : 16, Status.Full() ? Red : Color, Width - 4);
+            Text(Quota, Mid, Y + Height * .727f, Mobile ? 13 : 16, Status.TotalFull() || Status.KindFull() ? Red : Color, Width - 4);
         }
         else
             Text(FString::Printf(TEXT("×%d"), Hand.Mines(G.Tick)), Mid, Y + Height * .727f,
@@ -282,6 +282,19 @@ void FPaint::HandTiming(float Mid)
     Text(Hint, Mid, Y + 19, Mobile ? 16 : 18, Gold, 296);
 }
 
+void FPaint::HandBubble(float Center, float CardTop)
+{
+    // Leave the progress strip clear and point at the exact slot even at the screen edges.
+    const float Bottom = CardTop - 23, Height = HandDetailHeight();
+    const float X = FMath::Clamp(Center - HandBubbleWidth / 2, 10.f, W - HandBubbleWidth - 10);
+    const float Y = Bottom - Height;
+    HandBubbleBounds = FBox2D({X, Y}, {X + HandBubbleWidth, Bottom});
+    Box(X - 3, Y + 3, HandBubbleWidth + 6, Height + 4, RGB(0x060311, .65f), 10);
+    for (int32 I = 0; I < 11; ++I)
+        Box(Center - 11 + I, Bottom - 1 + I, 22 - 2 * I, 1, Gold);
+    HandDetail(X, Y, HandBubbleWidth);
+}
+
 void FPaint::HandBar(float Y)
 {
     const auto& Hand = G.Hands[H.MySide()];
@@ -319,18 +332,7 @@ void FPaint::HandBar(float Y)
     auto DrawSlot = [&](const FHandCard& Item, float Left)
     {
         HandFace(Item, Left, Top, CardW, Height);
-        if (!Mobile || Item.Token != HandToken) return;
-
-        // Anchor to the drawn slot, including gaps and the player's chosen permanent towers.
-        constexpr float BubbleW = 368;
-        const float Center = Left + CardW / 2, Bottom = Y - 10;
-        const float BubbleX = FMath::Clamp(Center - BubbleW / 2, 10.f, W - BubbleW - 10);
-        const float BubbleY = Bottom - HandDetailHeight();
-        HandBubbleBounds = FBox2D({BubbleX, BubbleY}, {BubbleX + BubbleW, Bottom});
-        Box(BubbleX - 3, BubbleY + 3, BubbleW + 6, HandDetailHeight() + 4, RGB(0x060311, .65f), 10);
-        for (int32 I = 0; I < 11; ++I)
-            Box(Center - 11 + I, Bottom - 1 + I, 22 - 2 * I, 1, Gold);
-        HandDetail(BubbleX, BubbleY, BubbleW);
+        if (Mobile && Item.Token == HandToken) HandBubble(Left + CardW / 2, Top);
     };
     int32 Next = 0;
     for (int32 Kind : Towers.Kinds)
@@ -371,7 +373,7 @@ void FPaint::HandBar(float Y)
     const float First = X + 11 + Fixed * Step + CardW / 2;
     SpecialFX(First, Step, Top, Height);
     if (!Hand.WheelSpins.IsEmpty() && G.Winner == -2 && H.GMPanel == EZGMPanel::Closed &&
-        H.BattlePopup == A::None && !H.Tip && !(Mobile && HandToken != INDEX_NONE))
+        H.BattlePopup == A::None && !H.Tip && !(Mobile && HasHandDetail()))
     {
         const auto& Spin = Hand.WheelSpins[0];
         WheelFX(Spin, First + Spin.Source * Step, Top + Height * .36f);
@@ -616,10 +618,15 @@ void FPaint::HandDetail(float X, float Y, float Width)
     const float Height = HandDetailHeight();
     Frame(X, Y, Width, Height, Panel, Gold, 9);
     Hit(X, Y, Width, Height, A::None);
-    if (H.PickedToken == HandToken)
+    if (EquipmentSlot != INDEX_NONE ? EquipmentSlot > 0 : H.PickedToken == HandToken)
         Button(TEXT("关闭"), X + Width - 67, Y + 5, 60, Mobile ? 34 : 30, A::Close, 0, false, 15);
     else
         Text(TEXT("放开收起"), X + Width - 40, Y + 22, 14, Dim, 68);
+    if (EquipmentSlot != INDEX_NONE)
+    {
+        BattleEquipmentDetail(X, Y, Width);
+        return;
+    }
     if (Inspection.HandCard)
     {
         Text(G.IsArrowTower(*Inspection.HandCard) ? TEXT("箭塔详情") :
@@ -654,12 +661,13 @@ void FPaint::HandDetail(float X, float Y, float Width)
         Label.Effect = FString::Printf(TEXT("建造 %d 金    生命 %g"), G.HandCost(Side, HandToken), Row->GetNumberField(TEXT("hp")));
         if (Kind)
         {
-            const auto Status = G.TowerStatus(Side);
+            const auto Status = G.TowerStatus(Side, Kind);
             Label.Detail = Row->GetStringField(TEXT("tag"));
             Explain.Effect = FString::Printf(TEXT("攻击 %d    攻速 %g/s    射程 %g 格"),
                 Row->GetIntegerField(TEXT("atk")), Row->GetNumberField(TEXT("atkSpeed")), Row->GetNumberField(TEXT("range")));
-            Explain.Detail = FString::Printf(TEXT("共享 %d / %d 座    可建 %d 座    每 %g 秒补 1"),
-                Status.Count, Status.Limit, Status.Available, G.HandConfig.TowerQuota.Interval * BattleTime::Step);
+            Explain.Detail = FString::Printf(TEXT("同种 %d/%d 座    总计 %d/%d 座    每 %g 秒补 1"),
+                Status.KindCount, Status.KindLimit, Status.TotalCount, Status.TotalLimit,
+                G.HandConfig.TowerQuota.Interval * BattleTime::Step);
             Usage = G.HandConfig.CapturedTowerKinds.Contains(Kind) ? TEXT("建在本土或占领地的无人空地") : TEXT("建在本土的无人空地");
         }
         else
@@ -927,39 +935,63 @@ void FPaint::GMHand()
          W / 2, Bottom - 29, 16, Full ? Gold : Dim);
 }
 
-constexpr float PoolStagger = .11f;
-constexpr float PoolExitDuration = PoolStagger + .54f; // Last spark delay and lifetime included.
+constexpr float PoolEnterStagger = .18f, PoolExitStagger = .11f;
+constexpr float PoolCardEnterDuration = .10f + .19f + .28f; // Spark start, last delay and lifetime.
+constexpr float PoolExitDuration = PoolExitStagger + .54f; // Last spark delay and lifetime included.
 
-void FPaint::VanishSpecial(const FSpecialCard& Card, float CX, float CY, float Width, float Height, float Age)
+void FPaint::PoolCard(const FSpecialCard& Card, float CX, float CY, float Width, float Height, float EnterAge, float ExitAge)
 {
-    // Lift the face into a single glint, then let the sparks drift past it.
-    const float U = Phase(Age, .28f);
-    const float Y = CY - Height * .18f * EaseOut(U);
+    if (EnterAge < 0) return;
+    if (EnterAge >= PoolCardEnterDuration && ExitAge < 0)
+    {
+        SpecialFace(Card, CX - Width / 2, CY - Height / 2, Width, Height, false);
+        return;
+    }
+
+    // Rise from a glint, overshoot just inside the gap between cards, then settle.
+    const float Rise = EaseOut(Phase(EnterAge, .24f));
+    const float Pop = EaseInOut(Phase(EnterAge - .12f, .10f)) - EaseInOut(Phase(EnterAge - .22f, .15f));
+    const float U = Phase(ExitAge, .28f);
+    const float Y = CY + Height * (.16f * (1 - Rise) - .014f * Pop - .18f * EaseOut(U));
     if (U < 1)
     {
-        const float Scale = 1 + .04f * FMath::Sin(PI * U) - EaseInOut(Phase(U - .24f, .76f));
-        const float Light = EaseInOut(Phase(U - .30f, .46f));
-        // Keep the icon, lettering and rim on the same pivot as the card contracts.
+        const float Shrink = 1 + .04f * FMath::Sin(PI * U) - EaseInOut(Phase(U - .24f, .76f));
+        const float Scale = (Rise + .045f * Pop) * Shrink;
+        const float Light = FMath::Max(1 - EaseInOut(Phase(EnterAge - .05f, .10f)), EaseInOut(Phase(U - .30f, .46f)));
+        // Move the icon, lettering and rim together without moving the panel's hit region.
         TGuardValue<FVector2D> Pivot(Offset, Offset + FVector2D(CX, Y) * S);
         TGuardValue<float> Zoom(S, S * Scale);
         TGuardValue<float> FontZoom(Pixels, Pixels * Scale);
         if (Light < 1)
         {
             SpecialFace(Card, -Width / 2, -Height / 2, Width, Height, false);
-            Shine(-Width / 2, -Height / 2, Width, Height, Age, .18f);
+            if (ExitAge >= 0)
+                Shine(-Width / 2, -Height / 2, Width, Height, ExitAge, .18f);
+            else
+                Shine(-Width / 2, -Height / 2, Width, Height, EnterAge - .12f, .34f, .75f);
         }
-        if (Light > 0)
+        if (Light > 0 && Scale > 0)
             Gradient(-Width / 2, -Height / 2, Width, Height, RGB(0xc7ffff, Light), RGB(0xffefaf, Light), 8);
     }
-    const float Flash = Phase(Age - .14f, .30f);
+    // Echo the closing burst as the opening glint expands, before the lettering comes into view.
+    const float Flash = ExitAge < 0 ? Phase(EnterAge + .045f, .19f) : Phase(ExitAge - .14f, .30f);
     if (Flash > 0 && Flash < 1)
     {
         const float R = Width * (.25f + .48f * EaseOut(Flash));
         Art(TEXT("card_hd/icons/skill_burst"), CX - R, Y - R, R * 2, R * 2, true,
             RGB(0xffeda6, .72f * FMath::Sin(PI * Flash)), Card.Id * .37f + Flash * .45f);
     }
-    Sparks(CX, Y, 0, 0, Age - .16f, 1, true, {.22f, Width * .18f, 0});
-    Sparks(CX, Y, Width * .64f, Height * .46f, Age - .15f, 10, true, {.20f, Mobile ? 3.f : 5.f, 12});
+    if (ExitAge < 0)
+    {
+        Sparks(CX, Y, 0, 0, EnterAge + .09f, 1, true, {.22f, Width * .18f, 0});
+        Sparks(CX, Y - Height * .19f, Width * .72f, Height * .33f, EnterAge - .10f, 10, true,
+               {.28f, Mobile ? 3.f : 5.f, 8});
+    }
+    else
+    {
+        Sparks(CX, Y, 0, 0, ExitAge - .16f, 1, true, {.22f, Width * .18f, 0});
+        Sparks(CX, Y, Width * .64f, Height * .46f, ExitAge - .15f, 10, true, {.20f, Mobile ? 3.f : 5.f, 12});
+    }
 }
 
 void FPaint::SpecialPool(float ExitAge)
@@ -987,23 +1019,24 @@ void FPaint::SpecialPool(float ExitAge)
                 X + Width - 85, Y + 26, 19, Blue);
     }
     const int32 Total = Alpha > 0 ? G.SpecialWeight() : 0;
+    // A quick dismissal contracts the cards from their current poses. Unseen cards stay hidden.
+    const float VisibleTime = (ExitAge < 0 ? H.Clock : H.SpecialPoolExitAt) - H.SpecialPoolShownAt;
     bool Bombard = false, Camp = false, Targeted = false;
     for (int32 I = 0; I < N; ++I)
     {
         const auto& Card = G.HandConfig.Specials[G.SpecialPool[I]];
         const float Center = CX + (I - (N - 1) * .5f) * Step;
-        const float Age = ExitAge - PoolStagger * I / FMath::Max(1, N - 1);
-        if (Age > 0)
-            VanishSpecial(Card, Center, CY, Step - 12, Height - 158, Age);
-        else
-            SpecialFace(Card, Center - Step / 2 + 6, Y + 79, Step - 12, Height - 158, false);
+        const float Order = float(I) / FMath::Max(1, N - 1);
+        const float EnterAge = VisibleTime - PoolEnterStagger * Order;
+        PoolCard(Card, Center, CY, Step - 12, Height - 158, EnterAge, ExitAge - PoolExitStagger * Order);
         if (Alpha <= 0) continue;
         Bombard |= Card.Effect == ESpecialEffect::Bombard;
         Camp |= Card.Effect == ESpecialEffect::Camp;
         Targeted |= Card.SelectsTroop() && Card.Effect != ESpecialEffect::Camp;
         const double Share = double(Card.Weight) / Total;
+        const float ShareAlpha = Alpha * EaseInOut(Phase(EnterAge - .13f, .15f));
         Text(FString::Printf(TEXT("池内 %.3g%%"), Share * 100.),
-             Center, Y + Height - 59, Mobile ? 14 : 15, Blue.CopyWithNewOpacity(Alpha), Step - 9);
+             Center, Y + Height - 59, Mobile ? 14 : 15, Blue.CopyWithNewOpacity(ShareAlpha), Step - 9);
     }
     if (Alpha <= 0) return;
     FString Hint = Targeted ? TEXT("点特殊牌再点高亮兵牌，或直接拖叠") :
@@ -1142,9 +1175,9 @@ void FPaint::HandProbabilities(float Y)
     Text(TEXT("兵牌  ") + HandPercent(HandRules::Scale - Special), X + 220, Top + 26, 18, Paper);
     Text(TEXT("特殊牌  ") + HandPercent(Special), X + 412, Top + 26, 18, Blue);
     Button(TEXT("收起"), X + 562, Top + 8, 86, 35, A::Odds);
-    Text(FString::Printf(TEXT("金矿 %d 座，持有 %d，每 %g 秒补至 %d    防御塔 %d/%d 座，共享可建 %d，每 %g 秒补 1"),
+    Text(FString::Printf(TEXT("金矿 %d 座，持有 %d，每 %g 秒补至 %d    防御塔 %d/%d 座，每 %g 秒各塔种补 1"),
          G.BuiltMines(Side), G.Hands[Side].Mines(G.Tick), Mine.Interval * BattleTime::Step, Mine.Limit,
-         Towers.Count, Towers.Limit, Towers.Available, G.HandConfig.TowerQuota.Interval * BattleTime::Step),
+         Towers.TotalCount, Towers.TotalLimit, G.HandConfig.TowerQuota.Interval * BattleTime::Step),
          X + 333, Top + 61, 15, Dim, 640);
     Text(TEXT("兵牌品阶"), X + 60, Top + 98, 16, Paper);
     for (int32 I = 0; I < 4; ++I)

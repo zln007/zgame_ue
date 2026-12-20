@@ -23,7 +23,7 @@ bool FZTowerVisualTest::RunTest(const FString&)
     FTile Site;
     Site.BuiltTick = 1;
     Site.Side = 0;
-    TArray<FTowerCue> Shots{{100, 142, 0, 7, 9}, {175, 142, 3013, 6, 9}, {200, 142, 3014, 7, 9, INDEX_NONE, 1}};
+    TArray<FTowerCue> Shots{{100, 142, 0, 7, 9}, {175, 142, 3013, 6, 9}, {200, 142, 3013, 7, 9, INDEX_NONE, 1}};
     auto PoseAt = [&](int32 Now) { return FSniperPose::Sample(Shots, 7, Site, Now); };
     const auto Kick = PoseAt(183);
     const auto Tip = Kick.Transform(FSniperPose::Muzzle);
@@ -72,6 +72,37 @@ bool FZTowerVisualTest::RunTest(const FString&)
         }
     for (bool Mobile : {false, true})
     {
+        auto Lights = [&](int32 Id, float Time, bool Red = false, float Opacity = 1.f)
+        {
+            FSurface Ink, Glow;
+            FTowerPaint{Ink, Glow, Red ? -X : X, Y, Mobile}.Ambient(Id, Foot, 91, Time, Opacity, {}, .5f);
+            return Glow;
+        };
+        for (int32 Id : {141, 142, 241, 242, 341, 342, 343, 441, 442, 541, 542})
+        {
+            const auto First = Lights(Id, 1.f), Held = Lights(Id, 1.f), Next = Lights(Id, 1.3f);
+            TestTrue(TEXT("Tower lights animate, hold on pause and fade with the building"),
+                !First.P.IsEmpty() && First.P == Held.P && First.Colors == Held.Colors &&
+                (First.P != Next.P || First.Colors != Next.Colors) && Lights(Id, 1.f, false, 0).P.IsEmpty());
+            for (int32 Frame = 0; Frame < 120; ++Frame)
+            {
+                const auto Blue = Lights(Id, Frame / 30.f), Red = Lights(Id, Frame / 30.f, true);
+                if (!Check(Blue) || !Check(Red) || Blue.Colors != Red.Colors || Blue.P.Num() != Red.P.Num())
+                    return false;
+                for (int32 I = 0; I < Blue.P.Num(); ++I)
+                {
+                    const auto& P = Blue.P[I];
+                    if (!P.Equals(Red.P[I] * FVector(1, -1, 1)) || FMath::Abs(P.Y) > 128 || P.Z > 48 || P.Z < -248)
+                    {
+                        AddError(FString::Printf(TEXT("Tower %d light outside mirrored footprint at frame %d: %s"),
+                            Id, Frame, *P.ToString()));
+                        return false;
+                    }
+                }
+            }
+        }
+        for (int32 Id : {110, 120, 130, 230, 330, 410, 420, 430, 510, 520, 530})
+            TestTrue(TEXT("Other tower forms have no extra lighting"), Lights(Id, 1.f).P.IsEmpty());
         double PreviousShell = 0, PreviousWave = 0;
         for (int32 Id : {210, 220, 230, 241})
         {
@@ -105,6 +136,22 @@ bool FZTowerVisualTest::RunTest(const FString&)
             TestTrue(TEXT("Ground fire matches contact and expiry, including after seeks"),
                 Check(Ink) && Check(Glow) && Burning == !Ink.P.IsEmpty() && Burning == !Glow.P.IsEmpty() &&
                 Ink.P == SameInk.P && Glow.P == SameGlow.P && Glow.Colors == SameGlow.Colors);
+        }
+        for (int32 Mask = 0; Mask < 8; ++Mask)
+        {
+            FBattle::FAuras Auras;
+            if (Mask & 1) Auras.MagicAttack = .2f;
+            if (Mask & 2) Auras.Defense = .2f;
+            if (Mask & 4) Auras.Gravity = .4f;
+            FSurface Ink, Glow, Still, Sparks;
+            const FVector Depth = FVector::ForwardVector * 2.8;
+            FTowerPaint{Ink, Glow, X, Y, Mobile}.UnitAuras(Target, Depth, Auras, 19, 1370);
+            FTowerPaint{Still, Sparks, X, Y, Mobile}.UnitAuras(Target, Depth, Auras, 19, 1370);
+            TestTrue(TEXT("Tower aura rims match active effects and stay at the recipient's feet"),
+                Check(Ink) && Check(Glow) && Ink.P.IsEmpty() == !Mask && Glow.P.IsEmpty() == !Mask &&
+                !Ink.P.ContainsByPredicate([&](FVector P) { return (P - Target).Size() > 42; }));
+            TestTrue(TEXT("Tower auras stay still on pause and replay seek"),
+                Ink.P == Still.P && Ink.Colors == Still.Colors && Glow.P == Sparks.P && Glow.Colors == Sparks.Colors);
         }
         for (const auto Phase : {ETowerPhase::Charging, ETowerPhase::Firing, ETowerPhase::Cooling})
         {
@@ -200,9 +247,19 @@ bool FZTowerVisualTest::RunTest(const FString&)
                 (Time < 5000) == !Marks.P.IsEmpty() && !Marks.P.ContainsByPredicate(
                     [&](FVector P) { return (P - Target).Size() > 35; }));
         }
-        for (const auto Pair : {FIntPoint(142, 3013), FIntPoint(142, 3014), FIntPoint(241, 3022),
+        Victim.TowerDebuffs.AgeUntil = 10 * BattleTime::Hz;
+        for (int32 Time : {6100, 7800, 9900, 10000})
+        {
+            FSurface Sand, Light;
+            FTowerPaint{Sand, Light, X, Y, Mobile}.Conditions(Target, Victim, Time / BattleTime::Ms, Time);
+            TestTrue(TEXT("Age dial and sand follow the victim and expire together"),
+                Check(Sand) && Check(Light) && (Time < 10000) == !Sand.P.IsEmpty() &&
+                (Time < 10000) == !Light.P.IsEmpty() &&
+                !Sand.P.ContainsByPredicate([&](FVector P) { return (P - Target).Size() > 45; }));
+        }
+        for (const auto Pair : {FIntPoint(142, 3013), FIntPoint(241, 3022),
              FIntPoint(341, 3031), FIntPoint(342, 3034), FIntPoint(441, 3061), FIntPoint(441, 3062),
-             FIntPoint(442, 3064), FIntPoint(541, 3065), FIntPoint(541, 3066), FIntPoint(542, 3068), FIntPoint(542, 3069)})
+             FIntPoint(442, 3064), FIntPoint(541, 3065), FIntPoint(541, 3066), FIntPoint(542, 3068)})
         {
             FSurface Ink, Glow;
             const FTowerCue Cue{0, Pair.X, Pair.Y, 1, 1};
@@ -228,7 +285,9 @@ bool FZCannonLandingTest::RunTest(const FString&)
     Unit.Progress = .4f;
     G.IndexArmy();
     const FTowerCue Shot{0, 220, 0, 0, 1, Unit.Serial};
+    const FTowerCue Mortar{0, 241, 0, 0, 1, Unit.Serial};
     G.TowerCues.Add(Shot);
+    G.TowerCues.Add(Mortar);
     FMarch View;
     G.Tick = Shot.FlightMs() / BattleTime::Ms;
     View.Advance(G, Cells);
@@ -242,6 +301,13 @@ bool FZCannonLandingTest::RunTest(const FString&)
     TestTrue(TEXT("The shockwave stays behind when the soldier moves"),
         !View[0].Foot(Cells, Unit, 1, false).Equals(Contact) &&
         View.CannonLanding(Shot) && View.CannonLanding(Shot)->Equals(Contact));
+    TestTrue(TEXT("The mortar samples the foot when its fire starts"),
+        View.CannonLanding(Mortar) && View.CannonLanding(Mortar)->Equals(View[0].Foot(Cells, Unit, 0, false)));
+    G.Army.Reset();
+    ++G.Tick;
+    View.Advance(G, Cells);
+    TestTrue(TEXT("Losing the target cannot move a lingering wave"),
+        View.CannonLanding(Shot) && View.CannonLanding(Shot)->Equals(Contact));
     View.Reset();
     TestNull(TEXT("A new match clears the contact point"), View.CannonLanding(Shot));
     return true;
@@ -251,6 +317,78 @@ bool FZCannonLandingTest::RunTest(const FString&)
 // exclusive final branches fire across the lower lane, including the red laser facing left.
 void AZBattleHUD::CheckTowerFX()
 {
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZTowerLights")))
+    {
+        constexpr int32 Opening = 6 * BattleTime::Hz;
+        const int32 Side = FParse::Param(FCommandLine::Get(), TEXT("ZRedTowers")) ? 1 : 0;
+        if (!TestStep)
+        {
+            if (!Preview || !InBattle || Game.MapId != 101)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Tower lights preview requires map 101"));
+                TestStep = INDEX_NONE;
+                return;
+            }
+            Speed = 0;
+            Game.Auto = Game.RedAuto = false;
+            Game.Army.Reset();
+            Game.IndexArmy();
+            Game.Tick = Opening;
+            SpecialPoolShownAt = -1;
+            Selected = INDEX_NONE;
+            const bool Close = !FParse::Param(FCommandLine::Get(), TEXT("ZTowerHUD"));
+            const bool Top = FParse::Param(FCommandLine::Get(), TEXT("ZTowerTop"));
+            if (Close)
+            {
+                // Plain paving isolates the particles in the unsaved close-up. HUD checks use live terrain.
+                for (auto& Tile : Game.Tiles) Tile.Terrain = 0;
+                if (!Table->Setup(Game, Mobile))
+                {
+                    UE_LOG(LogTemp, Error, TEXT("Cannot set up the tower lights preview"));
+                    TestStep = INDEX_NONE;
+                    return;
+                }
+            }
+            // Keep the branches on one team to isolate the idle effects from attack flashes.
+            const bool Sentry = FParse::Param(FCommandLine::Get(), TEXT("ZSentryLights"));
+            const bool Bone = FParse::Param(FCommandLine::Get(), TEXT("ZBoneLights"));
+            const bool Pair = Bone || Sentry;
+            const int32 Back = 4 * Game.Cols + 5, Front = (Top ? 8 : Close ? 10 : 9) * Game.Cols + 6;
+            constexpr int32 Standard[] = {141, 142, 241, 242, 341, 342, 343};
+            constexpr int32 Sentries[] = {441, 442};
+            constexpr int32 Undead[] = {541, 542};
+            const auto Ids = Bone ? MakeArrayView(Undead) : Sentry ? MakeArrayView(Sentries) : MakeArrayView(Standard);
+            const int32 Center = 7 * Game.Cols + 8;
+            for (int32 I = 0; I < Ids.Num(); ++I)
+            {
+                const int32 Cell = Pair ? Center - 1 + 2 * I : I < 4 ? Back + 2 * I : Front + 2 * (I - 4);
+                const int32 Option = Game.Towers.IndexOfByPredicate([&](const FRow& R)
+                    { return R->GetIntegerField(TEXT("id")) == Ids[I]; });
+                const FString Error = Game.GMBuild(Side, Cell, ESite::Tower, Option);
+                if (!Error.IsEmpty())
+                {
+                    UE_LOG(LogTemp, Error, TEXT("Cannot preview tower %d: %s"), Ids[I], *Error);
+                    TestStep = INDEX_NONE;
+                    return;
+                }
+            }
+            Table->Scenic = Close;
+            Table->bTopDown = Top;
+            Table->Zoom = Close ? (Pair ? 2.45f : 1.72f) : 1.f;
+            const FVector Focus = Pair ? Table->Centers[Center] : (Table->Centers[Back + 3] + Table->Centers[Front + 2]) * .5;
+            Table->Pan = {Focus.Y, Focus.X + (Top ? 38 : Close ? -36 : 0)};
+        }
+        const int32 Frame = TestStep++ - 15;
+        if (Frame < 0) return;
+        SamplePreview(Frame, Opening);
+        if (FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")) &&
+            (Frame == 38 || (Table->Scenic && !FParse::Param(FCommandLine::Get(), TEXT("ZTowerProof")))))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("TowerLights-%s-%s-%03d.png"),
+                Side ? TEXT("Red") : TEXT("Blue"), Table->bTopDown ? TEXT("Top") :
+                Table->Scenic ? TEXT("Close") : TEXT("HUD"), Frame), true, false);
+        if (Frame == 119) TestStep = INDEX_NONE;
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("ZBlackHoleSequence")))
     {
         const int32 Target = 6 * Game.Cols + 7, Tower = Target - 2;
@@ -427,8 +565,10 @@ void AZBattleHUD::CheckTowerFX()
     const bool CannonSequence = FParse::Param(FCommandLine::Get(), TEXT("ZCannonSequence"));
     const bool Shells = MortarSequence || CannonSequence;
     const bool ArcaneSequence = FParse::Param(FCommandLine::Get(), TEXT("ZArcaneSequence"));
-    const int32 Frames = ArcaneSequence ? 240 : ThornSequence || MortarSequence ? 150 : SniperSequence ? 102 : 38;
-    const int32 Kind = ArcaneSequence ? 3 : Shells ? 2 : 1 + TestStep / Frames, Frame = TestStep % Frames;
+    const bool AuraSequence = FParse::Param(FCommandLine::Get(), TEXT("ZTowerAuras"));
+    const bool BellSequence = FParse::Param(FCommandLine::Get(), TEXT("ZBellSequence"));
+    const int32 Frames = BellSequence ? 186 : ArcaneSequence ? 240 : ThornSequence || MortarSequence ? 150 : SniperSequence ? 102 : 38;
+    const int32 Kind = BellSequence ? 5 : ArcaneSequence || AuraSequence ? 3 : Shells ? 2 : 1 + TestStep / Frames, Frame = TestStep % Frames;
     const bool HUD = FParse::Param(FCommandLine::Get(), TEXT("ZTowerHUD"));
     const int32 Opening = (HUD ? 1 + Kind * 15 : 14 + Kind * 2) * BattleTime::Hz;
     const int32 Middle = (Game.Rows / 2) * Game.Cols + Game.Cols / 2;
@@ -482,9 +622,10 @@ void AZBattleHUD::CheckTowerFX()
             State.ReadyAt[0] = State.ReadyAt[1] = Opening + 17;
             if (SniperSequence && Id == 142)
             {
-                // Separate both skill releases from the normal shots in the capture fixture.
+                // Separate Snipe from normal shots. Headshot has no release or cooldown.
+                Site.HP = Site.MaxHP = Game.Towers[Site.Tower]->GetNumberField(TEXT("hp"));
                 State.ReadyAt[0] = Opening + 24;
-                State.ReadyAt[1] = Opening + 54;
+                State.ReadyAt[1] = 0;
             }
             if (Kind == 5) State.Souls = Form == 41 ? 6 : 3;
             if (Id == 242)
@@ -500,7 +641,60 @@ void AZBattleHUD::CheckTowerFX()
             TestStep = INDEX_NONE;
             return;
         }
-        if (ArcaneSequence)
+        if (AuraSequence)
+        {
+            // The middle mage receives both auras at the edge of the sentry's defense radius.
+            const int32 Lane = Near - (Game.Cols >= 18 ? 5 : 0);
+            Place(Lane - 2, 0, 43);
+            Game.Tiles[Lane - 2].TowerState.ReadyAt[1] = Opening + 100;
+            if (!Game.GMBuild(0, Lane + 2, ESite::Tower, Game.TowerRoot(4)).IsEmpty())
+            {
+                UE_LOG(LogTemp, Error, TEXT("Cannot place the aura preview sentry"));
+                TestStep = INDEX_NONE;
+                return;
+            }
+            Game.Tiles[Lane + 2].Cooldown = 30;
+            for (int32 Offset : {-3, -1, 0, 1, 3})
+            {
+                const int32 Id = Offset == -3 ? 2004 : Offset <= 0 ? 1007 : Offset == 1 ? 1001 : 1008;
+                const int32 Index = Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; });
+                if (!Game.GMSpawn(Offset == -3, Lane + Offset, Index, false).IsEmpty() ||
+                    Game.Army.Last().Cell != Lane + Offset)
+                {
+                    UE_LOG(LogTemp, Error, TEXT("Cannot place aura preview unit %d"), Id);
+                    TestStep = INDEX_NONE;
+                    return;
+                }
+                auto& U = Game.Army.Last();
+                U.HandStars = 0;
+                U.CastingUntil = Opening + 100;
+            }
+            const auto Center = Table->Centers[Lane];
+            Table->Pan = {Center.Y, Center.X};
+            Table->Zoom = HUD ? 1.f : 1.48f;
+            Table->bTopDown = FParse::Param(FCommandLine::Get(), TEXT("ZTowerTop"));
+        }
+        else if (BellSequence)
+        {
+            const int32 Bell = Near - Game.Cols - (Game.Cols >= 18 ? 6 : 3), Victim = Bell + 2;
+            Place(Bell, 0, 42);
+            auto& Site = Game.Tiles[Bell];
+            Site.HP = Site.MaxHP = Game.Towers[Site.Tower]->GetNumberField(TEXT("hp"));
+            Site.Cooldown = 30;
+            Site.TowerState.ReadyAt[0] = Opening + 10;
+            if (!Game.GMSpawn(1, Victim, Card, false).IsEmpty() || Game.Army.Last().Cell != Victim)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Cannot place the bell preview target"));
+                TestStep = INDEX_NONE;
+                return;
+            }
+            Game.Army.Last().CastingUntil = Opening + Frames;
+            const auto Center = (Table->Centers[Bell] + Table->Centers[Victim]) * .5;
+            Table->Zoom = HUD ? 1.35f : 2.27f;
+            Table->Pan = {Center.Y, Center.X + 7};
+            if (HUD) Selected = Bell;
+        }
+        else if (ArcaneSequence)
         {
             // Stagger both opening casts so the prism, the cell pulse and the five-second mark are visible.
             const int32 Gun = Near - Game.Cols - (Game.Cols >= 18 ? 6 : 3), Victim = Gun + 3;
@@ -622,6 +816,41 @@ void AZBattleHUD::CheckTowerFX()
         SamplePreview(0, Start + (Opening + 12 - Start) * Frame / 18);
     }
     else SamplePreview(Frame, Opening);
+    if (BellSequence)
+    {
+        if (HUD && Frame == 5) UnitDetails.Move(UnitDetails.MaxOffset);
+        if (HUD && (Frame == 100 || Frame == 130))
+        {
+            const int32 Key = Frame == 100 ? 3068 : 3069;
+            const auto* Word = Hits.FindByPredicate([&](const FZHit& H)
+                { return H.Action == EZAction::Tip && H.Index == Key && H.InlineLink == 0; });
+            const auto Hit = Word ? HitAt((Word->Min + Word->Max) * .5) : FZHit{};
+            if (Hit.Action != EZAction::Tip || Hit.Index != Key || Hit.InlineLink != 0)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Bell preview has no visible link for %d"), Key);
+            }
+            else Activate(Hit.Action, Hit.Index, Hit.InlineLink);
+        }
+        if (HUD && (Frame == 110 || Frame == 140))
+        {
+            if (!Tip || !Hits.ContainsByPredicate([](const FZHit& H) { return H.Action == EZAction::TipBack; }))
+                UE_LOG(LogTemp, Error, TEXT("Bell preview failed to open a buff tooltip"));
+            Activate(EZAction::TipBack);
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")) &&
+            (Frame == 7 || Frame == 26 || Frame == 54 || Frame == 105 || Frame == 135 || Frame == 175 ||
+             FParse::Param(FCommandLine::Get(), TEXT("ZBellFrames"))))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Bell-%03d.png"), Frame), true, false);
+        if (++TestStep == Frames) TestStep = INDEX_NONE;
+        return;
+    }
+    if (AuraSequence)
+    {
+        if ((Frame == 12 || Frame == 23 || Frame == 36) && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("TowerAuras-%02d.png"), Frame), true, false);
+        if (++TestStep == Frames) TestStep = INDEX_NONE;
+        return;
+    }
     if (CannonSequence)
     {
         if (Frame == 23 && Game.TowerCues.Num() != 4)

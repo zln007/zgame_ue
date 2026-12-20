@@ -74,7 +74,7 @@ struct FRuleReader
 
 int32 Arity(EAIBlock Block, int32 Id)
 {
-    static constexpr int32 Counts[] = {5, 4, FAIRef::CorpsesBelow, FAIRef::NearestInRadius, FAIRef::FocusAttack};
+    static constexpr int32 Counts[] = {5, 4, FAIRef::TargetIsNotTower, FAIRef::NearestInRadius, FAIRef::FocusAttack};
     if (Block == EAIBlock::Condition && FAIRef{Id}.Join())
         return 0;
     if (Id < 1 || Id > Counts[int32(Block)])
@@ -84,7 +84,8 @@ int32 Arity(EAIBlock Block, int32 Id)
     case EAIBlock::Trigger: return Id == 5;
     case EAIBlock::Modifier: return Id != 1;
     case EAIBlock::Condition:
-        if (Id == 2 || Id == 5 || Id == 13 || Id == 14 || Id == 29)
+        if (Id == 2 || Id == 5 || Id == 13 || Id == 14 || Id == 29 ||
+            Id == FAIRef::TargetIsTower || Id == FAIRef::TargetIsNotTower)
             return 0;
         return Id == 15 || Id == 17 || Id == 18 || Id == 20 || Id == 23 || Id == 24 || Id == 27 || Id == 28 ? 2 : 1;
     case EAIBlock::Target: return Id == 6 || Id == 7 || Id == 10 || Id == 11 || Id == FAIRef::NearestInRadius;

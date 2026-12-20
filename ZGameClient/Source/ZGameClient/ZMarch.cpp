@@ -296,7 +296,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
         if (NowMs >= It.Key().Y + CannonFadeMs) It.RemoveCurrent();
     for (const auto& Cue : G.TowerCues)
     {
-        if (Cue.TowerId / 100 != 2 || Cue.TowerId >= 240 || Cue.Target < 0) continue;
+        if (Cue.TowerId / 100 != 2 || Cue.Skill || Cue.Target < 0) continue;
         const int32 Contact = Cue.StartMs + Cue.FlightMs();
         const FIntPoint Key(Cue.Target, Contact);
         if (Contact >= NowMs + BattleTime::Ms || Contact + CannonFadeMs <= NowMs || CannonFeet.Contains(Key)) continue;

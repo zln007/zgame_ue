@@ -119,22 +119,23 @@ FAITarget SelectCell(const FBattle& G, int32 Side, int32 Origin, const FAIRef& R
     return {Kind::Cell, -1, Options[R.Id <= 15 ? Random.RandRange(0, Options.Num() - 1) : 0]};
 }
 
-bool Debuff(const FSoldier& U, int32 Id, int32 Now)
+bool Debuff(const FBattle& G, const FSoldier& U, int32 Id)
 {
+    const int32 Now = G.Tick;
     switch (Id)
     {
     case 101: return U.Burn.Active(Now) || !U.SpellBurns.IsEmpty();
     case 102: return U.Frost.Frozen(Now);
     case 104: return U.Poisoned(Now);
     case 105: return U.Infection.Active(Now);
-    case 106: return U.TowerDebuffs.AgeUntil > 0 && Now < U.TowerDebuffs.AgeUntil;
+    case 106: return U.TowerDebuffs.Aged(Now);
     case 107: return U.Diseased(Now);
     case 108: return U.Frost.OnIce() || U.Frost.Chilled(Now);
     case 110: return U.BlocksHeal(Now);
     case 111: return U.Yomi.Active(Now);
     case 119: return U.Bats.Active(Now);
     case 118: return U.Sealed(Now);
-    case 120: return U.Fear.Active(Now);
+    case 120: return U.Fear.Active(Now) || G.TowerAuras(U).BellFear.FromAura();
     default: return false;
     }
 }
@@ -148,11 +149,10 @@ bool FBattle::ValidTowerTargets(const TMap<int32, FAIRef>& Targets) const
     return true;
 }
 
-FAITarget FBattle::PickTowerTarget(int32 Cell, TConstArrayView<int32> HostileTowers, bool Physical, bool GroundOnly)
+FAITarget FBattle::PickTowerTarget(int32 Cell, TConstArrayView<int32> HostileTowers, int32 Range, bool Physical, bool GroundOnly)
 {
     auto& Site = Tiles[Cell];
     const auto& Row = Towers[Site.Tower];
-    const int32 Range = Row->GetIntegerField(TEXT("range"));
     TArray<FAITarget, TInlineAllocator<12>> Pool;
     for (int32 I = 0; I < Army.Num(); ++I)
     {
@@ -367,14 +367,22 @@ bool FUnitBrain::Condition(const FAIRef& R)
     case 8: return Valid(T) && T.Kind == Kind::Unit && G.Cards[G.Army[T.Index].Card].JobId == R.A;
     case 9: return G.Race(U) == R.A;
     case 10: return Valid(T) && T.Kind == Kind::Unit && G.Race(G.Army[T.Index]) == R.A;
-    case 11: return Debuff(U, R.A, G.Tick);
-    case 12: return Valid(T) && T.Kind == Kind::Unit && Debuff(G.Army[T.Index], R.A, G.Tick);
+    case 11: return Debuff(G, U, R.A);
+    case 12: return Valid(T) && T.Kind == Kind::Unit && Debuff(G, G.Army[T.Index], R.A);
     case 13: return Gain(U);
     case 14: return Valid(T) && T.Kind == Kind::Unit && Gain(G.Army[T.Index]);
     case 25: case 26:
         Scan();
         return Id == 25 ? Enemies.Num() < R.A : Enemies.Num() >= R.A;
     case 29: return Valid(T);
+    case FAIRef::TargetIsTower:
+    case FAIRef::TargetIsNotTower:
+    {
+        if ((T.Kind != Kind::Unit && T.Kind != Kind::Building) || !Valid(T))
+            return false;
+        const bool IsTower = T.Kind == Kind::Building && G.Tiles[T.Cell].Site == ESite::Tower;
+        return Id == FAIRef::TargetIsTower ? IsTower : !IsTower;
+    }
     case FAIRef::CorpsesAtLeast:
     case FAIRef::CorpsesBelow:
     {
@@ -989,7 +997,7 @@ void FUnitBrain::Gather()
     {
         constexpr int32 Slot = FNecromancerRules::Raise;
         auto& S = Abilities.Add_GetRef({Slot, U.Necromancer.RaiseReady,
-            G.NecromancerCooldown(U.Side, C.Necromancer, Slot), C.Necromancer.Range, true});
+            C.Necromancer.RaiseCooldown, C.Necromancer.Range, true});
         if (CanStart)
             G.RaiseTargets(U, S);
         return;

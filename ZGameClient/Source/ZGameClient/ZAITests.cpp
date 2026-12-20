@@ -53,7 +53,6 @@ bool FZAITowerTest::RunTest(const FString&)
     auto Start = [&](bool Hand, int32 TowerKind, int32 Second) -> int32
     {
         G.Start(G.MapFor(false), 31, Hand);
-        if (Hand) G.Hands[0].TowerCredits = G.Hands[1].TowerCredits = 1;
         G.RedAuto = false;
         G.Tick = 0;
         G.Gold[0] = 2000;
@@ -731,6 +730,72 @@ bool FZAIRadiusTest::RunTest(const FString&)
         if (!G.GMSpawn(1-Side, Arrival, AICard(G, 2001), false).IsEmpty())
             return false;
         TestEqual(TEXT("An arriving enemy takes priority even during the siege"), Decide().Target.Cell, Arrival);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAITargetIsTowerTest, "ZGame.Landscape.AI.TargetIsTower",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAITargetIsTowerTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    const int32 Cell = AIDuel(G, 1001, 2001, 1) + 1;
+    if (G.Army.Num() != 2)
+        return false;
+    FAIProgram Plan;
+    Plan.Rules.Add({1, {2}, {}, {}, {}, {{4}}});
+    Plan.Rules.Add({2, {2}, {}, {}, {FAIRef::NearestEnemyTower}, {{3}}});
+    FAIEditor UI;
+    UI.Load(Plan, TEXT("Tower check"));
+    UI.Edit(EAIEdit::Group, 6, G.AI);
+    UI.Query = TEXT("防御塔");
+    const auto Results = UI.Sections(G.AI);
+    TestTrue(TEXT("Both tower conditions appear under target selection"),
+        Results.Num() == 1 && Results[0].Ids.Contains(FAIRef::TargetIsTower) &&
+        Results[0].Ids.Contains(FAIRef::TargetIsNotTower));
+
+    auto& Tile = G.Tiles[Cell];
+    Tile.Side = 1;
+    Tile.HP = Tile.MaxHP = 500;
+    auto& Selected = G.Army[0].AI.Selected;
+    auto Matches = [&]() { return FUnitBrain(G, G.Army[0]).Decide().Kind == EAIIntent::Hold; };
+    for (int32 Id : {FAIRef::TargetIsTower, FAIRef::TargetIsNotTower})
+    {
+        UI.Choose(EAIBlock::Condition, 0);
+        UI.Edit(EAIEdit::Install, Id, G.AI);
+        if (!TestTrue(TEXT("No parameters required"), UI.Panel == EAIPanel::Blocks && G.AI.Validate(UI.Draft) &&
+            UI.Draft.Rules[0].Complete && UI.Draft.Rules[0].Conditions.Num() == 1 &&
+            UI.Draft.Rules[0].Conditions[0] == FAIRef{Id}))
+            return false;
+        G.Programs[0].Add(1001, UI.Draft);
+        const bool WantTower = Id == FAIRef::TargetIsTower;
+        Tile.Site = ESite::Tower;
+        Tile.BuiltTick = G.Tick;
+        Selected = {};
+        TestTrue(TEXT("No selection falls through to the tower attack"), !Matches() &&
+            Selected.Kind == EAITarget::Building && Selected.Cell == Cell);
+        TestEqual(TEXT("Selected tower"), Matches(), WantTower);
+        Selected = {EAITarget::Unit, G.Army[1].Serial, Cell, 1};
+        TestEqual(TEXT("Soldier in the tower cell"), Matches(), !WantTower);
+        Selected = {EAITarget::Unit, INDEX_NONE, Cell, 1};
+        TestFalse(TEXT("Missing soldier"), Matches());
+        Selected = {EAITarget::Cell, INDEX_NONE, Cell};
+        TestFalse(TEXT("A cell alone satisfies neither condition"), Matches());
+        Selected = {EAITarget::Building, Tile.BuiltTick, Cell};
+        for (ESite Site : {ESite::Castle, ESite::Mine, ESite::Camp})
+        {
+            Tile.Site = Site;
+            TestEqual(TEXT("Other buildings"), Matches(), !WantTower);
+        }
+        Tile.Site = ESite::Tower;
+        Tile.HP = 0;
+        TestFalse(TEXT("Destroyed tower"), Matches());
+        Tile.HP = Tile.MaxHP;
+        ++Tile.BuiltTick;
+        TestFalse(TEXT("Rebuilding at the same cell invalidates the old selection"), Matches());
+        TestEqual(TEXT("Reacquired replacement"), Matches(), WantTower);
     }
     return true;
 }

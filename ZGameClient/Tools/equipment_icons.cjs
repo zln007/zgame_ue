@@ -12,7 +12,8 @@ async function main() {
     "loan","goldrush","freeplay","recall","gust","decoy","laststand","wheel","return","double","mobilize","totem",
     "blackhole","whitehole","summonneutral","refreshbuildings","fortune"];
   const entries = names.map(name => [source, icons, 'skill_' + name]);
-  entries.push([path.resolve(source, '../buffs'), path.resolve(project, 'Content/B/badges/common'), 'buff_121']);
+  for (const name of ['buff_106', 'buff_121'])
+    entries.push([path.resolve(source, '../buffs'), path.resolve(project, 'Content/B/badges/common'), name]);
   for (const [src, dst, base] of entries) {
     const svg = await fs.readFile(path.join(src, base + '.svg'), 'utf8');
     for (const [folder, size] of [[src, 256], [dst, 137]]) {

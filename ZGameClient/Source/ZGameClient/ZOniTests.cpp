@@ -190,8 +190,9 @@ bool FZOniTest::RunTest(const FString&)
         TestTrue(TEXT("An immediate follow-up hit takes priority over the ritual"),
             Card.Sample(Caster, false, 0, Caster.MotionMs(G.Tick), 0).Strike);
         const auto& T = G.Army[1];
+        const float AfterHit = 100.f - (Card.Attack - .8f * G.Armor(T));
         TestTrue(TEXT("Magic strike, one stack and star-gated curse"),
-            T.HP == 80 && T.Yomi.Stacks == 1 && T.BlocksHeal(G.Tick) == (Stars == 3) &&
+            T.HP == AfterHit && T.Yomi.Stacks == 1 && T.BlocksHeal(G.Tick) == (Stars == 3) &&
             G.BuffIcons(T).Contains(G.Buffs.Find(110)) == (Stars == 3) &&
             G.BuffIcons(T).Contains(G.Buffs.Find(111)));
         const int32 Contact = G.Impacts.Last().ContactMs();
@@ -199,7 +200,7 @@ bool FZOniTest::RunTest(const FString&)
             !G.BuffIcons(T, Contact - 1).Contains(G.Buffs.Find(111)) &&
             !G.BuffIcons(T, Contact - 1).Contains(G.Buffs.Find(110)) &&
             G.BuffIcons(T, Contact).Contains(G.Buffs.Find(111)));
-        TestTrue(TEXT("Army healing respects curse"), G.Cast(1, 1).IsEmpty() && (Stars == 3 ? T.HP == 80 : T.HP > 80));
+        TestTrue(TEXT("Army healing respects curse"), G.Cast(1, 1).IsEmpty() && (Stars == 3 ? T.HP == AfterHit : T.HP > AfterHit));
     }
 
     Reset(3, 2);
@@ -260,8 +261,10 @@ bool FZOniTest::RunTest(const FString&)
     G.Army[3].Ward = {100, 100, 500};
     G.Step();
     Swing();
+    const float AfterCleave = 500.f - (Card.Attack - MagicArmor);
     TestTrue(TEXT("Cleave hits every local enemy exactly once, wards prevent stacks"),
-        G.Army[0].Oni.Cleaved && G.Army[1].HP == 480 && G.Army[2].HP == 480 && G.Army[3].HP == 500 && !G.Army[3].Yomi.Stacks &&
+        G.Army[0].Oni.Cleaved && G.Army[1].HP == AfterCleave && G.Army[2].HP == AfterCleave &&
+        G.Army[3].HP == 500 && !G.Army[3].Yomi.Stacks &&
         G.Army[4].HP == 500 && G.Army[1].Yomi.Stacks == 1 && G.Army[2].Yomi.Stacks == 1);
 
     Card.Oni.Chance = 0;

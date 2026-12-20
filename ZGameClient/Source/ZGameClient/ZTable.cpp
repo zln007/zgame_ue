@@ -2332,19 +2332,37 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                                      Right * (Hit.BuildingShake() * Layout.Width / 256);
             GuardPoses.Add(T.TowerState.GuardSerial, FGuardPose{Platform, H / 124.f});
         }
+        FSniperPose SniperPose;
         if (SiteArt == FSniperPose::TowerPath)
         {
+            SniperPose = FSniperPose::Sample(G.TowerCues, I, T, NowMs);
             const auto& Gunner = Art.FindChecked(FSniperPose::GunnerKey);
             auto& Layer = Alpha >= 1 ? Planes[Gunner.Page] : Echo[Gunner.Page];
             const FVector Peak = Foot + Up * (H * FootRatio) + Right * (Hit.BuildingShake() * Layout.Width / 256);
             FTowerPaint{Accents, Sparks, Right, Up, bReducedFX}.Sniper(
-                FSniperPose::Sample(G.TowerCues, I, T, NowMs), Layer, Gunner, Peak, Look, H, T.Side != 0, Hue);
+                SniperPose, Layer, Gunner, Peak, Look, H, T.Side != 0, Hue);
         }
         auto Head = Cast(Foot, W, H, Rect, Hue, T.Side != 0,
                          {Hit.BuildingShake() * Layout.Width / 256, H * (FootRatio - 1)}, -1.e6, Flash, /*Building=*/true);
         // Keep labels and health bars stationary during the short scale bounce.
         const float BaseHeight = AbbeyLayout(T, ColumnStep, Rect.BuildingBodyFraction, Grow).Canvas;
         Buildings.Add({Foot, Foot + Up * (BaseHeight * FootRatio), I, Hit.Pending});
+        if (T.Site == ESite::Tower && T.Level == 4 && !T.Garrisoned())
+        {
+            // Attach to the actual plate, including its hit shake and upgrade bounce.
+            const int32 Id = G.Towers[T.Tower]->GetIntegerField(TEXT("id"));
+            const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.22f, .52f, UpgradeAge);
+            float Power = 0.f;
+            if (Id == 242)
+            {
+                const auto LaserPhase = G.LaserPhase(I);
+                if (LaserPhase == ETowerPhase::Charging) Power = G.LaserProgress(I, AlphaStep);
+                if (LaserPhase == ETowerPhase::Firing) Power = 1.f;
+            }
+            const double Pixel = H / 256.;
+            FTowerPaint{Accents, Sparks, Right * (T.Side ? -Pixel : Pixel), Up * Pixel, bReducedFX}.Ambient(
+                Id, Head - Look * 2, I, Time, Alpha * Fade, SniperPose, Power);
+        }
         if (T.Site == ESite::Camp)
         {
             if (const int32* AgeMs = CampArrivals.Find(I))
@@ -2446,9 +2464,14 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         }
         else if (SiteArt == Barracks || SiteArt == HeavyBarracks)
             DrawBarracksLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, I, Time, Alpha, bReducedFX);
-        // The stone archer towers have no doorway. Garrisoned towers use separate art.
-        else if (T.Site != ESite::Tower || T.Garrisoned() || G.Towers[T.Tower]->GetIntegerField(TEXT("kind")) != 1)
-            DrawBuildingLight(Sparks, Foot, H, Time, Alpha);
+        else
+        {
+            // Archer and magic towers have solid fronts. Keep doorway light off their shields.
+            const int32 Kind = T.Site == ESite::Tower && !T.Garrisoned()
+                ? G.Towers[T.Tower]->GetIntegerField(TEXT("kind")) : 0;
+            if (Kind != 1 && Kind != 3)
+                DrawBuildingLight(Sparks, Foot, H, Time, Alpha);
+        }
         if (Hit.AgeMs < 650 && T.HP > 0)
         {
             const auto* Source = Hit.Event->Melee ? March.Find(Hit.Event->Source) : nullptr;
@@ -2765,15 +2788,26 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         const FVector2D Center(Direction * Offset.X * ArtScale + Recoil * Size,
             FMath::Lerp(float((Pivot + Offset.Y) * ArtScale), H * .5f, Stone) + Lift);
         const auto Auras = G.Auras(U);
+        if (Auras.MagicAttack > 0 || Auras.Defense > 0 || Auras.Gravity > 0)
+        {
+            // Follow the rendered foot, including airborne units and tower guards. The ring
+            // lies parallel to the tile, while the crystals and shields face the camera.
+            const auto Anchor = P + Up * Lift;
+            const double K = Clearance(Anchor, Floor + 2);
+            const double Scale = Size * K;
+            const auto Depth = FVector::ForwardVector * (Scale / FMath::Max(.35, Up.X));
+            FTowerPaint{Accents, Sparks, Right * Scale, Up * Scale, bReducedFX}.UnitAuras(
+                Anchor + (Eye - Anchor) * (1 - K), Depth, Auras, U.Serial, NowMs);
+        }
         const auto& Debuffs = U.TowerDebuffs;
         const bool MortarBurn = U.SpellBurns.ContainsByPredicate([](const FSpellBurn& B) { return B.Owner.Card == INDEX_NONE; });
-        if (Auras.Gravity > 0 || MortarBurn || Debuffs.Frog(G.Tick) || Debuffs.Rooted(G.Tick) ||
-            Debuffs.Slow(G.Tick) < 1.f || Debuffs.AgeUntil > G.Tick || Debuffs.SealFxUntil > G.Tick)
+        if (MortarBurn || Debuffs.Frog(G.Tick) || Debuffs.Rooted(G.Tick) ||
+            Debuffs.Slow(G.Tick) < 1.f || Debuffs.Aged(G.Tick) || Debuffs.SealFxUntil > G.Tick)
         {
             const double K = Clearance(P, Floor + 2);
             const auto Foot = P + (Eye - P) * (1 - K) - Look * 5 + Up * (Lift * K);
             const FTowerPaint FX{Accents, Sparks, Right * (Size * K), Up * (Size * K), bReducedFX};
-            FX.Conditions(Foot, U, G.Tick, NowMs, MortarBurn, Auras.Gravity > 0);
+            FX.Conditions(Foot, U, G.Tick, NowMs, MortarBurn);
             if (Debuffs.Frog(G.Tick))
             {
                 // Keep the unit's identity and picking region. Its temporary body is drawn above.
@@ -3191,7 +3225,8 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             }
         }
         const bool DeathWard = U.Invincible(G.Tick) && G.Tick < U.DeathWardUntil;
-        if (U.Fear.Active(G.Tick) || U.Raised() ||
+        const auto Fear = Auras.FearOn(U, G.Tick);
+        if (Fear.Active(G.Tick) || U.Raised() ||
             (Card.Knight.Enabled() && (Frame.Track >= 3 || !U.Knight.Pacts.IsEmpty())))
         {
             const double K = Clearance(P - Up * (Size * 16), Floor);
@@ -3232,9 +3267,8 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             }
             if (!U.Knight.Pacts.IsEmpty())
                 FX.Pact(Base, NowMs, U.Knight.Pacts.Num());
-            if (U.Fear.Active(G.Tick))
+            if (Fear.Active(G.Tick))
             {
-                const auto& Fear = U.Fear;
                 const int32 Age = NowMs - Fear.StartMs;
                 const int32 MissAge = Fear.MissedAt < 0 ? INDEX_NONE : NowMs - Fear.MissedAt * BattleTime::Ms;
                 if (KnightMist && FearSkull && Fear.StartMs >= 0 && Age < FFearBurst::LifetimeMs)
@@ -3245,7 +3279,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                     FX.FearMask(Body, Age, MissAge, Echo[KnightMist->Page], *KnightMist, Echo[FearSkull->Page], *FearSkull);
                 }
                 else
-                    FX.Fear(Base + (StatusHead - P) * K, NowMs, Fear.Until * BattleTime::Ms - NowMs, MissAge);
+                    FX.Fear(Base + (StatusHead - P) * K, NowMs, Fear.FromAura() ? MAX_int32 : Fear.Until * BattleTime::Ms - NowMs, MissAge);
                 Units.Last().StatusHead += Up * (24 * Size);
             }
         }
@@ -3853,7 +3887,20 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     for (int32 I = G.Impacts.Num() - 1; I >= 0; --I)
     {
         const auto& E = G.Impacts[I];
-        if (E.Tower) continue; // One projectile per shot, even if an entire tile was hit.
+        if (E.Tower)
+        {
+            // Snipe shares the reaper's skull, without the scythe cuts or departing soul.
+            if (E.InstantDeath && FearSkull)
+            {
+                const auto* Last = Pictures.Find(E.Target);
+                const FVector Center = Last ? Last->Foot + Up * Last->Offset.Y + Right * Last->Offset.X : ImpactPoint(E);
+                const float Size = Last ? Last->Size : UnitFactor;
+                const double K = Clearance(Center - Up * (Size * 16), Last ? Last->Floor : Centers[E.To].Z);
+                Spirits.ExecutionSkull(Center + (Eye - Center) * (1 - K) - Look * 6, Size * K, E.ContactMs(),
+                                       Echo[FearSkull->Page], *FearSkull);
+            }
+            continue; // Tower projectiles are drawn once per shot.
+        }
         if (E.MageHit == EMageHit::YomiBlast || E.MageHit == EMageHit::Awakening || E.MageHit == EMageHit::BlinkSlash)
         {
             const int32 Age = NowMs - E.ContactMs();

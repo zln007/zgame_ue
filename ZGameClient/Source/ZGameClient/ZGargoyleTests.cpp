@@ -21,8 +21,8 @@ bool FZGargoyleTest::RunTest(const FString&)
     auto& C = G.Cards[Bird];
     for (int32 Stars = 1; Stars <= 4; ++Stars)
     {
-        TestEqual(TEXT("1001 HP"), C.MaxHP(Stars), 187.f, .001f);
-        TestEqual(TEXT("1002 attack"), C.AttackPower(Stars), Stars >= 2 ? 16.5f : 15.f, .001f);
+        TestEqual(TEXT("1001 HP"), C.MaxHP(Stars), C.HP * 1.1f, .001f);
+        TestEqual(TEXT("1002 attack"), C.AttackPower(Stars), C.Attack * (Stars >= 2 ? 1.1f : 1.f), .001f);
         TestEqual(TEXT("1008 speed"), C.MoveScale(Stars), Stars >= 3 ? 1.2f : 1.f, .001f);
         TestEqual(TEXT("1065 range"), C.AttackRange(Stars), Stars >= 4 ? 1.f : 0.f);
     }
@@ -62,13 +62,15 @@ bool FZGargoyleTest::RunTest(const FString&)
     TestEqual(TEXT("30s cooldown from landing"), G.Army[0].StoneReady, Start + 600);
     TestTrue(TEXT("Target in melee"), G.GMSpawn(1, Cell, Guard, false).IsEmpty());
     G.Army[1].Cooldown = 30;
+    const float MaxLife = G.MaxHP(G.Army[0]);
+    const float Pulse = MaxLife * .2f;
     for (int32 I = 1; I <= 5; ++I)
     {
         Advance(Start + 20*I - 1);
         TestTrue(TEXT("No early pulse, attacks or movement"), G.Army[0].Petrified(G.Tick) &&
-            G.MoveRate(G.Army[0]) == 0 && G.Impacts.IsEmpty() && FMath::IsNearlyEqual(G.Army[0].HP, 10 + 37.4f*(I-1), .001f));
+            G.MoveRate(G.Army[0]) == 0 && G.Impacts.IsEmpty() && FMath::IsNearlyEqual(G.Army[0].HP, 10 + Pulse*(I-1), .001f));
         G.Step();
-        TestEqual(TEXT("One capped pulse per second"), G.Army[0].HP, FMath::Min(187.f, 10 + 37.4f*I), .001f);
+        TestEqual(TEXT("One capped pulse per second"), G.Army[0].HP, FMath::Min(MaxLife, 10 + Pulse*I), .001f);
     }
     TestFalse(TEXT("Airborne after fifth pulse"), G.Army[0].Petrified(G.Tick));
     TestTrue(TEXT("Attacks resume"), !G.Impacts.IsEmpty());
@@ -99,12 +101,18 @@ bool FZGargoyleTest::RunTest(const FString&)
             G.Impacts[0].DelayMs == (Advanced ? 375 : 345));
 
         Reset(Advanced);
-        G.Army[0].HP = 50;
+        // Stay below the 30% petrification threshold on either form.
+        const float Wounded = G.MaxHP(G.Army[0]) * .25f;
+        G.Army[0].HP = Wounded;
         TestTrue(TEXT("Enemy sonic"), G.GMSpawn(1, Cell+1, Bird, false).IsEmpty());
+        const float OriginalAttack = C.Attack;
         C.Attack = 40.f / 1.1f;
         G.Step();
-        TestEqual(TEXT("1041 before 1023 magic armor"), G.Army[0].HP, Advanced ? 40.4f : 20.4f, .002f);
-        C.Attack = 15;
+        const float StoneArmor = (Advanced ? C.AdvancedSpec.Defense : C.Defense) + 10;
+        TestTrue(TEXT("Wounded defender landed"), G.Army[0].Petrified(G.Tick));
+        TestEqual(TEXT("1041 before 1023 magic armor"), G.Army[0].HP,
+                  Wounded - ((Advanced ? 20.f : 40.f) - StoneArmor * .8f), .002f);
+        C.Attack = OriginalAttack;
     }
     return true;
 }

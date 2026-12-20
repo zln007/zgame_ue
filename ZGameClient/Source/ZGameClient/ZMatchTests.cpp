@@ -231,6 +231,21 @@ bool FZMatchLinkTest::RunTest(const FString&)
         TestTrue(TEXT("Recruitment and cooldown reached both peers"),
             !Red.Hands[1].Find(Soldier) && Red.Hands[1].RecruitReady > Red.Tick &&
             Blue.Hands[1].RecruitReady == Red.Hands[1].RecruitReady);
+        const int32 Arrow = HandRules::TowerToken(1);
+        const int32* Lot = Red.Tiles[Red.Castle[1]].Adjacent.FindByPredicate(
+            [&](int32 Cell) { return Red.CanDrop(1, Arrow, Cell); });
+        if (!TestTrue(TEXT("Guest builds a tower"), Lot && B.Input(Red, Guest, {EMatchOp::PlayCard, Arrow, *Lot})))
+            return false;
+        const int32 At = *Lot;
+        for (int32 I = 0; I < 10; ++I)
+            if (!Pump(.1)) return false;
+        if (!TestTrue(TEXT("Guest sells its tower through the command channel"), Red.TowerRefund(1, At) > 0 &&
+            B.Input(Red, Guest, {EMatchOp::SellTower, At, Red.Tiles[At].TowerState.SaleToken}))) return false;
+        for (int32 I = 0; I < 10; ++I)
+            if (!Pump(.1)) return false;
+        TestTrue(TEXT("Both peers applied the same sale"),
+            Red.Tiles[At].Site == ESite::Empty && Blue.Tiles[At].Site == ESite::Empty &&
+            Red.Tiles[At].PaidGold > 0 && Red.Tiles[At].PaidGold == Blue.Tiles[At].PaidGold);
     }
     TestTrue(TEXT("Two-sided orders"), A.Input(Blue, Host, {EMatchOp::Auto, 1}) &&
         B.Input(Red, Guest, {EMatchOp::Auto, 1}));
@@ -239,7 +254,7 @@ bool FZMatchLinkTest::RunTest(const FString&)
         if (!Pump(.1)) return false;
         if (!(I % 16)) FPlatformProcess::Sleep(.001f);
     }
-    TestTrue(TEXT("Host sealed guest intents"), Host.Tape.Inputs.Num() == (Blue.HandMode ? 8 : 4) &&
+    TestTrue(TEXT("Host sealed guest intents"), Host.Tape.Inputs.Num() == (Blue.HandMode ? 10 : 4) &&
         (Blue.HandMode ? Blue.RedUses[0] == 2 && Red.Uses[0] == 3 :
                          Blue.RedUses[1] == 1 && Red.Uses[1] == 2) && Blue.RedAuto && Red.Auto);
     TestTrue(TEXT("Peers match through final frame"), Red.Winner != -2 && Red.Winner == Blue.Winner &&

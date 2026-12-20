@@ -175,7 +175,17 @@ void FGhostPaint::Execution(FVector Center, float Size, const FReapedSoul& Soul,
         Glint(Ink, P, Length * .86, N * (1.65f * A), Core.CopyWithNewOpacity(A));
     }
 
-    // Keep the crest above the head. The blue soul rises through the gap as it fades.
+    ExecutionSkull(Center, Size, Soul.StartMs, Face, Skull);
+}
+
+void FGhostPaint::ExecutionSkull(FVector Center, float Size, int32 ContactMs, FSurface& Face,
+                                 const FAtlasRect& Skull) const
+{
+    using namespace GhostArt;
+    const int32 Age = NowMs - ContactMs;
+    if (Age < 0 || Age >= ExecutionMs) return;
+    const FVector R = X * Size, U = Y * Size;
+    const Color Blood(.95f, .015f, .045f), Core(1, .85f, .66f);
     const float Pop = FMath::SmoothStep(0.f, 115.f, float(Age));
     const float Fade = FMath::SmoothStep(410.f, float(ExecutionMs), float(Age));
     const float A = (1 - Fade) * (.45f + .55f * Pop);

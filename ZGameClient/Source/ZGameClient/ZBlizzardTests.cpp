@@ -177,16 +177,17 @@ bool FZBlizzardTest::RunTest(const FString&)
         G.Blizzards.IsEmpty() && G.Army[0].HP == HP && G.Impacts.IsEmpty());
     if (!Start(false))
         return false;
-    G.Cards[Mage].Stars = S.Slot;
+    const auto& BaseSpell = G.Cards[Mage].Blizzard;
+    G.Cards[Mage].Stars = BaseSpell.Slot;
     G.Army[1].Ward = {100, 100, 100};
     Until(First);
     TestTrue(TEXT("Base form uses same gesture, ward prevents streak"),
-        G.Army[0].SkillSlot == S.Slot && G.Army[1].HP == HP && !G.Blizzards[0].Hits.Contains(G.Army[1].Serial));
+        G.Army[0].SkillSlot == BaseSpell.Slot && G.Army[1].HP == HP && !G.Blizzards[0].Hits.Contains(G.Army[1].Serial));
     G.Army[0].Frost.Until = G.Tick + 50;
     G.Step();
     TestTrue(TEXT("Interrupted"), G.Army[0].BlizzardCell == INDEX_NONE && G.Blizzards[0].Stopped == G.Tick);
     Until(First + BattleTime::Hz + 1);
-    TestTrue(TEXT("No second wave after interruption"), G.Blizzards.IsEmpty() && G.Army[1].Ward.Amount == 100 - S.Damage);
+    TestTrue(TEXT("No second wave after interruption"), G.Blizzards.IsEmpty() && G.Army[1].Ward.Amount == 100 - BaseSpell.Damage);
     return true;
 }
 

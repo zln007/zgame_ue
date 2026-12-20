@@ -122,8 +122,9 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     {
         Reset(Stars);
         Add(Bat, 0).Cooldown = 0;
-        TestEqual(TEXT("Life boost once"), G.Army[0].HP, 276.f, .001f);
-        TestEqual(TEXT("Attack unlock"), G.Cards[Bat].AttackPower(Stars), Stars == 1 ? 24.f : 27.6f, .001f);
+        TestEqual(TEXT("Life boost once"), G.Army[0].HP, G.Cards[Bat].HP * 1.15f, .001f);
+        TestEqual(TEXT("Attack unlock"), G.Cards[Bat].AttackPower(Stars),
+                  G.Cards[Bat].Attack * (Stars == 1 ? 1.f : 1.15f), .001f);
         G.Army[0].HP = 100;
         Add(Guard, 1).HP = 10;
         G.Step();
@@ -236,7 +237,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     G.Army[0].SealUntil = 99;
     Add(Guard, 1).Cooldown = 0;
     G.Step();
-    TestEqual(TEXT("Count revives at 80 percent"), G.Army[0].HP, 220.8f, .001f);
+    TestEqual(TEXT("Count revives at 80 percent"), G.Army[0].HP, G.Cards[Bat].AdvancedSpec.MaxHP(4) * .8f, .001f);
     TestTrue(TEXT("No death or debuff"), G.Kills[1] == 0 && G.Deaths.IsEmpty() && !G.Army[0].Sealed(G.Tick) &&
              G.Army[0].ReviveReady == 1 + 30 * BattleTime::Hz);
     G.Army[0].HP = 1;

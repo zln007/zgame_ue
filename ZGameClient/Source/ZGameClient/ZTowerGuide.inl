@@ -3,6 +3,24 @@ namespace TowerUI
 {
 const L Ink = RGB(0x131625), Line = RGB(0x42485e), Silver = RGB(0xbec7da), Path = RGB(0xc1cde1);
 
+struct FSkillRange
+{
+    int32 Radius;
+    const TCHAR* Label;
+};
+
+FSkillRange SkillRange(const FBattle& G, const FTile& T)
+{
+    if (T.Site == ESite::Tower && !T.Garrisoned() && T.HP > 0)
+    {
+        if (const auto* Snipe = G.TowerStats[T.Tower].Skill(3013))
+            return {Snipe->CastRange(G.Towers[T.Tower]->GetIntegerField(TEXT("range"))), TEXT("狙杀射程")};
+        if (const auto* Wail = G.TowerStats[T.Tower].Skill(3069))
+            return {int32(Wail->Param[0]), TEXT("恐惧范围")};
+    }
+    return {G.TowerAuraRadius(T), TEXT("光环范围")};
+}
+
 FString Ability(const FRow& Tower, int32 Slot, const TCHAR* Field)
 {
     const auto& Skills = Tower->GetArrayField(TEXT("abilities"));
@@ -18,7 +36,7 @@ const TCHAR* AbilityRole(const FTowerStats& Stats, int32 Slot)
 
 FString AbilityDetail(const FRow& Tower, const FTowerStats& Stats, int32 Slot)
 {
-    if (!Slot && Stats.Skill(3024)) return TEXT("直线激光取代普通炮击，可命中地面和空中目标。");
+    if (!Slot && Stats.Skill(3024)) return TEXT("直线激光取代普通炮击，只命中地面和空中的敌军。");
     return Ability(Tower, Slot, TEXT("detail"));
 }
 
@@ -44,11 +62,11 @@ const TCHAR* AttackType(const FRow& Tower)
 }
 }
 
-void FPaint::TowerText(const FString& Body, float X, float Y, float Width, float Height, float Size)
+void FPaint::TowerText(const FString& Body, const FTowerAbility& Ability, float X, float Y, float Width, float Height, float Size)
 {
-    auto Lines = Wrap(Body, {}, Width - 8, Size);
+    auto Lines = Wrap(Body, Ability.Spans, Width - 8, Size);
     while (Size > 13 && Lines.Num() * Size * 1.36f > Height)
-        Lines = Wrap(Body, {}, Width - 8, --Size);
+        Lines = Wrap(Body, Ability.Spans, Width - 8, --Size);
     const float LineH = Size * 1.36f;
     float Mid = Y + (Height - (Lines.Num() - 1) * LineH) * .5f;
     for (const auto& Row : Lines)
@@ -56,7 +74,7 @@ void FPaint::TowerText(const FString& Body, float X, float Y, float Width, float
         float Pen = X;
         for (const auto& Run : Row.Runs)
         {
-            Text(Run.Value, Pen + Run.Width * .5f, Mid, Size, Run.Parameter ? Gold : Paper);
+            TowerRun(Run, Ability, Pen, Mid - LineH * .5f, Size, LineH);
             Pen += Run.Width;
         }
         Mid += LineH;
@@ -133,7 +151,12 @@ void FPaint::TowerGuide(float X, float Y, float Width)
         const int32 Race = Row->GetIntegerField(TEXT("race"));
         const FString RaceName = Race ? H.CandidateRaces.FindRef(Race) : TEXT("通用");
         Text(Row->GetStringField(TEXT("name")), TX, CY-20*K, Mobile ? 19 : 25, Active ? Gold : Paper, Rail*.51f);
-        Text(RaceName, TX, CY+20*K, Mobile ? 14 : 18, Silver, Rail*.52f);
+        const float RaceY = CY+20*K, Badge = Mobile ? 20.f : 26.f;
+        const float Prefix = Race ? Badge+6*K : 0.f;
+        const float NameW = Text(RaceName, TX+Prefix/2, RaceY, Mobile ? 14 : 18, Silver, Rail*.52f-Prefix);
+        if (Race)
+            Art(FString::Printf(TEXT("card_hd/icons/faction_%d"), Race),
+                TX-(NameW+Prefix)/2, RaceY-Badge/2, Badge, Badge);
         Box(X+14*K, CY+RowH*.5f, Rail-28*K, 1, Line);
     }
     if (HasPages)
@@ -146,8 +169,9 @@ void FPaint::TowerGuide(float X, float Y, float Width)
     if (HandRules::Enabled)
     {
         const auto& Quota = G.HandConfig.TowerQuota;
-        Text(FString::Printf(TEXT("各塔共享上限 %d 座"), Quota.Limit), X+Rail/2, Bottom-68*K, Mobile ? 15 : 19, Paper, Rail-24);
-        Text(FString::Printf(TEXT("开局 %d 座   每 %g 秒补 1"), Quota.Opening, Quota.Interval*BattleTime::Step),
+        Text(FString::Printf(TEXT("同种限 %d 座   共限 %d 座"), G.HandConfig.TowerKindLimits.FindRef(Route.Kind), Quota.Limit),
+             X+Rail/2, Bottom-68*K, Mobile ? 15 : 19, Paper, Rail-24);
+        Text(FString::Printf(TEXT("每种开局 %d   每 %g 秒补 1"), Quota.Opening, Quota.Interval*BattleTime::Step),
              X+Rail/2, Bottom-33*K, Mobile ? 14 : 17, Silver, Rail-24);
     }
 
@@ -224,11 +248,12 @@ void FPaint::TowerGuide(float X, float Y, float Width)
         const float Inset = Idx == Focus ? 4*K : 2*K;
         Box(CX-R+Inset, CY-R+Inset, 2*(R-Inset), 2*(R-Inset), RGB(0x13182a), R-Inset);
         Box(CX-R+8*K, CY-R+8*K, 2*R-16*K, 2*R-16*K, Hover ? RGB(0x465674) : RGB(0x2c374e), R-8*K);
-        // Leave the vine's roots and the sniper platform inside the selection ring on hover.
+        // Keep wide platforms inside the ring on hover. Align all three sentry bases.
         const int32 TowerId = G.Towers[Idx]->GetIntegerField(TEXT("id"));
-        const float Fit = TowerId == 141 ? .94f : TowerId == 142 ? .90f : 1.f;
+        const bool Sentry = TowerId == 410 || TowerId == 420 || TowerId == 430;
+        const float Fit = TowerId == 141 ? .94f : (TowerId == 142 || Sentry) ? .90f : 1.f;
         const float Size = R*(Hover ? 1.88f : 1.79f)*Fit;
-        Art(TowerIcon(G.Towers[Idx]), CX-Size/2, CY-Size/2, Size, Size);
+        Art(TowerIcon(G.Towers[Idx]), CX-Size/2, CY-Size*(Sentry ? .54f : .5f), Size, Size);
     };
     auto Price = [&](float CX, float CY, int32 Amount)
     {
@@ -362,11 +387,8 @@ void FPaint::TowerGuideDetails(int32 Focus, float Left, float Top, float Width, 
     Stat(3, 0, TEXT("攻击类型"), Specs.Skill(3071) ? TEXT("无伤害") : AttackType(Form));
     Stat(3, 1, TEXT("攻击目标"), Form->GetIntegerField(TEXT("target")) == 1 ? TEXT("地面") : TEXT("地面/空中"));
     Stat(4.5f, 0, TEXT("攻击方式"), AttackPattern(Form, Laser != nullptr));
-    if (Form->GetIntegerField(TEXT("level")) == 4)
-    {
-        const double DPS = Attack * (Laser ? Laser->Param[1] : Speed);
-        Stat(4.5f, 1, Laser ? TEXT("发射秒伤") : TEXT("秒伤"), FString::Printf(TEXT("%g"), DPS));
-    }
+    const double DPS = Attack * (Laser ? Laser->Param[1] : Speed);
+    Stat(4.5f, 1, Laser ? TEXT("发射秒伤") : TEXT("秒伤"), FString::Printf(TEXT("%g"), DPS));
 
     const float TextX = Left+250*K, TextW = Width-270*K;
     const int32 Count = Form->GetArrayField(TEXT("abilities")).Num();
@@ -377,6 +399,6 @@ void FPaint::TowerGuideDetails(int32 Focus, float Left, float Top, float Width, 
         if (I) Box(Left+16*K, RowY, Width-32*K, 1, Line);
         Text(AbilityRole(Specs, I), Left+63*K, CY, Mobile ? 13 : 16, Silver, 94*K);
         Text(Ability(Form,I,TEXT("name")), Left+175*K, CY, Mobile ? 17 : 21, Gold, 130*K);
-        TowerText(AbilityDetail(Form, Specs, I), TextX, RowY, TextW, SkillH, Mobile ? 15 : 19);
+        TowerText(AbilityDetail(Form, Specs, I), Specs.AbilityAt(I), TextX, RowY, TextW, SkillH, Mobile ? 15 : 19);
     }
 }

@@ -128,8 +128,11 @@ void AZBattleHUD::ObserveMatch(float Seconds)
         ShowBattle();
     if (!InBattle) return;
     Accumulator = Match->RenderTime();
-    if (Game.Winner == -2 || Finished) return;
-    Finished = true;
+    if (Game.Winner == -2 || ResultShownAt >= 0) return;
+    ResultShownAt = Clock;
+    // A release from the last battle frame must not activate a result button.
+    CancelPointer();
+    NoticeTime = 0;
     Match->Running = false;
     UE_LOG(LogTemp, Display, TEXT("ZGame match completed tick=%d winner=%d hash=%08x side=%d replay=%d"),
            Game.Tick, Game.Winner, Game.StateHash(), MySide(), int32(Watching()));
@@ -151,8 +154,5 @@ void AZBattleHUD::ObserveMatch(float Seconds)
         }
     }
     if (GMPanel != EZGMPanel::Closed)
-    {
-        CancelPointer();
         HandleGM(EZAction::ToggleGM, 0);
-    }
 }

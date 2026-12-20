@@ -9,7 +9,7 @@ const load = n => require(path.join(out,n));
 try {
   execFileSync('python3',[path.join(__dirname,'sync_content.py')],{stdio:'inherit'});
   execFileSync('tsc',['--target','ES2020','--module','commonjs','--strict','--skipLibCheck',
-    '--outDir',out,'--rootDir','assets/scripts',...['battle/BattleManager','battle/FireballVisual','meta/CareerInfo','meta/SkillInfo','meta/BondInfo','meta/CollectionModel']
+    '--outDir',out,'--rootDir','assets/scripts',...['battle/BattleManager','battle/FireballVisual','meta/CareerInfo','meta/SkillInfo','meta/CollectionModel']
     .map(n=>'assets/scripts/'+n+'.ts')],{cwd:root,stdio:'inherit'});
   const {BuildingTable,decodeBuildingTable} = load('battle/BuildingInfo');
   const b = decodeBuildingTable(bin('Building'));
@@ -45,7 +45,6 @@ try {
   const magicAttackTip = ruleTip('魔法攻击');
   const siegeAttackTip = ruleTip('攻城攻击');
   const battleDeckHint = playRule('战场卡组说明');
-  const bonds=load('meta/BondInfo').decodeBond(bin('Bond'));
   const roster = load('battle/Lineup').buildGmRoster(rows,book.skills);
   const {BOMBER_IMPACT_TICKS,BOMBER_TRAIT}=load('battle/Config');
   const blastTypes=skills.scanTemplate(book.skills.get(BOMBER_TRAIT).desc)
@@ -148,10 +147,8 @@ try {
     if(raise?.id!==1025 || curse?.id!==1069 || blast?.id!==1043 || king?.id!==1070 ||
        !raise.active || curse.active || blast.active || king.active || !blast.desc.includes('{buff_id:104}'))
       throw Error('死灵法师 2006 技能配置不匹配，请检查特性 1025、三星 1069、四星 1043 (Buff 104)、进阶特性 1070 和主动释放标记');
-    const bond=bonds.find(b=>b.id===1001);
-    const reduction=/死灵法师技能冷却时间\s*-\s*(\d+(?:\.\d+)?)\s*秒/.exec(bond?.desc);
-    if(!reduction || !bond.units.includes(row.id) || ![2001,2002].every(id=>rows.some(r=>r.id===id)))
-      throw Error('Invalid necromancer summons or bond 1001');
+    if(![2001,2002].every(id=>rows.some(r=>r.id===id)))
+      throw Error('死灵法师召唤需要骷髅 2001 和丧尸 2002');
     const [raiseCooldown,range]=raise.params;
     const [defenseDown,curseCooldown,duration]=curse.params;
     const [blastMultiplier,poisonSeconds,blastCooldown]=blast.params;
@@ -162,8 +159,7 @@ try {
     if(![raiseCooldown,range,defenseDown,curseCooldown,duration,kingCooldown].every(v=>v>0) || defenseDown>100)
       throw Error('Invalid necromancer skill parameters');
     return {raiseCooldown,range,defenseDown,curseCooldown,duration,kingCooldown,
-      blastMultiplier,poisonSeconds,blastCooldown,poisonMaxHpPercent,
-      bondUnits:bond.units,bondSeconds:Number(reduction[1])};
+      blastMultiplier,poisonSeconds,blastCooldown,poisonMaxHpPercent};
   }
   function gargoyleRules(row,unit,art,advanced=false) {
     if(row.id!==2004)return;
@@ -454,13 +450,13 @@ try {
   const towerRaces=JSON.parse(execFileSync('python3',['tools/export_tower.py','--races-only'],{cwd:root,encoding:'utf8'}));
   const towerTraitCounts=new Map([[3001,1],[3002,0],[3003,2],[3060,2],[3065,1]]);
   const towerSkillCounts=new Map([
-    [3011,2],[3012,2],[3013,3],[3014,2],[3021,2],[3022,3],[3023,1],[3024,3],
+    [3011,2],[3012,2],[3013,4],[3014,1],[3021,2],[3022,3],[3023,1],[3024,3],
     [3031,2],[3032,2],[3033,2],[3034,3],[3061,3],[3062,2],[3063,2],[3064,3],
-    [3066,2],[3067,2],[3068,3],[3069,2],[3070,2],[3071,1]
+    [3066,2],[3067,2],[3068,3],[3069,1],[3070,2],[3071,1]
   ]);
   const towerCooldownIndex=new Map([
-    [3012,1],[3013,2],[3014,1],[3022,2],[3024,2],[3031,1],[3032,1],[3034,1],
-    [3061,2],[3062,1],[3064,2],[3068,2],[3069,1],[3071,0]
+    [3012,1],[3013,2],[3022,2],[3024,2],[3031,1],[3032,1],[3034,1],
+    [3061,2],[3062,1],[3064,2],[3068,2],[3071,0]
   ]);
   function towerAbility(id,slot) {
     const rule=book.skills.get(id);
@@ -472,22 +468,30 @@ try {
     if ((towerCooldownIndex.has(id) && params[towerCooldownIndex.get(id)]<=0) ||
         ((id===3023 || id===3024) && params[0]<=0))
       throw Error('防御塔技能 '+id+' 的蓄力、发射时长及冷却须大于零');
-    if (((id===3003 || id===3060 || id===3070) && !Number.isInteger(params[0])) ||
+    if (((id===3003 || id===3060 || id===3069 || id===3070) && !Number.isInteger(params[0])) ||
+        (id===3066 && (!Number.isInteger(params[0]) || !params[0] || !params[1] || rule.canDamageBuildings || !rule.target.includes(3))) ||
+        (id===3069 && (rule.active || rule.scope || !rule.target.includes(3))) ||
         (id===3070 && params[1]>100) || (id===3071 && rule.scope!==1) ||
-        (id===3011 && (params[0]>100 || params[1]<=0)))
+        (id===3011 && (params[0]>100 || params[1]<=0)) ||
+        (id===3013 && (params[0]<=0 || params[1]>100 || !Number.isInteger(params[3]) || params[3]>255 ||
+                       rule.canDamageBuildings || !rule.target.includes(3))) ||
+        (id===3014 && (params[0]>100 || rule.active || rule.scope || !rule.target.includes(1))))
       throw Error('请检查防御塔技能 '+id+' 的作用范围、百分比与持续时间');
     const view=skills.skillView({id},book);
     let detail=view.detail.replace(/普通攻击施加debuff[：:]\s*/i,'普攻使')
       .replace(/^施加debuff[：:]\s*/i,'').replace(/防御-(?=\d)/,'防御降低 ')
       .replace(/攻击x(?=\d)/g,'攻击×');
-    // Tower panels have no linked buff tooltip. Show the burn tick for the selected form.
+    // Keep the burn tick in the main description too.
     if (id===3021) detail+='，每秒造成 '+skills.fmtNum(params[0])+' 点火焰伤害。';
     const buffId=skills.scanTemplate(rule.desc).find(token=>token.k==='buff')?.id;
     const buffParams=buffId?book.buffs.get(buffId).params.filter(p=>p!=null):[];
-    if (detail==='技能说明待配置' || ((id===3068 || id===3069) &&
-        (buffParams.length!==1 || buffParams[0]<0 || buffParams[0]>100)))
+    if (detail==='技能说明待配置' || (id===3068 && (buffId!==106 || buffParams.length!==2)) ||
+        (id===3069 && (buffId!==120 || buffParams.length!==1)) ||
+        ((id===3068 || id===3069) && buffParams.some(p=>p<0 || p>100)))
       throw Error('防御塔技能或状态参数不完整 '+id);
-    return {id,name:view.name,detail,params,buffParams,scope:rule.scope,targetJob:id===3063?targetJob(rule):undefined};
+    if (view.links?.some(link=>detail.slice(link.start,link.end)!==link.title))
+      throw Error('防御塔技能链接位置与正文不符 '+id);
+    return {id,name:view.name,detail,links:view.links,params,buffParams,scope:rule.scope,targetJob:id===3063?targetJob(rule):undefined};
   }
   const towers=load('battle/TowerInfo').decodeTower(bin('Tower'),true).map(tower=>{
     const race=towerRaces[tower.id];
@@ -504,6 +508,9 @@ try {
     const {knowledge:reserved,...stats}=tower;
     if (reserved!==0) throw Error('旧版防御塔配置，请重新导出 tower 和 skill');
     const result={...stats,race,abilities};
+    // Combat and both tower panels read this effective percentage. Tower.bin holds the base value.
+    const headshot=abilities.find(a=>a.id===3014);
+    if (headshot) result.crit=Math.min(100,tower.crit+headshot.params[0]);
     if (tower.trait===3001) {
       result.bonusMul=1+abilities[0].params[0]/100;
       result.bonusJob=targetJob(book.skills.get(tower.trait));
@@ -513,7 +520,7 @@ try {
   const data={maps,wallet:meta.DEMO_WALLET,properties:careers.properties,flight,magicAttackTip,siegeAttackTip,battleDeckHint,units,neutralUnits,terrain:terrain.rules,castle:{...CONFIG.buildings.castle,...b.rows.find(x=>x.kind==='castle')},
     mines:[b.rows.find(x=>x.kind==='mine'),b.levels.find(x=>x.kind==='mine')],
     towers,
-    bonds,buffs,
+    buffs,
     skills:load('battle/ActiveSkillTable').ACTIVE_SKILLS.map(s=>({name:s.name,icon:s.icon,tagline:s.tagline,...s.levels[0]})),
     ...load('battle/BuildDrawTable')};
   execFileSync('python3',[path.join(__dirname,'lobby_font.py')],{input:JSON.stringify(data),stdio:['pipe','inherit','inherit']});

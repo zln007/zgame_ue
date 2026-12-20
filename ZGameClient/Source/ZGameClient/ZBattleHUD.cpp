@@ -74,7 +74,7 @@ bool IsConstructionTarget(const FBattle& Game, int32 Cell, int32 Side)
     if (!Game.Tiles.IsValidIndex(Cell))
         return false;
     const auto& T = Game.Tiles[Cell];
-    return T.Side == Side && (T.Site == ESite::Mine || T.Site == ESite::Camp);
+    return T.Side == Side && (T.Site == ESite::Mine || T.Site == ESite::Camp || T.Site == ESite::Tower);
 }
 
 bool UsesOnTap(const FSpecialCard& Rule)
@@ -116,10 +116,20 @@ void AZBattleHUD::BeginPlay()
     Mobile = PLATFORM_IOS || PLATFORM_ANDROID;
 #if !UE_BUILD_SHIPPING
     Mobile |= FParse::Param(FCommandLine::Get(), TEXT("ZMobile"));
-    if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleAbyss")))
-        TitleArt = EZTitleArt::Abyss;
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleClassic")))
+        TitleArt = EZTitleArt::Classic;
     else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleDusk")))
         TitleArt = EZTitleArt::Dusk;
+    else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleSiege")))
+        TitleArt = EZTitleArt::Siege;
+    else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleBreach")))
+        TitleArt = EZTitleArt::Breach;
+    else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleSortie")))
+        TitleArt = EZTitleArt::Sortie;
+    else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleClash")))
+        TitleArt = EZTitleArt::Clash;
+    else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleLegion")))
+        TitleArt = EZTitleArt::Legion;
     Preview = FParse::Param(FCommandLine::Get(), TEXT("ZAutoBattle"));
 #endif
     if (Loaded)
@@ -493,7 +503,7 @@ void AZBattleHUD::ShowBattle()
 #endif
     Paused = Overview = false;
     BattlePopup = EZAction::None;
-    SpecialPoolShownAt = -1;
+    SpecialPoolShownAt = SpecialPoolExitAt = -1;
     PairSource = PairTarget = INDEX_NONE;
     GMPanel = EZGMPanel::Closed;
     GMSide = 0;
@@ -513,7 +523,7 @@ void AZBattleHUD::ShowBattle()
     ResetSelection();
     Speed = 1;
     Accumulator = NoticeTime = 0;
-    Finished = false;
+    ResultShownAt = -1;
     Match->Running = InBattle = true;
     Match->Rate = 1;
     Table->SetActorHiddenInGame(false);
@@ -550,7 +560,7 @@ UTexture2D* AZBattleHUD::Image(const FString& Path, bool Grayscale)
     if (FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("B") / (Path + TEXT(".png")))))
     {
         const bool Mipmapped = Path.StartsWith(TEXT("card_hd/")) || Path.StartsWith(TEXT("tower/")) ||
-                               Path.StartsWith(TEXT("common/title/")) ||
+                               Path.StartsWith(TEXT("common/title/")) || Path.StartsWith(TEXT("common/results/")) ||
                                (Path.StartsWith(TEXT("cardsbg/")) && Path.EndsWith(TEXT("-hd"))) ||
                                Path.StartsWith(TEXT("buildings/abbey/")) ||
                                Path.StartsWith(TEXT("common/buttons/")) || Path.StartsWith(TEXT("common/cards/card-frame-"));
@@ -583,7 +593,7 @@ void AZBattleHUD::Configure()
     if (InBattle)
     {
         // The far view recentres the board without introducing a per-map zoom fraction.
-        const bool Scenic = Table->Scenic;
+        const bool Scenic = Table->Scenic || Game.Winner != -2;
         const FVector2D Board = Deploying() ? FVector2D(GMBoardWidth(), Design.Y - 60)
                                              : Mobile ? FVector2D(1334, 580) : FVector2D(1559, 840);
         const FVector2D Area = Scenic ? Screen : Board * Ratio;
@@ -672,7 +682,7 @@ void AZBattleHUD::ResetSelection(int32 NewPane)
 {
     if (Pane == TitlePane && NewPane != TitlePane)
     {
-        // The title only appears once. Release its large textures before loading the decks.
+        // Keep the warmed lobby images, release the title-only art.
         for (auto It = Images.CreateIterator(); It; ++It)
             if (It.Key().StartsWith(TEXT("common/title/")))
                 It.RemoveCurrent();
@@ -694,6 +704,7 @@ void AZBattleHUD::ResetSelection(int32 NewPane)
     ShowCardOdds = false;
     SetTip = 0;
     AimDeathBook = false;
+    PassiveSlot = INDEX_NONE;
     PromoteTime = SwapTime = 0;
     ClearTip();
     Pane = NewPane;
@@ -1115,6 +1126,11 @@ void AZBattleHUD::OrderResult(const FMatchCommand& Order, const FString& Result)
     if (Order.Side != MySide())
         return;
     Message(Result);
+    if (Order.Input.Op == EMatchOp::SellTower && Result.IsEmpty())
+    {
+        if (Selected == Order.Input.A) Selected = INDEX_NONE;
+        Message(FString::Printf(TEXT("已出售防御塔  ·  实收 %d 金"), Game.Tiles[Order.Input.A].PaidGold));
+    }
     if (Order.Input.Op == EMatchOp::Recruit && Result.IsEmpty())
     {
         const auto& Hand = Game.Hands[MySide()];
@@ -1167,7 +1183,7 @@ void AZBattleHUD::OrderResult(const FMatchCommand& Order, const FString& Result)
 void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
 {
     using A = EZAction;
-    if (!Loaded)
+    if (!Loaded || LoadingLobby())
         return;
     if (Online() && !InBattle && Action != A::Home)
         return;
@@ -1253,11 +1269,14 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
     if (ShowCardOdds) return;
     const bool TipAction = Action == A::Tip || Action == A::TipLink || Action == A::TipBack;
     if (Action != A::HandCard && Action != A::None && !TipAction)
+    {
         PickedToken = INDEX_NONE;
+        if (Action != A::EquipmentSlot) PassiveSlot = INDEX_NONE;
+    }
     if ((Watching() || Online()) && (Action == A::ToggleGM || Action == A::Play))
         return;
     if (Watching() && (Action == A::BuildMode || Action == A::Build || Action == A::TowerChoice ||
-        Action == A::Cast || Action == A::Improve || Action == A::Auto || Action == A::Recruit))
+        Action == A::Cast || Action == A::Improve || Action == A::SellTower || Action == A::Auto || Action == A::Recruit))
         return;
     if (AIEditor.Open || Action == A::EditAI)
     {
@@ -1365,7 +1384,16 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
             SpecialFocus = I;
         break;
     case A::EquipmentSlot:
-        if (HandRules::Enabled && !InBattle && Pane == BattleLobby && I >= 0 && I < Equipment::EquippedCount)
+        if (InBattle)
+        {
+            if (!CanInspectHand() || I <= 0 || I >= Equipment::EquippedCount || !Game.Loadouts[MySide()].RankAt(I))
+                break;
+            PassiveSlot = PassiveSlot == I ? INDEX_NONE : I;
+            Selected = SelectedSoldier = INDEX_NONE;
+            Pane = 0;
+            NoticeTime = 0;
+        }
+        else if (HandRules::Enabled && Pane == BattleLobby && I >= 0 && I < Equipment::EquippedCount)
         {
             ChosenSlot = I;
             EquipmentFilter = 0;
@@ -1564,9 +1592,6 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
     case A::TowerList:
         Activate(A::Roster, 2);
         break;
-    case A::Bonds:
-        Activate(A::Roster, 3);
-        break;
     case A::Pause:
         BattlePopup = A::None;
         CloseConstruction(true);
@@ -1702,6 +1727,9 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
     case A::Improve:
         SendOrder({EMatchOp::Upgrade, Selected, I});
         break;
+    case A::SellTower:
+        SendOrder({EMatchOp::SellTower, Selected, I});
+        break;
     case A::Cast:
         if (Game.HandMode && I == 0 && Game.Loadouts[MySide()].Active() == Equipment::EEffect::DeathBook)
         {
@@ -1833,13 +1861,28 @@ void AZBattleHUD::Wheel(float Direction)
         ZoomAt(Direction < 0 ? 1 : -1, Origin + Pointer * Ratio);
 }
 
+bool AZBattleHUD::CanInspectHand() const
+{
+    return InBattle && Game.HandMode && !Paused && !Watching() && Game.Winner == -2 &&
+           GMPanel == EZGMPanel::Closed && BattlePopup == EZAction::None && !Table->Scenic;
+}
+
+bool AZBattleHUD::HoldingCard(EZAction Action) const
+{
+    return Down && !Dragging && !IgnoreClick && First.Action == Action && Clock - PressTime >= .4f;
+}
+
+int32 AZBattleHUD::InspectedEquipmentSlot() const
+{
+    if (!CanInspectHand()) return INDEX_NONE;
+    return HoldingCard(EZAction::Cast) ? 0 : PassiveSlot;
+}
+
 int32 AZBattleHUD::ActiveToken() const
 {
-    if (!InBattle || !Game.HandMode || Paused || Watching() || Game.Winner != -2 ||
-        GMPanel != EZGMPanel::Closed || BattlePopup != EZAction::None || Table->Scenic)
-        return INDEX_NONE;
+    if (!CanInspectHand() || HoldingCard(EZAction::Cast)) return INDEX_NONE;
     // Instant effects have no targeting step. Hold to read, release to dismiss, tap to play.
-    if (Down && !Dragging && !IgnoreClick && First.Action == EZAction::HandCard && Clock - PressTime >= .4f)
+    if (HoldingCard(EZAction::HandCard))
     {
         const auto* Held = Game.Hands[MySide()].Find(First.Index);
         if (Held && Held->IsSpecial() && UsesOnTap(Game.HandConfig.Specials[Held->Special]))
@@ -2012,12 +2055,17 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
     {
         First = HitAt(Pointer);
         if (RightMouse && BattlePopup == A::Chest) BattlePopup = A::None;
-        if (First.Action == A::HandCard)
+        if (First.Action == A::HandCard || (InBattle && Game.HandMode &&
+            (First.Action == A::Cast || First.Action == A::EquipmentSlot)))
         {
             BattlePopup = A::None;
             ClearTip();
         }
-        if (RightMouse || First.Action == A::HandCard) AimDeathBook = false;
+        if (RightMouse || First.Action == A::HandCard)
+        {
+            AimDeathBook = false;
+            PassiveSlot = INDEX_NONE;
+        }
         if (RightMouse) PickedToken = INDEX_NONE;
         DragList = ScrollAt(Pointer);
         PressTime = Clock;
@@ -2027,11 +2075,11 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
         if (!IgnoreClick && First.Action == A::HandCard && Game.Tick >= 0)
         {
             const int32 Kind = HandRules::TowerKind(First.Index);
-            if (Kind && !Game.TowerStatus(MySide()).CanBuild())
+            if (Kind && !Game.TowerStatus(MySide(), Kind).CanBuild())
             {
                 PickedToken = INDEX_NONE;
                 IgnoreClick = true;
-                Message(Game.TowerLimitMessage(MySide()));
+                Message(Game.TowerLimitMessage(MySide(), Kind));
             }
         }
         Panning = InBattle && (First.Action == A::Select || First.Action == A::Build || First.Action == A::Soldier ||
@@ -2082,6 +2130,8 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
         if ((Pointer - StartPoint).Size() > 8)
             Dragging = true;
         const auto Target = HitAt(Pointer);
+        // Consume the release even if the timer crossed the threshold since the last paint.
+        if (InBattle && Game.HandMode && HoldingCard(A::Cast)) IgnoreClick = true;
         if (!IgnoreClick && InBattle && Game.HandMode && First.Action == A::HandCard)
         {
             if (Dragging)
@@ -2169,6 +2219,7 @@ void AZBattleHUD::CancelPointer()
     AimDeathBook = false;
     Down = Dragging = Panning = false;
     PickedToken = INDEX_NONE;
+    PassiveSlot = INDEX_NONE;
     DragList = nullptr;
     DragCard = INDEX_NONE;
 }
@@ -2201,6 +2252,8 @@ void AZBattleHUD::HandleInput(float Dt)
         Pointer = (FVector2D(X, Y) - Origin) / Ratio;
     if (Pane == TitlePane)
     {
+        if (LoadingLobby())
+            return;
 #if !UE_BUILD_SHIPPING
         if (!Down && PC->WasInputKeyJustPressed(EKeys::Tab))
         {
@@ -2291,7 +2344,7 @@ void AZBattleHUD::HandleInput(float Dt)
     }
     if (Tip && PC->WasInputKeyJustPressed(EKeys::Escape))
         Activate(A::TipBack);
-    else if ((AimDeathBook || ActiveToken() >= 0) && PC->WasInputKeyJustPressed(EKeys::Escape))
+    else if ((AimDeathBook || ActiveToken() >= 0 || InspectedEquipmentSlot() >= 0) && PC->WasInputKeyJustPressed(EKeys::Escape))
         CancelPointer();
     else if (BattlePopup != A::None && PC->WasInputKeyJustPressed(EKeys::Escape))
         Activate(BattlePopup);
@@ -2344,10 +2397,18 @@ void AZBattleHUD::Tick(float DeltaSeconds)
     PromoteTime = FMath::Max(0.f, PromoteTime - DeltaSeconds);
     SwapTime = FMath::Max(0.f, SwapTime - DeltaSeconds);
 #if WITH_DEV_AUTOMATION_TESTS
-    if (TestStep >= 0 && Clock > .4f)
+    if (TestStep >= 0 && Clock > .4f && !LoadingLobby())
         CheckControls();
 #endif
     HandleInput(DeltaSeconds);
+    if (LoadingLobby())
+    {
+        PreloadLobbyBatch();
+#if !UE_BUILD_SHIPPING
+        if (LobbyBatch == LobbyBatches() / 2 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureLoading")))
+            FScreenshotRequest::RequestScreenshot(TEXT("Title-Loading"), true, false);
+#endif
+    }
     if (AIEditor.Sandbox && !AIEditor.Paused)
     {
         AIEditor.Clock += DeltaSeconds;

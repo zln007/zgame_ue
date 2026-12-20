@@ -295,7 +295,7 @@ bool FZMineHandTest::RunTest(const FString&)
     const auto& OtherHand = Control.Hands[0];
     TestTrue(TEXT("Mine and troop arrive together on the 30 second boundary"), H.Mines() == 2 &&
         H.Count() == Held + 1 && H.Slots[Held].ArrivalTick == G.Tick && H.MineCards.Last().ArrivalTick == G.Tick &&
-        H.MineCards[0].Token != H.MineCards.Last().Token && H.TowerCredits == 3);
+        H.MineCards[0].Token != H.MineCards.Last().Token && G.TowerStatus(0, 1).Available == 2);
     TestTrue(TEXT("Mine refresh has no draw, timer or random cost"), OtherHand.Mines() == 1 &&
         OtherHand.Elapsed == H.Elapsed && OtherHand.Random.GetCurrentSeed() == H.Random.GetCurrentSeed() &&
         OtherHand.Slots[Held].Card == H.Slots[Held].Card && OtherHand.Slots[Held].Level == H.Slots[Held].Level);
@@ -843,7 +843,6 @@ bool FZFieldHandTest::RunTest(const FString&)
     for (int32 Side : {0, 1})
     {
         const int32 At = Side ? Tower : Mine;
-        G.Hands[Side].TowerCredits = 1;
         if (!G.GMBuild(Side, At, ESite::Tower, G.TowerRoot(1)).IsEmpty()) return false;
         G.Tiles[At].Cooldown = 100;
     }
@@ -875,7 +874,6 @@ bool FZFieldHandTest::RunTest(const FString&)
     TestTrue(TEXT("The same volley switches to towers"), TowerShots > 0);
 
     Reset();
-    G.Hands[1].TowerCredits = 1;
     if (!G.GMBuild(1, Tower, ESite::Tower, G.TowerRoot(1)).IsEmpty() ||
         !G.GMBuild(0, Mine, ESite::Mine).IsEmpty()) return false;
     G.Tiles[Tower].HP = 1;
@@ -907,7 +905,6 @@ bool FZFieldHandTest::RunTest(const FString&)
     G.Meteors[5].Cell = Camp;
     G.Meteors[6].Cell = Mine;
     for (int32 At : {Mine, Tower, Camp}) G.Tiles[At].Terrain = 0;
-    G.Hands[1].TowerCredits = 1;
     if (!G.GMBuild(0, Mine, ESite::Mine, 0).IsEmpty() ||
         !G.GMBuild(1, Tower, ESite::Tower, G.TowerRoot(1)).IsEmpty() ||
         !G.GMBuild(1, Camp, ESite::Camp, G.Deck[1][0]).IsEmpty()) return false;
@@ -1396,7 +1393,7 @@ bool FZHandHomeTest::RunTest(const FString&)
         const int32 Fight = Ring[0], Empty = Ring[1], Build = Ring[2];
         for (int32 Cell : {Fight, Empty, Build}) G.Capture(Cell, Enemy);
         auto& Hand = G.Hands[Side];
-        Hand.TowerCredits = 2;
+        Hand.TowerCredits[0] = 2;
         Hand.AddMine(G.Tick);
         const int32 Soldier = Hand.Slots[0].Token;
         TestFalse(TEXT("Lost land does not allow mining"), G.CanDrop(Side, Hand.MineCards[0].Token, Build));
@@ -1524,8 +1521,10 @@ bool FZEquipmentTest::RunTest(const FString&)
     G.Army.Last().HandStars = 1; // The red roster otherwise uses the four-star splash attack.
     const auto& Blast = G.Cards[Bomber].Bomber;
     for (int32 I = 0; I <= Blast.ImpactTicks; ++I) G.Step();
-    TestTrue(TEXT("The castle is not a blast target even with Fortify equipped"),
-        Castle.HP == Castle.MaxHP && G.Reports[1][Bomber].Damage == 0 && G.Army.Last().Bomber.BlastAt == INDEX_NONE);
+    const float BlastDamage = (G.Cards[Bomber].AttackPower(1) * Blast.AttackMul + Blast.FlatDamage) * 2.f * .85f;
+    TestEqual(TEXT("Fortify reduces the siege blast on the castle"), Castle.MaxHP - Castle.HP, BlastDamage, .001f);
+    TestEqual(TEXT("Bomber report records the reduced damage"), G.Reports[1][Bomber].Damage, BlastDamage, .001f);
+    const float BeforeGuard = Castle.HP;
     const int32 Guard = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
     if (Guard < 0 || !G.GMSpawn(1, Cell, Guard, false).IsEmpty()) return false;
     G.Cards[Guard].Crit = 0;
@@ -1533,7 +1532,7 @@ bool FZEquipmentTest::RunTest(const FString&)
     G.Army.Last().Cooldown = 0;
     for (int32 I = 0; I <= BattleTime::DecisionPeriod; ++I) G.Step(); // Guard, then attack.
     const float Expected = G.Cards[Guard].AttackPower(1) * .85f;
-    TestEqual(TEXT("Fortify reduces a basic attack on the castle"), Castle.MaxHP - Castle.HP, Expected, .001f);
+    TestEqual(TEXT("Fortify reduces a basic attack on the castle"), BeforeGuard - Castle.HP, Expected, .001f);
     TestEqual(TEXT("Battle report records actual damage"), G.Reports[1][Guard].Damage, Expected, .001f);
     return true;
 }
@@ -1681,14 +1680,26 @@ bool FZMirrorTest::RunTest(const FString&)
         G.BuiltMines(0) == 2 && G.Gold[0] == 1000 - Rules.MineCost(0));
     Reset();
     const int32 Tower = HandRules::TowerToken(1);
-    H.TowerCredits = 1;
-    TestTrue(TEXT("Mirror never exceeds the tower limit"), G.PlayCard(0, Tower, Cell).IsEmpty() &&
-        G.TowerStatus(0, 1).Count == 1 && H.MirroredAt == INDEX_NONE);
+    H.TowerCredits[0] = H.TowerCredits[1] = 1;
+    TestTrue(TEXT("Mirror cannot borrow a different kind's credit"), G.PlayCard(0, Tower, Cell).IsEmpty() &&
+        G.TowerStatus(0, 1).KindCount == 1 && H.TowerCredits[1] == 1 && H.MirroredAt == INDEX_NONE);
     Reset();
-    H.TowerCredits = 2;
-    TestTrue(TEXT("A mirrored tower spends a second shared credit but no extra gold"),
-        G.PlayCard(0, Tower, Cell).IsEmpty() && !H.TowerCredits && G.TowerStatus(0).Count == 2 &&
+    H.TowerCredits[0] = 2;
+    TestTrue(TEXT("A mirrored tower spends a second matching credit but no extra gold"),
+        G.PlayCard(0, Tower, Cell).IsEmpty() && !H.TowerCredits[0] && G.TowerStatus(0, 1).KindFull() &&
         G.Gold[0] == 1000 - G.HandCost(0, Tower));
+    const int32 Copy = G.Tiles.IndexOfByPredicate([](const FTile& T)
+        { return T.Site == ESite::Tower && !T.TowerState.SpentGold; });
+    const int32 Balance = G.Gold[0];
+    TestTrue(TEXT("The mirror has no resale value until upgraded"), Copy >= 0 && Copy != Cell &&
+        G.TowerRefund(0, Copy) == 0 && G.Upgrade(0, Copy).IsEmpty() &&
+        G.TowerRefund(0, Copy) == (Balance - G.Gold[0]) * 7 / 10);
+    H.TowerCredits[1] = 2;
+    const int32 Cannon = HandRules::TowerToken(2);
+    const int32* Lot = G.Tiles[G.Castle[0]].Adjacent.FindByPredicate([&](int32 At) { return G.CanDrop(0, Cannon, At); });
+    TestTrue(TEXT("Only one cannon fits under the total cap, even with two credits and guaranteed mirror"),
+        Lot && G.PlayCard(0, Cannon, *Lot).IsEmpty() && G.TowerStatus(0, 2).KindCount == 1 &&
+        G.TowerStatus(0).TotalFull() && H.TowerCredits[1] == 1);
     Reset();
     Rules.MineQuota.Limit = 2;
     H.AddMine(G.Tick);
@@ -1858,7 +1869,7 @@ bool FZTowerHandTest::RunTest(const FString&)
         const int32 At = G.Tiles[G.Castle[0]].Adjacent[0];
         auto& Tile = G.Tiles[At];
         const auto Original = Tile;
-        H.TowerCredits = Route.Branches.Num();
+        H.TowerCredits[0] = 1;
         const uint32 Before = G.StateHash();
         TestFalse(TEXT("Permanent cards cannot be merged"), G.MergeCards(0, Token, Token).IsEmpty());
         TestFalse(TEXT("Tower with soldier rejected"), G.MergeCards(0, Token, H.Slots[0].Token).IsEmpty());
@@ -1900,6 +1911,7 @@ bool FZTowerHandTest::RunTest(const FString&)
         for (int32 Branch = 1; Branch <= Route.Branches.Num(); ++Branch)
         {
             Tile = Original;
+            H.TowerCredits[0] = 1;
             const int32 Gold = G.Gold[0];
             TestTrue(TEXT("Reusable tower always builds level one"), G.PlayCard(0, Token, At).IsEmpty() &&
                 G.Gold[0] == Gold - Price && Tile.Site == ESite::Tower && Tile.Tower == Route.Base && Tile.Level == 1);
@@ -1913,6 +1925,10 @@ bool FZTowerHandTest::RunTest(const FString&)
                     G.Gold[0] == Coins - G.Towers[Step]->GetIntegerField(TEXT("price")));
             }
             TestFalse(TEXT("Final branch locked"), G.Upgrade(0, At, Branch == 1 ? 2 : 1).IsEmpty());
+            const int32 Paid = Gold - G.Gold[0];
+            TestTrue(TEXT("Every final branch refunds 70 percent of its entire route"),
+                G.TowerRefund(0, At) == Paid * 7 / 10 && G.SellTower(0, At, Tile.TowerState.SaleToken).IsEmpty() &&
+                G.Gold[0] == Gold - Paid + Paid * 7 / 10 && Tile.Site == ESite::Empty);
         }
         TestTrue(TEXT("Towers never consume a draw slot or reset progress"), H.Count() == OldHand.Count() &&
             H.NextToken == OldHand.NextToken && H.Elapsed == OldHand.Elapsed &&
@@ -1939,6 +1955,70 @@ bool FZTowerHandTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZTowerSaleTest, "ZGame.Landscape.TowerSale",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZTowerSaleTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false)) return false;
+    for (bool Hand : {false, true})
+    {
+        G.Start(G.MapFor(false), 817, Hand);
+        G.Tick = 0;
+        G.RedAuto = false;
+        const int32 Side = Hand ? 1 : 0;
+        const int32 Cell = G.Tiles[G.Castle[Side]].Adjacent[0];
+        auto& T = G.Tiles[Cell];
+        auto& Gold = G.Gold[Side];
+        Gold = 1000;
+        if (Hand) G.Hands[Side].TowerCredits[2] = 2;
+        else T.Marker = 1;
+        auto Build = [&]()
+        {
+            return Hand ? G.PlayCard(Side, HandRules::TowerToken(3), Cell) : G.Build(Side, Cell, G.TowerRoot(3));
+        };
+        if (!TestTrue(TEXT("Build the mage tower"), Build().IsEmpty())) return false;
+        const int32 First = T.TowerState.SaleToken;
+        TestTrue(TEXT("A sale requires a valid cell and quote in either mode"),
+            FMatchInput{EMatchOp::SellTower, Cell, First}.AllowedInMode(Hand) &&
+            !FMatchInput{EMatchOp::SellTower, Cell, 0}.Valid(G, G.Tiles.Num()) &&
+            !FMatchInput{EMatchOp::SellTower, G.Tiles.Num(), First}.Valid(G, G.Tiles.Num()));
+        G.Tick = -1;
+        TestFalse(TEXT("No sale before battle"), G.SellTower(Side, Cell, First).IsEmpty());
+        G.Tick = 0;
+        G.Winner = Side;
+        TestFalse(TEXT("No sale after victory"), G.SellTower(Side, Cell, First).IsEmpty());
+        G.Winner = -2;
+        const uint32 Built = G.StateHash();
+        ++T.TowerState.SpentGold;
+        TestNotEqual(TEXT("The cost basis is synchronized"), G.StateHash(), Built);
+        --T.TowerState.SpentGold;
+        TestTrue(TEXT("Only the owner may sell a live tower during battle"),
+            !G.SellTower(1 - Side, Cell, First).IsEmpty() && !G.SellTower(Side, G.Castle[Side], First).IsEmpty() &&
+            !G.SellTower(Side, INDEX_NONE, First).IsEmpty() && G.StateHash() == Built);
+        T.HP = 0;
+        TestFalse(TEXT("No sale after lethal damage"), G.SellTower(Side, Cell, First).IsEmpty());
+        T.HP = 1;
+        if (!G.Upgrade(Side, Cell).IsEmpty()) return false;
+        // 125 + 65 refunds 133, whereas rounding each payment separately would lose one gold.
+        const int32 Current = T.TowerState.SaleToken;
+        TestTrue(TEXT("The new quote includes both payments and ignores damage"),
+            !G.SellTower(Side, Cell, First).IsEmpty() && Gold == 810 && G.TowerRefund(Side, Cell) == 133);
+        if (!TestTrue(TEXT("Sell once, leave the land intact, keep the original build rules"),
+            G.SellTower(Side, Cell, Current).IsEmpty() && Gold == 943 && T.Site == ESite::Empty && !T.Ruin &&
+            T.Side == Side && !T.TowerState.SpentGold && T.BuiltTick == INDEX_NONE &&
+            (Hand ? G.TowerStatus(Side, 3).Available == 1 && !G.TowerStatus(Side).TotalCount : T.Marker == 1))) return false;
+        TestTrue(TEXT("Duplicate orders cannot sell a replacement even on the same tick"),
+            !G.SellTower(Side, Cell, Current).IsEmpty() && Build().IsEmpty() &&
+            !G.SellTower(Side, Cell, Current).IsEmpty() && T.Site == ESite::Tower && Gold == 818);
+        if (Hand) G.Hands[Side].Debt = 50;
+        TestTrue(TEXT("An odd refund rounds down once and follows the usual loan repayment"),
+            G.TowerRefund(Side, Cell) == 87 && G.SellTower(Side, Cell, T.TowerState.SaleToken).IsEmpty() &&
+            (Hand ? Gold == 862 && G.Hands[Side].Debt == 7 : Gold == 905));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZTowerLimitTest, "ZGame.Landscape.Hand.TowerLimits",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZTowerLimitTest::RunTest(const FString&)
@@ -1954,62 +2034,97 @@ bool FZTowerLimitTest::RunTest(const FString&)
     const auto& Ring = G.Tiles[G.Castle[0]].Adjacent;
     const int32 First = Ring[0], Second = Ring[1], Third = Ring[2];
     const int32 Opposite = G.Tiles[G.Castle[1]].Adjacent[0];
+    const int32 Mage = HandRules::TowerToken(3);
     auto& Credits = G.Hands[0].TowerCredits;
     const int32 Interval = G.HandConfig.TowerQuota.Interval;
-    TestTrue(TEXT("Shared tower defaults"), !Credits && Interval == 10 * BattleTime::Hz &&
+    TestTrue(TEXT("Each route starts empty and refreshes every ten seconds, with three towers in total"),
+        !G.HandConfig.TowerQuota.Opening && Interval == 10 * BattleTime::Hz &&
         G.HandConfig.TowerQuota.Limit == 3 && !G.CanDrop(0, Arrow, First));
+    for (const auto& Route : G.TowerRoutes)
+        TestEqual(TEXT("Each configured route defaults to two towers"), G.TowerStatus(0, Route.Kind).KindLimit, 2);
     while (G.Tick < Interval - 1) G.Step();
-    TestTrue(TEXT("Only GM can build with no credits, leaving the first refill intact"),
+    TestTrue(TEXT("Only GM can build before the first refill"),
         !G.PlayCard(0, Cannon, First).IsEmpty() && !G.GMUsed &&
         G.GMBuild(0, Ring[3], ESite::Tower, G.TowerRoot(1)).IsEmpty() && G.GMUsed &&
-        !Credits && !G.TowerStatus(0).Count && !G.CanDrop(0, Arrow, First));
+        !G.TowerStatus(0).TotalCount && !G.CanDrop(0, Arrow, First));
     G.Step();
     const uint32 Unspent = G.StateHash();
-    ++Credits;
-    TestNotEqual(TEXT("Tower credits participate in frame checks"), G.StateHash(), Unspent);
-    --Credits;
-    TestTrue(TEXT("One credit per side on the first boundary"), Credits == 1 && G.CanDrop(0, Cannon, First) &&
-        G.PlayCard(0, Arrow, First).IsEmpty() && !Credits && G.PlayCard(1, Cannon, Opposite).IsEmpty());
-    const uint32 Before = G.StateHash();
-    TestTrue(TEXT("Same-tick cross-kind order cannot spend twice"), !G.CanDrop(0, Cannon, Second) &&
-        !G.PlayCard(0, Cannon, Second).IsEmpty() && G.StateHash() == Before);
-    TestTrue(TEXT("Upgrades keep the original slot"), G.Upgrade(0, First, 0).IsEmpty() &&
-        G.Upgrade(0, First, 0).IsEmpty() && G.Upgrade(0, First, 2).IsEmpty() && G.TowerStatus(0).Count == 1);
-    while (G.Tick < 4 * Interval) G.Step();
-    TestTrue(TEXT("Unused credits stack only into free slots and allow repeated kinds"), Credits == 2 &&
-        G.PlayCard(0, Arrow, Second).IsEmpty() && G.PlayCard(0, Cannon, Third).IsEmpty() && !Credits &&
-        G.TowerStatus(0).Full() && G.TowerStatus(0, 2).UpgradeCell == Third);
-    TestTrue(TEXT("GM can exceed a full board without affecting regular slots, even after upgrade"),
-        G.GMBuild(0, Ring[4], ESite::Tower, G.TowerRoot(1)).IsEmpty() &&
-        G.Upgrade(0, Ring[4]).IsEmpty() && !Credits && G.TowerStatus(0).Count == 3);
+    for (int32& Balance : Credits)
+    {
+        --Balance;
+        TestNotEqual(TEXT("Each individual balance participates in frame checks"), G.StateHash(), Unspent);
+        ++Balance;
+    }
+    TestTrue(TEXT("Both sides can use their first arrow credit independently"),
+        G.PlayCard(0, Arrow, First).IsEmpty() && G.PlayCard(1, Arrow, Opposite).IsEmpty() &&
+        !G.CanDrop(0, Arrow, Second) && G.CanDrop(0, Cannon, Second) && G.CanDrop(0, Mage, Second));
+    TestTrue(TEXT("An upgraded branch still counts as one arrow tower"),
+        G.Upgrade(0, First).IsEmpty() && G.Upgrade(0, First).IsEmpty() && G.Upgrade(0, First, 2).IsEmpty() &&
+        G.TowerStatus(0, 1).KindCount == 1 && !G.TowerStatus(0, 2).KindCount);
+    while (G.Tick < 3 * Interval) G.Step();
+    TestTrue(TEXT("Credits stop accumulating independently at each route's cap"),
+        Credits[0] == 1 && Credits[1] == 2 && Credits[2] == 2 && G.PlayCard(0, Arrow, Second).IsEmpty());
+    const uint32 Two = G.StateHash();
+    TestTrue(TEXT("Reject a third arrow without spending, leaving room for one cannon"),
+        G.TowerStatus(0, 1).KindFull() && !G.CanDrop(0, Arrow, Third) &&
+        G.PlayCard(0, Arrow, Third).Contains(TEXT("该塔种已达上限")) && G.StateHash() == Two &&
+        G.TowerStatus(0, 2).Available == 1 && G.PlayCard(0, Cannon, Third).IsEmpty());
     G.HandConfig.CapturedTowerKinds.Add(1);
+    G.HandConfig.CapturedTowerKinds.Add(3);
     const int32 Captured = G.Tiles[G.Castle[1]].Adjacent[1];
     G.Capture(Captured, 0);
-    TestFalse(TEXT("Captured land shares the quota"), G.CanDrop(0, Arrow, Captured));
+    const uint32 Full = G.StateHash();
+    TestTrue(TEXT("Two arrows plus one cannon block a fourth tower even on captured land"),
+        G.TowerStatus(0).TotalFull() && G.TowerStatus(0, 2).UpgradeCell == Third &&
+        !G.CanDrop(0, Mage, Captured) && G.PlayCard(0, Mage, Captured).Contains(TEXT("总上限")) &&
+        G.StateHash() == Full);
+    TestTrue(TEXT("GM towers and their upgrades do not occupy either cap"),
+        G.GMBuild(0, Ring[4], ESite::Tower, G.TowerRoot(1)).IsEmpty() && G.Upgrade(0, Ring[4]).IsEmpty() &&
+        G.TowerStatus(0, 1).KindCount == 2 && G.TowerStatus(0).TotalCount == 3);
     G.Tiles[First].HP = 0;
     G.Step();
-    TestTrue(TEXT("Destruction does not refund spent credits"), G.Tiles[First].Ruin &&
-        G.TowerStatus(0).Count == 2 && !G.CanDrop(0, Arrow, Captured));
-    while (G.Tick < 5 * Interval) G.Step();
-    TestTrue(TEXT("Next scheduled refill releases exactly one credit"), Credits == 1 &&
-        G.PlayCard(0, Arrow, Captured).IsEmpty() && !G.CanDrop(0, HandRules::TowerToken(3), First));
+    TestTrue(TEXT("Destruction frees total room, but does not refund an arrow credit"),
+        G.Tiles[First].Ruin && G.TowerStatus(0, 1).KindCount == 1 && !G.CanDrop(0, Arrow, Captured) &&
+        G.CanDrop(0, Mage, Captured));
+    while (G.Tick < 4 * Interval) G.Step();
+    TestTrue(TEXT("Captured land uses the same route balance and total"),
+        Credits[0] == 1 && G.PlayCard(0, Arrow, Captured).IsEmpty() && !G.CanDrop(0, Mage, First));
+    TestTrue(TEXT("Selling frees a place immediately for another kind with unused credits"),
+        G.SellTower(0, Captured, G.Tiles[Captured].TowerState.SaleToken).IsEmpty() &&
+        !G.CanDrop(0, Arrow, Captured) && G.PlayCard(0, Mage, Captured).IsEmpty() &&
+        G.TowerStatus(0, 3).KindCount == 1 && G.TowerStatus(0).TotalFull());
+
     G.HandConfig.TowerQuota = {1, BattleTime::Hz, 2};
+    G.HandConfig.TowerKindLimits[2] = 1;
+    G.TowerSets[0] = {{2, 0, 1}};
     G.Start(Map, 818, true);
-    TestTrue(TEXT("A new match resets the board and uses the configured opening"), !G.TowerStatus(0).Count && Credits == 1);
-    // Give the computer enough time and funds for a third tower, without competing hand orders.
+    G.RedAuto = false;
+    G.Tick = 0;
+    G.Gold[0] = 50000;
+    TestTrue(TEXT("A new match applies custom caps by kind even with reordered and empty slots"),
+        !G.TowerStatus(0).TotalCount && G.TowerStatus(0, 1).Available == 1 &&
+        G.PlayCard(0, Cannon, First).IsEmpty() && G.TowerStatus(0, 2).KindFull() &&
+        !G.CanDrop(0, Cannon, Second) && G.PlayCard(0, Arrow, Second).IsEmpty() &&
+        G.TowerStatus(0).TotalFull() && !G.TowerStatus(0, 1).KindFull());
+    for (int32 I = 0; I < BattleTime::Hz; ++I) G.Step();
+    TestTrue(TEXT("Each balance refreshes independently while the board is full"),
+        !Credits[0] && Credits[2] == 1 && !G.CanDrop(0, Arrow, Third));
+
+    G.TowerSets[0] = {{1, 0, 0}};
+    G.HandConfig.TowerQuota.Limit = 3;
+    G.Start(Map, 819, true);
     G.Auto = true;
     G.RedAuto = false;
-    G.TowerSets[0] = {{1, 0, 0}};
     G.Gold[0] = 50000;
     G.Hands[0] = {};
-    G.Hands[0].TowerCredits = 1;
+    Credits[0] = 1;
     G.HandConfig.Interval = 20 * BattleTime::Hz;
     G.Tick = 0;
     if (!G.GMSpawn(0, First, G.Deck[0][0], false).IsEmpty()) return false;
     while (G.Tick < 10 * BattleTime::Hz && G.Winner == -2) G.Step();
     const auto Status = G.TowerStatus(0, 1);
-    TestTrue(TEXT("Computer builds and upgrades both towers, then stops at two"),
-             Status.Count == 2 && Status.UpgradeCell == INDEX_NONE);
+    TestTrue(TEXT("Computer upgrades two towers and respects the kind limit with room for a third"),
+             Status.KindFull() && !Status.TotalFull() && Status.KindCount == 2 && Status.UpgradeCell == INDEX_NONE);
     return true;
 }
 
@@ -2060,6 +2175,10 @@ bool FZTowerHandReplayTest::RunTest(const FString&)
         if (!Record.Submit(Live, 0, {EMatchOp::Upgrade, Hole, Branch})) return false;
     Record.Step(Live);
     TestTrue(TEXT("Black hole is built in the recorded game"), Live.Tiles[Hole].Tower == Live.NextTower(Third, 3));
+    const int32 BeforeSale = Live.Gold[0], Refund = Live.TowerRefund(0, Hole);
+    TestTrue(TEXT("Recorded sale of the third branch"),
+        Record.Submit(Live, 0, {EMatchOp::SellTower, Hole, Live.Tiles[Hole].TowerState.SaleToken}) &&
+        Record.Step(Live) && Live.Tiles[Hole].Site == ESite::Empty && Live.Gold[0] == BeforeSale + Refund);
     while (Live.Winner == -2 && Live.Tick < BattleTime::Limit) Record.Step(Live);
     const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("TowerHand-"), TEXT(".zrp"));
     FMatchTape Tape;

@@ -17,6 +17,7 @@ bool FMatchInput::Valid(const FBattle& Game, int32 TileCount) const
     case EMatchOp::Recruit: return A == 0 && B == 0;
     case EMatchOp::ChooseChest: return HandRules::Drawn(A) && B >= 0 && B < HandRules::ChestChoices;
     case EMatchOp::Build: return A >= 0 && A < TileCount && Game.Towers.IsValidIndex(B);
+    case EMatchOp::SellTower: return A >= 0 && A < TileCount && B > 0;
     case EMatchOp::Upgrade:
         return A >= 0 && A < TileCount && B >= 0 && (B == 0 || Game.TowerRoutes.ContainsByPredicate(
             [this](const FTowerRoute& Route) { return B <= Route.Branches.Num(); }));
@@ -146,6 +147,7 @@ void FMatchSession::Flush(FBattle& Game)
         case EMatchOp::ChooseChest: Result = Game.ChooseChest(C.Side, A, B); break;
         case EMatchOp::Build: Result = Game.Build(C.Side, A, B); break;
         case EMatchOp::Upgrade: Result = Game.Upgrade(C.Side, A, B); break;
+        case EMatchOp::SellTower: Result = Game.SellTower(C.Side, A, B); break;
         case EMatchOp::Cast: Result = Game.Cast(A, C.Side, B - 1); break;
         case EMatchOp::Auto: (C.Side ? Game.RedAuto : Game.Auto) = A != 0; break;
         }

@@ -128,18 +128,30 @@ bool FZNecromancerSkills::RunTest(const FString&)
             Lord.Sample(Casting, false, 0, Time - 1, 10000).Index == 8 &&
             Lord.Ends(Gesture.Track).Last() == Rules.CastTicks * BattleTime::Ms);
     }
-    TestEqual(TEXT("Zero star HP"), C.MaxHP(0), 140.f);
-    TestEqual(TEXT("First star HP"), C.MaxHP(1), 161.f, .001f);
-    TestEqual(TEXT("Knowledge still locked"), C.KnowledgeAt(1), 30.f);
-    TestEqual(TEXT("Second star knowledge"), C.KnowledgeAt(2), 34.5f, .001f);
-    TestEqual(TEXT("Promoted knowledge once"), C.AdvancedSpec.KnowledgeAt(4), 34.5f, .001f);
-    TestEqual(TEXT("Promoted HP once"), C.AdvancedSpec.MaxHP(4), 161.f, .001f);
+    TestEqual(TEXT("Zero star HP"), C.MaxHP(0), C.HP);
+    TestEqual(TEXT("First star HP"), C.MaxHP(1), C.HP * 1.15f, .001f);
+    TestEqual(TEXT("Knowledge still locked"), C.KnowledgeAt(1), float(C.Knowledge));
+    TestEqual(TEXT("Second star knowledge"), C.KnowledgeAt(2), C.Knowledge * 1.15f, .001f);
+    TestEqual(TEXT("Promoted knowledge once"), Lord.KnowledgeAt(4), Lord.Knowledge * 1.15f, .001f);
+    TestEqual(TEXT("Promoted HP once"), Lord.MaxHP(4), Lord.HP * 1.15f, .001f);
+
+    // Exercise all four cast timers below with the complete undead trio in the deck.
+    G.Deck[0] = {Skeleton, Zombie, Mage};
+    G.CompleteDeck(G.Deck[0]);
+    for (bool Hand : {false, true})
+    {
+        Reset(4, Hand);
+        for (int32 Id : {Skeleton, Zombie, Mage})
+        {
+            const auto& U = Add(Id);
+            const auto& Card = G.Cards[Id];
+            const int32 Stars = U.Stars(Card);
+            TestEqual(TEXT("Deck does not change spawn health"), U.HP, Card.MaxHP(Stars));
+            TestEqual(TEXT("Deck does not change attack"), G.EffectiveAttack(U), Card.AttackPower(Stars));
+            TestEqual(TEXT("Deck does not change defense"), G.Armor(U), Card.Armor(Stars));
+        }
+    }
     Reset(2);
-    TestEqual(TEXT("Missing bond members"), G.NecromancerCooldown(0, Rules, 5), 2 * BattleTime::Hz);
-    TestEqual(TEXT("Full undead deck reduces raise"), G.NecromancerCooldown(1, Rules, 5), BattleTime::Hz);
-    TestEqual(TEXT("Full undead deck reduces curse"), G.NecromancerCooldown(1, Rules, 3), 9 * BattleTime::Hz);
-    TestEqual(TEXT("Full undead deck reduces poison blast"), G.NecromancerCooldown(1, Rules, 4), 9 * BattleTime::Hz);
-    TestEqual(TEXT("Full undead deck reduces summon"), G.NecromancerCooldown(1, Rules, 6), 49 * BattleTime::Hz);
     Add(Mage);
     Remains(3);
     Remains(4);
@@ -248,7 +260,7 @@ bool FZNecromancerSkills::RunTest(const FString&)
     G.Army[0].Cooldown = 0;
     const float Before = G.Army[1].HP;
     StepTo(25);
-    TestEqual(TEXT("Magic hit uses reduced armor"), Before - G.Army[1].HP, 10 - Full * .8f * .8f, .001f);
+    TestEqual(TEXT("Magic hit uses reduced armor"), Before - G.Army[1].HP, C.Attack - Full * .8f * .8f, .001f);
     StepTo(Release + 200);
     TestEqual(TEXT("Defense restored exactly on expiry"), G.Armor(G.Army[1]), Full);
     Reset(3);
@@ -297,8 +309,9 @@ bool FZNecromancerSkills::RunTest(const FString&)
             G.Army[1].Poisoned(G.Tick) && G.Army[2].Poisoned(G.Tick) &&
             !G.Army[3].Poisoned(G.Tick) && !G.Army[4].Poisoned(G.Tick) && !G.Army[5].Poisoned(G.Tick) &&
             G.Army[3].HP == HP && G.Army[4].HP == HP && G.Army[5].HP == AllyHP);
-        TestEqual(TEXT("Twice actual knowledge on center"), HP - G.Army[1].HP, 69.f, .001f);
-        TestEqual(TEXT("Full splash on neighbor"), HP - G.Army[2].HP, 69.f, .001f);
+        const float Blast = 2.f * (Promoted ? Lord.KnowledgeAt(4) : C.KnowledgeAt(4));
+        TestEqual(TEXT("Twice actual knowledge on center"), HP - G.Army[1].HP, Blast, .001f);
+        TestEqual(TEXT("Full splash on neighbor"), HP - G.Army[2].HP, Blast, .001f);
         TestTrue(TEXT("Poison icon with independent ten-second cooldown and six-second duration"),
             G.BuffIcons(G.Army[1]).Contains(G.Buffs.Find(104)) && G.Army[1].SpellPoison.Until == Hit + 120 &&
             G.Army[0].Necromancer.ReadyAt(4) == 221 && G.Army[0].Necromancer.ReadyAt(6) == 0);
@@ -307,16 +320,16 @@ bool FZNecromancerSkills::RunTest(const FString&)
         TestNotEqual(TEXT("Poison cooldown in replay hash"), G.StateHash(), Hash);
         StepTo(Hit + BattleTime::Hz);
         TestTrue(TEXT("Cloud clears while poison remains"), G.PoisonBursts.IsEmpty() && G.Army[1].Poisoned(G.Tick));
-        TestEqual(TEXT("Poison takes eight percent of max HP"), G.Army[1].HP, HP * .92f - 69, .001f);
+        TestEqual(TEXT("Poison takes eight percent of max HP"), G.Army[1].HP, HP * .92f - Blast, .001f);
         TestTrue(TEXT("Promotion retains poison and can independently summon a king"),
             G.Army.Num() == (Promoted ? 7 : 6) && G.HasLivingKing(G.Army[0].Serial) == Promoted);
         if (!Promoted)
         {
             G.Army[0].HP = 0;
             StepTo(Hit + 6 * BattleTime::Hz);
-            TestEqual(TEXT("Six pulses despite caster removal"), G.Army[0].HP, HP * .52f - 69, .001f);
+            TestEqual(TEXT("Six pulses despite caster removal"), G.Army[0].HP, HP * .52f - Blast, .001f);
             TestFalse(TEXT("No lingering status after last pulse"), G.Army[0].Poisoned(G.Tick));
-            TestEqual(TEXT("Damage credited to caster card"), G.Reports[0][Mage].Damage, 2 * (69 + HP * .48f), .01f);
+            TestEqual(TEXT("Damage credited to caster card"), G.Reports[0][Mage].Damage, 2 * (Blast + HP * .48f), .01f);
         }
     }
     for (bool Interrupted : {false, true})
@@ -342,7 +355,7 @@ bool FZNecromancerSkills::RunTest(const FString&)
     StepTo(1 + BattleTime::Hz);
     TestTrue(TEXT("Two casters and a swamp share buff 104 and keep the original pulse time"),
         G.Army[2].SpellPoison.Owner.Serial == G.Army[1].Serial &&
-        FMath::IsNearlyEqual(G.Army[2].HP, Max * .92f - 138.f, .001f) && G.BuffIcons(G.Army[2]).Num() == 1);
+        FMath::IsNearlyEqual(G.Army[2].HP, Max * .92f - 2 * (2 * C.KnowledgeAt(4)), .001f) && G.BuffIcons(G.Army[2]).Num() == 1);
 
     Reset(4);
     const int32 A = Add(Mage, 0, 0, true).Serial;
@@ -373,7 +386,7 @@ bool FZNecromancerSkills::RunTest(const FString&)
     FBattle Server;
     if (!Server.Load(false)) return false;
     TestTrue(TEXT("Headless skills"), Server.Cards[Mage].AdvancedSpec.Necromancer.Promoted &&
-        Server.Cards[Mage].Necromancer.Duration == 200 && Server.Cards[Mage].KnowledgeAt(2) == 34.5f &&
+        Server.Cards[Mage].Necromancer.Duration == 200 && Server.Cards[Mage].KnowledgeAt(2) == C.KnowledgeAt(2) &&
         Server.Cards[Mage].Necromancer.PoisonTicks == 120 && Server.Cards[Mage].Necromancer.BlastMultiplier == 2);
     return true;
 }

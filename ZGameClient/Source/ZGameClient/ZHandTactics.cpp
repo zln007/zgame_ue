@@ -515,7 +515,7 @@ bool FBattle::AutoTactic(int32 Side, const FHandCard& C)
         if (Effect == E::Fortune && !Army.ContainsByPredicate([&](const FSoldier& U)
         {
             if (U.HP <= 0) return false;
-            if (U.Fear.Active(Tick) && U.Fear.SourceSide == Side) return true;
+            if (TowerAuras(U).FearOn(U, Tick).SourceSide == Side) return true;
             if (U.Side != Side && U.Side != NeutralSide) return false;
             const auto& Card = Cards[U.Card];
             const auto& Spec = Card.Spec(U.Form);

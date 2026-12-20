@@ -111,6 +111,9 @@ FAbbeyLayout ZGame::AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyF
 namespace
 {
 enum EStone { Paving, Marsh, Water, Lava, Ice, Distance, Pier, Brazier, Rubble, MaterialCount };
+
+// The shared floor shader is a separate slot so its mask never maps onto the parapet.
+constexpr int32 BlendedFloor = MaterialCount;
 constexpr double PavingRepeat = 574.;
 const FVector YAxis(0, 1, 0), ZAxis(0, 0, 1);
 const FAtlasRect Whole{0, {0, 0}, {1024, 1024}, {1./1024, 1./1024}};
@@ -240,27 +243,34 @@ FIceFacet AddIceCluster(FSurface& Mesh, FSurface& Sheet, FLinearColor Tint, FVec
     return Face;
 }
 
+#include "ZTerrainBlend.inl"
+
 struct FGroundMesh
 {
     FSurface Layers[Ice + 1], Details;
     TArray<FIceFacet> IceFacets;
 
     void Build(const FBattle& G, TConstArrayView<FVector> Centers, TConstArrayView<FVector> Corners,
-               FVector2D Extent, bool Mobile);
+               FVector2D Extent, bool Mobile, bool Blend = false);
 };
 
 void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TConstArrayView<FVector> Corners,
-                        FVector2D Extent, bool Mobile)
+                        FVector2D Extent, bool Mobile, bool Blend)
 {
     const bool Desert = G.MapId == SunkenPassId;
     const auto Margin = Desert ? SunkenPass::SandMargin(Mobile) : StoneMargin;
     const FLinearColor Tint[] = {FLinearColor::White, {.73,.94,.67}, {.70,.93,1}, {1,.76,.6}, {.58,.77,.92}};
+    const auto Substrate = [Blend](int32 TerrainId)
+    {
+        const int32 Surface = SurfaceOf(TerrainId);
+        return Blend && (Surface == Ice || Surface == Lava || Surface == Marsh) ? int32(Paving) : Surface;
+    };
     TArray<FLinearColor> Light;
     Light.Reserve(Centers.Num());
     for (int32 I = 0; I < Centers.Num(); ++I)
     {
         const auto& Tile = G.Tiles[I];
-        const int32 Kind = SurfaceOf(Tile.Terrain);
+        const int32 Kind = Substrate(Tile.Terrain);
         Light.Add(Kind != Paving ? Tint[Kind] : Desert ? SunkenPass::Light(Centers[I], Extent, Tile.Side, Mobile)
                                                       : StoneLight(Centers[I], Extent, Tile.Side, Mobile));
     }
@@ -269,16 +279,16 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
     {
         const auto& C = Centers[I];
         const auto& Tile = G.Tiles[I];
-        const int32 Kind = SurfaceOf(Tile.Terrain);
+        const int32 Kind = Substrate(Tile.Terrain);
         if (Kind == Water)
             continue;
-        if (Kind == Ice && Tile.Variant == 1)
+        if (Tile.Terrain == 104 && Tile.Variant == 1)
         {
             // Local seed keeps the same silhouette across captures and ground rebuilds.
             FRandomStream Shape(7919 + I * 421);
             const double Side = Shape.FRand() < .5f ? -1. : 1.;
-            IceFacets.Add(AddIceCluster(Details, Layers[Ice], Light[I], C, Side, true, Shape));
-            IceFacets.Add(AddIceCluster(Details, Layers[Ice], Light[I], C, -Side, false, Shape));
+            IceFacets.Add(AddIceCluster(Details, Layers[Ice], Tint[Ice], C, Side, true, Shape));
+            IceFacets.Add(AddIceCluster(Details, Layers[Ice], Tint[Ice], C, -Side, false, Shape));
         }
 
         int32 Neighbor[6];
@@ -304,7 +314,7 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
             const int32 Prev = (K + 5) % 6;
             for (int32 N : {Neighbor[Prev], Neighbor[K]})
             {
-                if (N != INDEX_NONE && G.Tiles[N].Terrain == Tile.Terrain)
+                if (N != INDEX_NONE && Substrate(G.Tiles[N].Terrain) == Kind)
                 {
                     P.Z += Centers[N].Z;
                     Color += Light[N];
@@ -337,9 +347,9 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
                 Top.Face(A, Outer[K], Outer[Next]);
                 Top.Face(A, Outer[Next], B);
             }
-            else if (N == INDEX_NONE || G.Tiles[N].Terrain != Tile.Terrain)
+            else if (N == INDEX_NONE || Substrate(G.Tiles[N].Terrain) != Kind)
             {
-                // Only actual changes of terrain need a vertical face, e.g. ice above stone.
+                // With a continuous floor only the waterline needs a vertical cut.
                 const auto& Left = Top.P[A];
                 const auto& Right = Top.P[B];
                 Details.Quad(Left, Right, Right - ZAxis*20, Left - ZAxis*20,
@@ -429,14 +439,67 @@ bool FZContinuousGroundTest::RunTest(const FString&)
     }
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZTerrainBlendTest, "ZGame.Landscape.TerrainBlend",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FZTerrainBlendTest::RunTest(const FString&)
+{
+    FBattle Game;
+    Game.Tiles.SetNum(7);
+    Game.MapId = 101;
+    FVector V[6], Centers[7];
+    Centers[0] = FVector::ZeroVector;
+    for (int32 K = 0; K < 6; ++K)
+        V[K] = GetDefault<AZTable>()->Corner(K);
+    for (int32 K = 0; K < 6; ++K)
+    {
+        Centers[K + 1] = V[K] + V[(K + 1) % 6];
+        Game.Tiles[0].Adjacent.Add(K + 1);
+        Game.Tiles[K + 1].Adjacent = {0, (K + 1) % 6 + 1, (K + 5) % 6 + 1};
+    }
+    TArray<FVector4f> Bands, Captured;
+    int32 Side = 0;
+    const auto At = [&](FVector P)
+    {
+        const int32 X = FMath::FloorToInt(Side * .5 + P.Y / ShoreSpacing);
+        const int32 Y = FMath::FloorToInt(Side * .5 - P.X / ShoreSpacing);
+        return Bands[Y * Side + X];
+    };
+    for (int32 Id : {104, 103, 101})
+    {
+        for (FTile& Tile : Game.Tiles) Tile.Terrain = Id;
+        Side = GatherShoreDistances(Game, Centers, Bands);
+        for (int32 K = 0; K < 6; ++K)
+        {
+            TestTrue(TEXT("Shared edge remains inside patch"), At(Centers[K + 1] * .5)[ShoreChannel(Id)] > 0);
+            TestTrue(TEXT("No hole where three cells meet"), At(V[K])[ShoreChannel(Id)] > 0);
+        }
+    }
+    const int32 Types[] = {104, 103, 101, 102, 0, 0, 0};
+    for (int32 I = 0; I < 7; ++I) Game.Tiles[I].Terrain = Types[I];
+    Side = GatherShoreDistances(Game, Centers, Bands);
+    for (int32 I = 0; I < 7; ++I)
+        for (int32 K = 0; K < 4; ++K)
+            TestTrue(TEXT("Centre retains exactly its own material"), I == K ? At(Centers[I])[K] > 40 : At(Centers[I])[K] < -40);
+    Game.Tiles[6].Side = 1;
+    GatherShoreDistances(Game, Centers, Captured);
+    TestTrue(TEXT("Ownership does not move boundaries"), Captured == Bands);
+    FGroundMesh Mesh;
+    Mesh.Build(Game, Centers, V, {1600, 900}, false, true);
+    TestTrue(TEXT("Dry terrain shares the floor, water stays separate"), Mesh.Layers[Paving].P.Num() >= 6 * 7 &&
+        Mesh.Layers[Water].P.IsEmpty() && Mesh.Layers[Lava].P.IsEmpty() &&
+        Mesh.Layers[Marsh].P.IsEmpty() && Mesh.Layers[Ice].P.IsEmpty());
+    return true;
+}
 #endif
 
 bool AZTable::LoadCourtyard(bool Desert)
 {
-    if (Courtyard.Num() == MaterialCount && bSunkenPass == Desert)
+    if (Courtyard.Num() == MaterialCount + 1 && bSunkenPass == Desert)
         return true;
     TArray<TObjectPtr<UMaterialInstanceDynamic>> Next;
-    Next.SetNum(MaterialCount);
+    Next.SetNum(MaterialCount + 1);
     const auto Root = FPaths::ProjectContentDir() / TEXT("B");
     const TCHAR* Files[] = {TEXT("textures/abbey/paving"), TEXT("textures/abbey/marsh"),
         TEXT("textures/abbey/water"), TEXT("textures/abbey/lava"), TEXT("textures/abbey/ice"),
@@ -459,6 +522,20 @@ bool AZTable::LoadCourtyard(bool Desert)
         UE_LOG(LogTemp, Warning, TEXT("Sunken Pass cloud material missing, using the static panorama"));
     if (!Lit || !Unlit || !Flow)
         return false;
+    UMaterialInstanceDynamic* Mixed = nullptr;
+    if (!Desert)
+    {
+        auto* Surface = LoadObject<UMaterialInterface>(nullptr, Mobile
+            ? TEXT("/Game/B/materials/M_SoftTerrainMobile.M_SoftTerrainMobile")
+            : TEXT("/Game/B/materials/M_SoftTerrain.M_SoftTerrain"));
+        if (Surface)
+        {
+            Mixed = UMaterialInstanceDynamic::Create(Surface, this);
+            Next[BlendedFloor] = Mixed;
+        }
+        else
+            UE_LOG(LogTemp, Warning, TEXT("Terrain blend material missing. Using unblended ground."));
+    }
     UTexture2D* Stone = nullptr;
     for (int32 I = 0; I < MaterialCount; ++I)
     {
@@ -475,6 +552,13 @@ bool AZTable::LoadCourtyard(bool Desert)
         }
         if (I == Paving)
             Stone = Texture;
+        if (Mixed)
+        {
+            if (I == Paving) Mixed->SetTextureParameterValue(TEXT("Art"), Texture);
+            if (I == Marsh) Mixed->SetTextureParameterValue(TEXT("MireMap"), Texture);
+            if (I == Lava) Mixed->SetTextureParameterValue(TEXT("CoalMap"), Texture);
+            if (I == Ice) Mixed->SetTextureParameterValue(TEXT("FrostMap"), Texture);
+        }
         auto* Parent = I == Water ? Flow : (!Mobile && I < Distance ? Lit : Unlit);
         if (I == Distance && DesertSky)
             Parent = DesertSky;
@@ -505,6 +589,14 @@ void AZTable::Landscape(const FBattle& Game)
     {
         BuildSunkenPass(Courtyard[Paving], Courtyard[Distance], Courtyard[Pier], Courtyard[Rubble]);
         return;
+    }
+
+    // Tile ownership can change every frame. Terrain coverage changes only on map setup.
+    if (auto* Mixed = Courtyard[BlendedFloor].Get())
+    {
+        auto* Field = BuildShoreField(Game, Centers);
+        Mixed->SetTextureParameterValue(TEXT("Distances"), Field);
+        Mixed->SetScalarParameterValue(TEXT("WorldSize"), Field->GetSizeX() * ShoreSpacing);
     }
 
     // A separate distant plane is re-framed on camera motion. The nearer, physical
@@ -683,11 +775,12 @@ void AZTable::Ground(const FBattle& G, double Now, float BattleTime)
     for (int32 K = 0; K < 6; ++K)
         Corners[K] = Corner(K);
     FGroundMesh GroundMesh;
-    GroundMesh.Build(G, Centers, Corners, Span(), Mobile);
+    const bool Blend = Courtyard.IsValidIndex(BlendedFloor) && Courtyard[BlendedFloor] != nullptr;
+    GroundMesh.Build(G, Centers, Corners, Span(), Mobile, Blend);
     IceFacets = MoveTemp(GroundMesh.IceFacets);
     for (int32 K = 0; K <= Ice; ++K)
         if (K != Water)
-            GroundMesh.Layers[K].Send(Terrain, K, Courtyard[K], true);
+            GroundMesh.Layers[K].Send(Terrain, K, Courtyard[K == Paving && Blend ? BlendedFloor : K], true);
     GroundMesh.Details.Send(Terrain, Ice + 1, Solid, true);
 }
 
