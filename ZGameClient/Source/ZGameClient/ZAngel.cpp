@@ -93,6 +93,12 @@ void FBattle::AngelTargets(const FSoldier& U, const FAngelSpell& Spell, FAIAbili
                 Out.Cells.AddUnique(T.Cell);
         }
     }
+    if (Spell.Slot == FAngelSpell::Light)
+    {
+        SkillBuildings(U, Out);
+        for (int32 Cell : Out.Buildings)
+            Out.Cells.AddUnique(Cell);
+    }
 }
 
 bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
@@ -100,7 +106,7 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
     const auto& Rules = Spec.Angel;
-    const int32 Stars = Card.BattleStars(U.RosterSide(), U.Form);
+    const int32 Stars = U.Stars(Card);
     const bool Directed = Order.Kind == EAIIntent::Cast;
     auto& Cast = U.Angel;
     if (U.Sealed(Tick) || U.Next >= 0 || MovementLocked(U))
@@ -160,7 +166,7 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
         Cast.Start = Tick;
         Cast.Cell = U.AimCell = Cell;
         Cast.Target = Target;
-        Cast.ReadyAt[S.Slot] = Tick + S.Cooldown;
+        Cast.ReadyAt[S.Slot] = StartCooldown(U, S.Slot, S.Cooldown);
         U.PlaySkill(S.Slot, Tick);
         return true;
     }
@@ -233,15 +239,10 @@ void FBattle::ReviveAllies(int32 Serial)
             if (Alive >= Cards[F.Card].Cap)
                 return false;
         }
-        int32 At = F.Cell;
-        if (!CanSpawn(F.Side, At, F.Card))
-        {
-            const int32* Near = Tiles[At].Adjacent.FindByPredicate([&](int32 N) { return CanSpawn(F.Side, N, F.Card); });
-            if (!Near)
-                return false;
-            At = *Near;
-        }
-        Place(F.Side, At, F.Card, F.Home, F.Form);
+        const int32 At = RaiseCell(F.Side, F);
+        if (At < 0)
+            return false;
+        Place(F.Side, At, F.Card, F.Home, F.Form, F.HandStars);
         auto& NewUnit = Army.Last();
         NewUnit.PossessedAt = F.PossessedAt;
         NewUnit.HP = MaxHP(NewUnit);
@@ -262,6 +263,7 @@ void FBattle::TickHolyFields()
             continue;
         const auto& Owner = Field.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Angel;
+        StrikeSkillBuilding(Owner, FAngelSpell::Light, Field.Cell, Rules.Damage, EDamageKind::NonPhysical, EMageHit::HolyLight);
         for (int32 I : Tiles[Field.Cell].Occupants)
         {
             auto& T = Army[I];
@@ -269,7 +271,7 @@ void FBattle::TickHolyFields()
                 continue;
             if (T.Side == Owner.Side)
                 Heal(T, Rules.Heal);
-            else if (Cards[T.Card].RaceId == 2)
+            else if (Race(T) == 2)
                 Strike(I, Rules.Damage, 0, nullptr, false, Owner.Cell, false, &Owner, EMageHit::HolyLight);
         }
     }

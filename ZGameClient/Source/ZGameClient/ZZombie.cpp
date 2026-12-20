@@ -47,12 +47,45 @@ void Infect(const FSoldier& Source, FSoldier& Target, int32 Tick, int32 Duration
 }
 }
 
+int32 FBattle::ZombieStars(int32 Side, int32 Card) const
+{
+    int32 Best = 0;
+    for (const auto& Item : Hands[Side].Slots)
+        if (Item.Token > 0 && Item.IsTroop() && Item.Card == Card)
+            Best = FMath::Max(Best, FMath::Min(4, Item.Level));
+    return Best;
+}
+
+FString FBattle::CastDeathBook(int32 Side, int32 Cell)
+{
+    if (!Tiles.IsValidIndex(Cell)) return TEXT("请选择目标格");
+    // Use the same 105, cleanse, immunity, death and conversion path as a zombie attack.
+    FSoldier Source;
+    Source.Card = Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2002; });
+    if (Source.Card == INDEX_NONE) return TEXT("未找到丧尸配置");
+    Source.Serial = INDEX_NONE;
+    Source.Form = EUnitForm::Base;
+    Source.Cell = Cell;
+    Source.Side = Side;
+    const auto& Params = HandConfig.EquipmentRules[int32(Equipment::EEffect::DeathBook)].Params;
+    for (int32 I = 0; I < Army.Num(); ++I)
+    {
+        auto& Target = Army[I];
+        if (Target.Side == Side || Target.HP <= 0 || Target.Invincible(Tick) || Distance(Cell, Target.Cell) > 1)
+            continue;
+        Infect(Source, Target, Tick, BattleTime::FromSeconds(Params[1]));
+        Strike(I, Params[0], 0.f, nullptr, false, INDEX_NONE, false, nullptr, EMageHit::None, EDamageKind::Untyped);
+    }
+    ResolveBlasts();
+    return {};
+}
+
 void FBattle::ZombieHit(const FSoldier& Source, FSoldier& Target)
 {
     const auto& Card = Cards[Source.Card];
     const auto& Rules = Card.Spec(Source.Form).Zombie;
     Infect(Source, Target, Tick, Rules.InfectTicks);
-    if (Card.BattleStars(Source.RosterSide(), Source.Form) >= Rules.DiseaseSlot)
+    if (Source.Stars(Card) >= Rules.DiseaseSlot)
     {
         Target.DiseaseUntil = Tick + Rules.DiseaseTicks;
         Target.DiseaseMul = Rules.AttackMul;
@@ -105,7 +138,7 @@ void FBattle::TickZombieEffects(FSoldier& U)
     {
         const auto& Card = Cards[U.Card];
         const auto& Rules = Card.Spec(U.Form).Zombie;
-        const float Gain = Rules.Regeneration(Card.BattleStars(U.RosterSide(), U.Form), MaxHP(U));
+        const float Gain = Rules.Regeneration(U.Stars(Card), MaxHP(U));
         if (Gain > 0)
             Heal(U, Gain, false);
     }
@@ -113,9 +146,10 @@ void FBattle::TickZombieEffects(FSoldier& U)
 
 int32 FBattle::ConversionCell(const FSoldier& U) const
 {
-    const int32 Race = Cards[U.Card].RaceId;
-    if (!U.Infection.Active(Tick) || Race == 2 || Race == 4)
-        return INDEX_NONE;
+    // Zombie Party follows the infection owner even if another source dealt the killing blow.
+    const int32 Side = U.Infection.Owner.Side;
+    if (!HandMode || !U.Infection.Active(Tick) || Side != 1 - U.Side) return INDEX_NONE;
+    if (!HasSet(Side, Equipment::ZombieParty)) return INDEX_NONE;
     // Transformation consumes the body in place even at capacity. Water and buildings need a neighbor.
     auto Standable = [&](int32 I) { return Tiles[I].Site == ESite::Empty && Tiles[I].Terrain != 102; };
     if (Standable(U.Cell))

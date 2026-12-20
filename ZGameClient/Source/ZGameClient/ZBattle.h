@@ -3,14 +3,19 @@
 #include "CoreMinimal.h"
 #include "ZUnitAI.h"
 #include "ZBattleTime.h"
+#include "ZHand.h"
+#include "ZEquipment.h"
 #include "Dom/JsonObject.h"
 
 namespace ZGame
 {
 using FRow = TSharedPtr<FJsonObject>;
 inline constexpr int32 SunkenPassId = 103;
-inline constexpr int32 LegendaryRank = 4;
-inline constexpr int32 MaxLegendaries = 2;
+inline constexpr int32 DeckSize = 10;
+inline constexpr int32 EpicRank = 3, LegendaryRank = 4;
+inline constexpr int32 MaxEpics = 3, MaxLegendaries = 3;
+// Neutrals reserve their own slots. Only sides 0 and 1 have a castle, hand or loadout.
+inline constexpr int32 NeutralSide = 2, CombatSides = NeutralSide + 1;
 
 struct FBuildOdds
 {
@@ -55,6 +60,9 @@ struct FCardIdle
 {
     FString Dir;
     FString CardDir;
+    FString Background;
+    float DetailCenterY = .55f;
+    FString DetailBackground() const { return TEXT("card_hd") / Background; }
     TArray<FVector> Hooves; // X, Y from the foot anchor, and contact width in portrait pixels.
     float Overhang = 0;
     void UsePortrait(const FRow& Catalog);
@@ -95,6 +103,7 @@ struct FSkillClip
     TArray<int32> Slots, Ends;
     FVector2D Offset;
     bool Loop, Finish;
+    int32 ReleaseMs = 0;
 };
 
 struct FUnitFrame
@@ -174,6 +183,30 @@ struct FZombieRules
     }
 };
 
+struct FDeathKnightRules
+{
+    static constexpr int32 Army = 5; // 1044 enhances the base trait in place.
+    int32 Souls = 0, Fear = 0, Aura = 0, Pact = 0; // Star slots from faction.xlsx.
+    int32 Lifetime = 0, ArmyCD = 0, Invulnerable = 0, Refund = 0, FearTicks = 0, FearCD = 0;
+    int32 PactTicks = 0, PactCD = 0, ReleaseTicks = 0, CastTicks = 0;
+    float FearChance = 0, DarkAura = 0, Heal = 0, Attack = 0;
+    bool Load(const FRow& Row);
+    bool Enabled() const { return ArmyCD > 0; }
+};
+
+struct FNecromancerRules
+{
+    static constexpr int32 Curse = 3, Blast = 4, Raise = 5, King = 6;
+    static constexpr int32 ReleaseTicks = BattleTime::FromTenths(5), CastTicks = BattleTime::FromTenths(10);
+    int32 RaiseCooldown = 0, CurseCooldown = 0, BlastCooldown = 0, KingCooldown = 0, BondReduction = 0;
+    int32 Duration = 0, PoisonTicks = 0;
+    float Range = 0, DefenseDown = 0, BlastMultiplier = 0, PoisonFraction = 0;
+    TArray<int32> BondUnits;
+    bool Promoted = false;
+    bool Load(const FRow& Row);
+    bool Enabled() const { return RaiseCooldown > 0; }
+};
+
 struct FGargoyleRules
 {
     float Trigger = 0, HealPercent = 0, Armor = 0, MagicTaken = 1, RangeBonus = 0;
@@ -186,6 +219,7 @@ struct FVampireRules
     float Drain = 0, Aura = 0, DamageMul = 0, SwarmHeal = 0, Revive = 0;
     int32 AuraSlot = 0, Slot = 0, Range = 0, Duration = 0, Cooldown = 0, CastTicks = 0, ReviveCooldown = 0;
     bool Load(const FRow& Row, bool Advanced);
+    bool GivesAura(int32 Stars) const { return AuraSlot > 0 && Stars >= AuraSlot; }
 };
 
 struct FGhostRules
@@ -196,15 +230,31 @@ struct FGhostRules
     bool Load(const FRow& Row, bool Advanced);
 };
 
+// faction.xlsx uses 1..3 for basic attacks. Skills and towers use property.xlsx damage tags.
+enum class EDamageKind : uint8 { Physical = 1, Magic = 2, Siege = 3, NonPhysical, Untyped };
+
+inline EDamageKind DamageKindFromTag(int32 Tag)
+{
+    switch (Tag)
+    {
+    case 101: return EDamageKind::Physical;
+    case 102: return EDamageKind::Magic;
+    case 111: return EDamageKind::Siege;
+    default: return EDamageKind::NonPhysical;
+    }
+}
+
 struct FBomberRules
 {
+    EDamageKind Kind = EDamageKind::Siege;
     static constexpr int32 Upgrade = 4, Blast = 5, OnDeath = 6;
     float HPMul = 1, MoveMul = 1, ChargeBonus = 0;
-    float Damage = 0, Damage4 = 0, SplashFraction = 0, DecayFraction = 0;
+    float AttackMul = 0, FlatDamage = 0, UpgradeMul = 0;
+    float SplashFraction = 0, DecayFraction = 0;
     int32 ChargeTicks = 0, ImpactTicks = 0;
     bool DeathBlast = false;
     bool BlastActive = false, UpgradeActive = false, DeathBlastActive = false;
-    int32 LiveSlot(int32 Stars) const { return Stars >= Upgrade && Damage4 > 0 ? Upgrade : Blast; }
+    int32 LiveSlot(int32 Stars) const { return Stars >= Upgrade && UpgradeMul > 0 ? Upgrade : Blast; }
     bool Load(const FRow& Row);
     bool Enabled() const { return ImpactTicks > 0; }
     bool Charging(int32 Stars, int32 RunTicks) const
@@ -217,6 +267,15 @@ struct FBomberRules
             return 1;
         return MoveMul * (Charging(Stars, RunTicks) ? 1 + ChargeBonus : 1);
     }
+};
+
+struct FRaiseShieldRules
+{
+    static constexpr int32 Slot = 5;
+    int32 Duration = 0, Cooldown = 0;
+    float MoveMul = 1, RangedTakenMul = 1;
+    bool Enabled() const { return Duration > 0; }
+    bool Load(const FRow& Row);
 };
 
 struct FCavalryRules
@@ -246,10 +305,26 @@ struct FBlizzard
 
 struct FStarStats
 {
-    float HP = 1, Attack = 1, Defense = 1, Speed = 1;
+    float HP = 1, Attack = 1, Defense = 1, Speed = 1, Knowledge = 1;
+    float CritBonus = 0, RangeBonus = 0, PhysicalTaken = 1, JobMul = 1;
+    int32 TargetJob = 0;
 };
 
 enum class ECastMode : uint8 { Unavailable, Automatic, AI };
+
+struct FOniRules
+{
+    static constexpr int32 Cleave = 1, Blink = 2, Curse = 3, Split = 4, Blade = 5, Mask = 6;
+    int32 BladeDuration = 0, BladeCD = 0, YomiDuration = 0, MaxStacks = 0;
+    int32 BlinkRange = 0, BlinkCD = 0, CurseTicks = 0;
+    int32 CloneDuration = 0, SplitCD = 0;
+    float AttackPerStack = 0, BlastAttackMul = 0, Chance = 0, CloneAttack = 0, BlinkPower = 0;
+    int32 MaskDuration = 0, MaskCD = 0, MaskRadius = 0, ExtraTicks = 0;
+    float MaskDamage = 0, Drain = 0, AttackBonus = 0, Move = 0, Bonus = 0;
+    bool Enabled() const { return BladeDuration > 0; }
+    bool Load(const FRow& Row);
+    bool LoadMask(const FRow& Stats);
+};
 
 struct FUnitSpec
 {
@@ -257,37 +332,65 @@ struct FUnitSpec
     FVector2D Offset[3];
     TArray<int32> Frames[3];
     TArray<FSkillClip> SkillClips;
+    // The unenchanted strike shares the attack timeline. Append it after the numbered spells.
+    TOptional<FVector2D> SteelOffset;
+    int32 SteelTrack() const { return SteelOffset.IsSet() ? 3 + SkillClips.Num() : INDEX_NONE; }
+    int32 TrackCount() const { return 3 + SkillClips.Num() + int32(SteelOffset.IsSet()); }
+    bool IsSkillTrack(int32 Track) const { return SkillClips.IsValidIndex(Track - 3); }
     int32 ImpactMs = 0, ChargeMs = 0;
     FString Action(int32 Track) const;
-    const TArray<int32>& Ends(int32 Track) const { return Track < 3 ? Frames[Track] : SkillClips[Track - 3].Ends; }
-    FVector2D Origin(int32 Track) const { return Track < 3 ? Offset[Track] : SkillClips[Track - 3].Offset; }
+    const TArray<int32>& Ends(int32 Track) const { return Track == SteelTrack() ? Frames[2] : Track < 3 ? Frames[Track] : SkillClips[Track - 3].Ends; }
+    FVector2D Origin(int32 Track) const { return Track == SteelTrack() ? SteelOffset.GetValue() : Track < 3 ? Offset[Track] : SkillClips[Track - 3].Offset; }
     int32 ActionTrack(const struct FSoldier& Unit, bool Moving, int32 ClockMs, int32 AttackMs) const;
     FUnitFrame Sample(const struct FSoldier& Unit, bool Moving, float Phase, int32 ClockMs, int32 AttackMs) const;
     int32 Id, Knowledge;
     float HP, Attack, Defense, Crit, Interval, Range, Speed, Spawn;
+    int32 CampDuration = 0; // Battle ticks, only for temporary camps of this form.
+    bool LoadCampTiming(const FRow& Row);
+    int32 SpawnTicks() const
+    {
+        // Recover faction.xlsx's decimal seconds before rounding up to a full battle tick.
+        const int32 Ms = FMath::RoundToInt(Spawn * 1000.f);
+        return FMath::Max(1, FMath::DivideAndRoundUp(Ms, BattleTime::Ms));
+    }
     bool Flying;
+    EDamageKind AttackType = EDamageKind::Physical;
+    FOniRules Oni;
     float PierceChance = 0;
+    int32 BuildingDamageMask = 0;
+    bool CanDamageBuildings(int32 Slot) const
+    {
+        return Slot >= 1 && Slot <= 6 && (BuildingDamageMask & (1 << (Slot - 1))) != 0;
+    }
     FFireballRules Fireball;
     FMageRules Mage;
     FBlizzardRules Blizzard;
     FMonkRules Monk;
     FAngelRules Angel;
     FZombieRules Zombie;
+    FNecromancerRules Necromancer;
+    FDeathKnightRules Knight;
     FVampireRules Vampire;
     FGhostRules Ghost;
     TArray<FVector2D> GhostSockets; // Relative to the flying body's centre, through the release pose.
     FBomberRules Bomber;
+    FRaiseShieldRules RaiseShield;
     FCavalryRules Cavalry;
     FGargoyleRules Gargoyle;
     bool Sonic(int32 Stars) const { return Gargoyle.RangeBonus > 0 && Stars >= 4; }
-    float AttackRange(int32 Stars) const { return Range + (Sonic(Stars) ? Gargoyle.RangeBonus : 0); }
+    EDamageKind BasicAttackKind(int32 Stars) const
+    {
+        return Sonic(Stars) ? EDamageKind::Magic : AttackType;
+    }
+    float AttackRange(int32 Stars) const { return Range + Multipliers(Stars).RangeBonus + (Sonic(Stars) ? Gargoyle.RangeBonus : 0); }
+    float CritChance(int32 Stars) const { return FMath::Clamp(Crit + Multipliers(Stars).CritBonus, 0.f, 1.f); }
     ECastMode CastMode(int32 Slot, int32 Stars) const;
     bool AllowsCast(int32 Slot, int32 Stars, const FAIOrder& Order) const;
     TArray<FStarStats> StarStats;
     bool LoadStarStats(const FRow& Row);
     FStarStats Multipliers(int32 Stars) const
     {
-        return StarStats.IsValidIndex(Stars - 1) ? StarStats[Stars - 1] : FStarStats{};
+        return StarStats.IsValidIndex(Stars) ? StarStats[Stars] : FStarStats{};
     }
     bool Fortified = false; // 1030 blocks both cavalry bonuses.
     bool LoadCavalry(const FRow& Row);
@@ -295,7 +398,9 @@ struct FUnitSpec
     float AttackPower(int32 Stars, bool ChargeHit = false, int32 TargetJob = 0) const
     {
         const bool Infantry = TargetJob == 1 || TargetJob == 2; // Warrior or assassin, never a building.
-        return Attack * Multipliers(Stars).Attack * (Stars >= 1 ? Cavalry.AttackMul : 1) *
+        const auto Stats = Multipliers(Stars);
+        return Attack * Stats.Attack * (Stats.TargetJob == TargetJob ? Stats.JobMul : 1) *
+               (Stars >= 1 ? Cavalry.AttackMul : 1) *
                (ChargeHit ? Cavalry.ChargeAttackMul : 1) *
                (Stars >= 4 && Infantry ? Cavalry.InfantryStrikeMul : 1);
     }
@@ -306,20 +411,24 @@ struct FUnitSpec
     }
     float MaxHP(int32 Stars) const
     {
-        return HP * Multipliers(Stars).HP * Monk.HPMul * Bomber.HPMul * (Stars >= 2 ? Angel.HPMul : 1);
+        return HP * Multipliers(Stars).HP * (Stars >= 1 ? Monk.HPMul * Bomber.HPMul : 1.f) * (Stars >= 2 ? Angel.HPMul : 1);
     }
     float Armor(int32 Stars) const
     {
         return Defense * Multipliers(Stars).Defense * (Stars >= 2 ? Monk.DefenseMul * Angel.DefenseMul : 1) *
                (Stars >= 3 ? Cavalry.DefenseMul : 1);
     }
+    float KnowledgeAt(int32 Stars) const { return Knowledge * Multipliers(Stars).Knowledge; }
     void LoadClips(const FRow& Row);
     int32 RecoveryTicks(EUnitForm Form, bool Finisher = false) const;
 };
 
 struct FCard : FUnitSpec
 {
-    FString Name, Body, AdvBody, Background, Shadow, Race, Job, Bio, AdvName;
+    bool ReapSoul = false, VoidBody = false;
+    float ReapChance = 0.f;
+    int32 ReapRadius = 0; // 3057 search distance in hexes. The swing remains melee.
+    FString Name, Body, AdvBody, Shadow, Race, Job, Bio, AdvName;
     TArray<FCardAbility> Traits, StarSkills;
     FCardIdle Idle, AdvIdle;
     TSharedPtr<FBodyMotion> AdvancedMotion;
@@ -335,7 +444,7 @@ struct FCard : FUnitSpec
     float BattleHP(int32 Side, EUnitForm Form) const { return Spec(Form).MaxHP(BattleStars(Side, Form)); }
     bool UsesPromotion() const
     {
-        return !StarStats.IsEmpty() || Angel.Enabled() || Fireball.Enabled() || Id == 1004 || Blizzard.Slot ||
+        return !StarStats.IsEmpty() || Knight.Enabled() || Oni.Enabled() || Angel.Enabled() || Fireball.Enabled() || Id == 1004 || Blizzard.Slot ||
                Bomber.Enabled() || ChargeMs > 0;
     }
     EUnitForm BattleForm(int32 Side, EUnitForm Form) const
@@ -351,13 +460,17 @@ struct FCard : FUnitSpec
         return BattleForm(Side, Form) == EUnitForm::Advanced ? AdvScale : BaseScale;
     }
     int32 BattleStars(int32 Side, EUnitForm Form) const { return Side || Form == EUnitForm::Advanced ? 4 : Stars; }
+    int32 DrawTier(int32 Side) const
+    {
+        // The red roster has its own fixed four-star profile, even when it shares a unit with blue.
+        return Side ? 4 : Advanced ? HandRules::Breakthrough : Stars;
+    }
     const FString& BattleName(int32 Side = 0, EUnitForm Form = EUnitForm::Standard) const
     {
         return BattleForm(Side, Form) == EUnitForm::Advanced ? AdvName : Name;
     }
     int32 AdvCost, AdvMats;
     bool Advanced;
-    float DetailCenterY = .55f;
     // In the lobby, Standard follows the saved breakthrough. A preview only overrides the displayed form.
     EUnitForm LobbyForm(EUnitForm Form = EUnitForm::Standard) const
     {
@@ -369,7 +482,6 @@ struct FCard : FUnitSpec
     {
         return LobbyForm(Form) == EUnitForm::Advanced ? AdvName : Name;
     }
-    FString DetailBackground() const { return TEXT("card_hd") / Background; }
     bool CanAdvance() const { return Stars == 4 && !Advanced && AdvMats >= AdvCost; }
     const FCardIdle& Portrait(bool Lobby, int32 Side = 0, EUnitForm Form = EUnitForm::Standard) const
     {
@@ -397,20 +509,80 @@ struct FCampUpgrade
     const TCHAR* LockedReason = nullptr;
 };
 
+enum class ETowerPhase : uint8 { Idle, Charging, Firing, Cooling };
+
+struct FTowerAbility
+{
+    int32 Id = 0, Cooldown = 0, TargetJob = 0, Scope = 0;
+    float Param[7] = {}, Buff[5] = {};
+    int32 Ticks(int32 Slot) const { return BattleTime::FromSeconds(Param[Slot]); }
+};
+
+struct FTowerStats
+{
+    FTowerAbility Trait, Skills[2];
+    bool Load(const FRow& Row);
+    const FTowerAbility* Skill(int32 Id) const
+    {
+        for (const auto& S : Skills)
+            if (S.Id == Id) return &S;
+        return nullptr;
+    }
+};
+
+// Only effects targeting the building itself may grant this bonus. Soldier haste is separate.
+struct FTowerHaste
+{
+    int32 Percent = 0, Until = 0;
+    int32 BonusAt(int32 Tick) const { return Tick >= 0 && Tick < Until ? FMath::Max(0, Percent) : 0; }
+};
+
+struct FTowerState
+{
+    int32 GuardSerial = INDEX_NONE; // Stable even when Army is compacted.
+    int32 Souls = 0, ReadyAt[2] = {}, LaserStart = INDEX_NONE;
+    FTowerHaste AttackSpeed;
+    int32 LaserAdvance = 0; // Extra time earned since LaserStart, in hundredths of a tick.
+    bool GMPlaced = false; // Appears instantly and never occupies a regular tower slot.
+};
+
 struct FTile
 {
     FIntVector Cube;
     TArray<int32> Adjacent, Occupants;
-    int32 Count[2] = {};
+    int32 Count[CombatSides] = {};
+    bool Occupied() const { return Count[0] || Count[1] || Count[NeutralSide]; }
+    bool DestroyedByNeutral = false;
     int32 Side = -1, Terrain = 0, Variant = 0, Marker = -1;
     ESite Site = ESite::Empty;
     int32 Card = -1, Tower = 0, Level = 1, Income = 0;
     float HP = 0, MaxHP = 0, Timer = 0, Cooldown = 0;
     int32 BuiltTick = INDEX_NONE;
+    FAITarget TowerFocus; // Keep by serial or construction tick, never by an Army index.
+    FTowerState TowerState;
+    bool Garrisoned() const { return Site == ESite::Tower && TowerState.GuardSerial != INDEX_NONE; }
+    int32 CampRule = INDEX_NONE, CampStars = INDEX_NONE;
+    // BuiltTick identifies the building and anchors its waves even after a lifetime refresh.
+    int32 CampRefreshedUntil = INDEX_NONE;
+    int32 CampEnd(const FUnitSpec& Spec) const { return FMath::Max(BuiltTick + Spec.CampDuration, CampRefreshedUntil); }
+    bool TemporaryCamp() const { return Site == ESite::Camp && CampRule != INDEX_NONE; }
     static constexpr int32 IncomeTicks = BattleTime::Hz;
     int32 PaidTick = INDEX_NONE, PaidGold = 0;
     bool Ruin = false;
+    bool CampExpired = false; // Visual cue only. Expiry leaves an ordinary, reusable cell.
     EUnitForm CampForm() const { return Level > 1 ? EUnitForm::Advanced : EUnitForm::Base; }
+    bool IsDamageableStructure() const
+    {
+        return Site != ESite::Empty && Site != ESite::Castle && HP > 0;
+    }
+    bool IsEnemySkillBuilding(int32 AttackerSide) const
+    {
+        return IsDamageableStructure() && Side == 1 - AttackerSide;
+    }
+    bool CanStand(int32 ForSide, bool Flying, int32 Reserved = 0) const
+    {
+        return Site == ESite::Empty && Count[ForSide] + Reserved < 5 && (Flying || Terrain != 102);
+    }
     int32 InitialSide = INDEX_NONE; // Opening territory, independent of later captures or camera resets.
 };
 
@@ -488,9 +660,26 @@ struct FSpellBurn
 {
     FMageSource Owner;
     int32 NextHit, Until;
+    float TowerPower = 0; // 3021 damage per second. Owner.Card is INDEX_NONE.
 };
 
-enum class EMageHit : uint8 { None, Fireball, Burn, Meteor, HolyLight, Infection, BatSwarm };
+// A shell owns its landing hex after launch, even if the mortar is destroyed.
+struct FMortarFire
+{
+    static constexpr int32 FlightTicks(int32 Skill) { return Skill == 3022 ? 8 : 7; }
+    int32 Source, Side, Cell, Start, End;
+    float Power;
+    bool Active(int32 Now) const { return Start <= Now && Now < End; }
+};
+
+enum class EMageHit : uint8 { None, Fireball, Burn, Meteor, HolyLight, Infection, BatSwarm, Yomi, YomiBlast, Awakening, BlinkSlash, PoisonBlast, Poison };
+
+struct FSpellPoison
+{
+    FMageSource Owner{};
+    int32 NextHit = INDEX_NONE, Until = INDEX_NONE;
+    bool Active(int32 Tick) const { return Until >= 0 && Tick <= Until; }
+};
 
 struct FInfection
 {
@@ -517,12 +706,19 @@ struct FMeteorShot
 {
     static constexpr int32 BurstMs = 680;
     FMageSource Owner;
-    int32 Cell, Launch, Contact;
+    int32 Cell, Launch, Contact; // Queued hand shots have no cell until launch.
+    int32 BombDamage = 0; // Special-card bombardment has no unit caster and hits both sides.
 };
 struct FTeleport
 {
     int32 Target, From, Next, To, Tick;
     float Progress;
+    int32 BlinkSlot = INDEX_NONE; // 3047 departure formation slot. Mage portals have no blink slot.
+    // Hand portals share the cast center and castle, but land on individual tiles.
+    int32 Gate = INDEX_NONE, FromSlot = 0;
+    bool White = false;
+    int32 GateHome = INDEX_NONE;
+    static constexpr int32 GateMs = 1000; // Includes the last landing sparks. Presentation only.
 };
 
 struct FBomberState
@@ -556,6 +752,9 @@ struct FFallenUnit
     EUnitForm Form;
     int32 ReservedBy = INDEX_NONE;
     int32 PossessedAt = INDEX_NONE;
+    int32 HandStars = INDEX_NONE;
+    // Presentation only. A grave can fade without consuming this revival target.
+    int32 Serial = INDEX_NONE, ContactMs = INDEX_NONE, Slot = 0;
 };
 
 struct FBatSwarm
@@ -566,6 +765,109 @@ struct FBatSwarm
     bool Active(int32 Tick) const { return Start >= 0 && Tick < Until; }
 };
 
+struct FDeathKnightCast
+{
+    int32 ArmyReady = 0, FearReady = 0, PactReady = 0;
+    int32 Cell = INDEX_NONE, Victim = INDEX_NONE;
+    struct FStack { int32 Until; float Attack; };
+    TArray<FStack> Pacts;
+    float Bonus(int32 Tick) const
+    {
+        float Amount = 0;
+        for (const auto& Stack : Pacts)
+            if (Tick < Stack.Until) Amount += Stack.Attack;
+        return Amount;
+    }
+    int32 ReadyAt(const FDeathKnightRules& Rules, int32 Slot) const
+    {
+        return Slot == Rules.Army ? ArmyReady : Slot == Rules.Fear ? FearReady : Slot == Rules.Pact ? PactReady : 0;
+    }
+};
+
+struct FFear
+{
+    int32 Until = 0;
+    float Chance = 0;
+    int32 SourceSide = INDEX_NONE; // The caster owns the roll even after leaving the field.
+    int32 StartMs = INDEX_NONE; // Visual only. The skull travels with this victim, including on refresh.
+    int32 MissedAt = INDEX_NONE; // Visual feedback for a lost attack.
+    bool Active(int32 Now) const { return Until > 0 && Now < Until; }
+};
+
+struct FNecromancerCast
+{
+    int32 Cell = INDEX_NONE, RaiseReady = 0, CurseReady = 0, BlastReady = 0, KingReady = 0;
+    int32 ReadyAt(int32 Slot) const
+    {
+        switch (Slot)
+        {
+        case FNecromancerRules::Raise: return RaiseReady;
+        case FNecromancerRules::Curse: return CurseReady;
+        case FNecromancerRules::Blast: return BlastReady;
+        case FNecromancerRules::King: return KingReady;
+        default: return 0;
+        }
+    }
+};
+
+struct FPainCurse
+{
+    int32 Start = INDEX_NONE, Until = 0;
+    float DefenseDown = 0;
+    bool Active(int32 Tick) const { return Start >= 0 && Tick < Until; }
+};
+
+struct FYomiFire
+{
+    FMageSource Owner{};
+    int32 Stacks = 0, Next = 0, Until = 0;
+    float Damage = 0;
+    int32 CurseTicks = 0; // Snapshot of 3048 for damage pulses after the source leaves play.
+    int32 FirstContactMs = 0; // Presentation only.
+    bool Active(int32 Tick) const { return Stacks > 0 && Tick < Until; }
+};
+
+struct FOniMarks
+{
+    int32 Stacks = 0;
+    bool Cursed = false;
+    int32 ContactMs = 0;
+};
+
+struct FOniState
+{
+    int32 BladeReady = 0, BladeUntil = 0;
+    int32 BlinkReady = 0, MaskReady = 0, MaskUntil = 0, Hits = 0;
+    int32 SplitReady = 0, CloneUntil = 0; // Caster cooldown and independent summon expiry.
+    int32 Owner = INDEX_NONE; // A clone uses its own serial for damage and its parent's for the pair limit.
+    float Attack = 1.f;
+    int32 BladeStartMs = INDEX_NONE, SplitAt = INDEX_NONE; // Presentation only.
+    bool Cleaved = false; // Widen the trail on this swing only.
+    bool EnchantedSwing = false; // Keep the same picture and sound if the buff expires during recovery.
+    bool Clone() const { return Owner != INDEX_NONE; }
+    bool BladeActive(int32 Tick) const { return BladeUntil > 0 && Tick < BladeUntil; }
+    int32 Stacks(int32 Tick) const { return Tick < MaskUntil ? Hits : 0; }
+};
+
+struct FTowerDebuffs
+{
+    int32 RootUntil = 0, FrogUntil = 0, SlowUntil = 0, AgeUntil = 0;
+    float SlowMul = 1, AgeMul = 1, FrogMove = .5f;
+    int32 RootStart = 0; // Presentation only. Reapplying 3012 extends the hold without restarting growth.
+    int32 SealFxUntil = 0; // Presentation only. A ghost may extend the shared seal beyond the spire's mark.
+    TArray<int32> AgeEnds; // 106 stacks, each with its own expiry.
+    bool Rooted(int32 Tick) const { return RootUntil > 0 && Tick < RootUntil; }
+    bool Frog(int32 Tick) const { return FrogUntil > 0 && Tick < FrogUntil; }
+    float Slow(int32 Tick) const { return SlowUntil > 0 && Tick < SlowUntil ? SlowMul : 1.f; }
+    float HealthScale(int32 Tick) const
+    {
+        float Factor = 1.f;
+        for (int32 End : AgeEnds)
+            if (Tick < End) Factor *= AgeMul;
+        return Factor;
+    }
+};
+
 struct FSoldier
 {
     int32 Side, Card, Cell, Home;
@@ -573,29 +875,52 @@ struct FSoldier
     int32 Next = -1, Slot = 0;
     float Progress = 0, Cooldown = 0, AttackAge = 10;
     int32 Serial = INDEX_NONE; // Stable across Army compaction after casualties.
+    int32 TowerBonus = 0; // Positive only while stationed on an open arrow tower.
+    bool OnTower() const { return TowerBonus > 0; }
     EUnitForm Form = EUnitForm::Standard;
     int32 HealthBarUntil = INDEX_NONE;
     int32 AimCell = INDEX_NONE; // Presentation only. The target may die before the next rendered frame.
+    int32 DeathContactMs = INDEX_NONE; // Survives eviction from the capped shatter queue until cleanup.
     // Remaining unfrozen logic ticks. Animation sampling never extends this timer.
     int32 Recovery = 0;
+    // Slots 1..6. AI percentages must use the duration at cast, even after leaving an aura.
+    int32 CastDuration[7] = {};
     int32 SkillSlot = 0, SkillStartMs = 0, ChargeTicks = 0;
     bool ChargeFinish = false;
     FUnitFrost Frost;
+    FTowerDebuffs TowerDebuffs;
     FTerrainDot Burn, Poison;
+    FSpellPoison SpellPoison;
+    bool Poisoned(int32 Tick) const { return Poison.Active(Tick) || SpellPoison.Active(Tick); }
     FBatSwarm Bats;
     int32 SwarmReady = 0, CastingUntil = 0, ReviveReady = 0, RevivedMs = INDEX_NONE;
     FInfection Infection;
+    FPainCurse Curse;
+    FNecromancerCast Necromancer;
+    FDeathKnightCast Knight;
+    FFear Fear;
+    int32 RaisedAt = INDEX_NONE, ExpiresAt = INDEX_NONE;
+    int32 RallyEnd = 0, RallyPercent = 0;
+    int32 DeathWardUntil = INDEX_NONE; // Visual distinction from later angel shields.
+    bool Consumed = false;
+    bool Raised() const { return RaisedAt >= 0; }
+    int32 KingSummoner = INDEX_NONE; // Stable serial, independent of team, camp and card.
+    int32 SummonedAt = INDEX_NONE; // Presentation only.
     int32 ConvertedAt = INDEX_NONE;
     int32 DiseaseUntil = INDEX_NONE;
     int32 StoneStart = INDEX_NONE, StoneUntil = 0, StoneReady = 0;
     bool Petrified(int32 Tick) const { return StoneStart >= 0 && Tick < StoneUntil; }
     int32 SealReady = 0, SealUntil = 0, PossessedAt = INDEX_NONE;
     bool Sealed(int32 Tick) const { return SealUntil > 0 && Tick < SealUntil; }
+    void ClearSeal() { SealUntil = TowerDebuffs.SealFxUntil = 0; }
     // A side change transfers control, not the soldier's unlocked stars or stat multipliers.
     int32 RosterSide() const { return PossessedAt >= 0 ? 1 - Side : Side; }
+    // INDEX_NONE keeps the legacy camp / sandbox progression rules.
+    int32 HandStars = INDEX_NONE;
+    int32 Stars(const FCard& Type) const { return HandStars >= 0 ? HandStars : Type.BattleStars(RosterSide(), Form); }
     float DiseaseMul = 1;
     bool Diseased(int32 Tick) const { return DiseaseUntil >= 0 && Tick < DiseaseUntil; }
-    float AttackMul(int32 Tick) const { return Diseased(Tick) ? DiseaseMul : 1.f; }
+    float AttackMul(int32 Tick) const { return Oni.Attack * (Diseased(Tick) ? DiseaseMul : 1.f); }
     FFireballCast Fireball;
     FMageCast Mage;
     int32 TeleportedAt = INDEX_NONE;
@@ -603,8 +928,28 @@ struct FSoldier
     int32 BlizzardReady = 0, BlizzardCell = INDEX_NONE;
     FMonkCast Monk;
     FAngelCast Angel;
+    int32 NoHealUntil = 0; // Buff 110 is independent of 111 and survives a five-stack detonation.
+    bool BlocksHeal(int32 Tick) const { return NoHealUntil > 0 && Tick < NoHealUntil; }
+    FYomiFire Yomi;
+    FOniMarks BeforeOniHit; // Visual snapshot only. The rules already resolved the contact.
+    FOniMarks VisibleMarks(int32 Tick, int32 Ms) const
+    {
+        return Ms < BeforeOniHit.ContactMs ? BeforeOniHit : FOniMarks{Yomi.Active(Tick) ? Yomi.Stacks : 0, BlocksHeal(Tick)};
+    }
+    FOniState Oni;
+    bool LeavingCamp = false; // Moving from the camp to the reserved first cell.
+    // The final wave keeps the departure cell after an expiring camp clears Home.
+    int16 SpawnCamp = INDEX_NONE;
     int32 ShieldUntil = 0;
-    bool Invincible(int32 Tick) const { return ShieldUntil > 0 && Tick < ShieldUntil; }
+    bool VoidBody = false;
+    bool Shielded(int32 Tick) const { return ShieldUntil > 0 && Tick < ShieldUntil; }
+    bool Invincible(int32 Tick) const { return OnTower() || VoidBody || Shielded(Tick); }
+    // Infantry's raised shield (109) is independent of angel invincibility (116) and wards.
+    int32 GuardUntil = 0, GuardReady = 0;
+    bool Guarding(int32 Tick) const { return GuardUntil > 0 && Tick < GuardUntil; }
+    bool CanRaiseShield(int32 Tick) const { return HP > 0 && !Guarding(Tick) && !Frost.Frozen(Tick) && !Sealed(Tick); }
+    // The actual guard replaces a walking stride. A GM preview still plays one authored clip.
+    bool LoopsSkill(const FSkillClip& Clip) const { return Clip.Loop || (GuardUntil > 0 && SkillSlot == FRaiseShieldRules::Slot); }
     FBomberState Bomber;
     FUnitWard Ward;
     FAIState AI;
@@ -637,13 +982,48 @@ struct FSoldier
     bool ShowHealth(int32 Tick) const { return HealthBarUntil != INDEX_NONE && Tick < HealthBarUntil; }
 };
 
-enum class EAttackProjectile : uint8 { None, WoodArrow, IronArrow, HolyBolt, MageOrb, GhostFire, Sonic };
-enum class EDamageKind : uint8 { Physical, NonPhysical, Magic, Untyped };
+enum class EAttackProjectile : uint8 { None, WoodArrow, IronArrow, HolyBolt, MageOrb, GhostFire, Sonic, SoulBolt };
+
+struct FSoulTrail
+{
+    int32 StartMs, Cell, Side, Slot, Receiver;
+    bool Pact;
+    int32 Donor = INDEX_NONE; // Last rendered pose, even after army compaction.
+    int32 LifetimeMs() const { return Pact ? 1160 : 800; }
+};
+
+// One ground ring per struck hex. The skull and mist belong to each affected soldier.
+struct FFearBurst
+{
+    static constexpr int32 LifetimeMs = 2100;
+    int32 Cell, StartMs;
+};
+
+// A reaped soul outlives the shatter, even for a unit that leaves no corpse.
+struct FReapedSoul
+{
+    static constexpr int32 LifetimeMs = 2000;
+    int32 StartMs, Serial, Cell, Side, Slot;
+    bool InstantDeath = false; // Snapshot of this victim's actual 3057 roll.
+};
 
 struct FSpiritLink
 {
     int32 StartMs, Source, Target, From, To;
     bool Possession;
+};
+
+// One visual per completed cast, even when the locked cell has emptied.
+struct FPoisonBurst
+{
+    static constexpr int32 LifetimeMs = 800;
+    int32 Cell, StartMs;
+};
+
+struct FTowerCue
+{
+    int32 StartMs, TowerId, Skill, From, To, Target = INDEX_NONE, Side = 0;
+    int32 FlightMs() const;
 };
 
 struct FImpact
@@ -665,6 +1045,10 @@ struct FImpact
     bool Melee = false;
     bool SoulDrain = false;
     int32 SourceCard = INDEX_NONE;
+    bool EnchantedBlade = false; // Snapshot at damage resolution, before the visible contact.
+    bool InstantDeath = false; // 3057 replaces the damage number, not the recorded damage.
+    bool Tower = false;
+    bool HasDamageNumber() const { return Amount > 0 && !InstantDeath; }
     int32 ContactMs() const { return Tick * BattleTime::Ms + DelayMs; }
     int32 FlightMs() const
     {
@@ -675,6 +1059,7 @@ struct FImpact
         case EAttackProjectile::IronArrow: return 200;
         case EAttackProjectile::HolyBolt: return 120;
         case EAttackProjectile::MageOrb: return 150;
+        case EAttackProjectile::SoulBolt:
         case EAttackProjectile::Sonic:
         case EAttackProjectile::GhostFire: return 200;
         default: return 0;
@@ -689,6 +1074,12 @@ struct FUnitDeath
     int32 ContactMs;
     FSoldier Unit;
     int32 ConvertedSerial = INDEX_NONE; // Presentation only. Match the exact pair after Army compaction.
+    int32 RecordedTick = INDEX_NONE;
+    bool Absorbed = false; // 3071 draws the last visible pose into the gate instead of shattering it.
+    int32 PendingMs(int32 NowMs) const
+    {
+        return FMath::Max(0, FMath::Min(NowMs, ContactMs) - RecordedTick * BattleTime::Ms);
+    }
     int32 LifetimeMs() const { return ConvertedSerial == INDEX_NONE ? DurationMs : ConversionMs; }
 };
 struct FTerminalAttack
@@ -727,51 +1118,119 @@ struct FBattle
     TArray<FMeteorVolley> Volleys;
     TArray<FMeteorShot> Meteors;
     TArray<FTeleport> Teleports;
-    float BloodAura(const FSoldier& U) const;
-    float ArcaneAura(const FSoldier& Unit) const;
-    int32 MageCooldown(const FSoldier& Unit, int32 Ticks) const;
+    struct FAuras
+    {
+        float Arcane = 0, Dark = 0, Blood = 0, MagicAttack = 0, Defense = 0, Gravity = 0;
+        float AttackMultiplier() const { return (1 + Dark) * (1 + MagicAttack); }
+    };
+    FAuras AurasAt(const FSoldier& Unit) const;
+    FAuras Auras(const FSoldier& Unit) const;
+    float ArcaneAura(const FSoldier& Unit) const { return Auras(Unit).Arcane; }
+    float BloodAura(const FSoldier& Unit) const { return Auras(Unit).Blood; }
+    float EffectiveAttack(const FSoldier& U, const FAuras& Bonuses, bool Charged, int32 TargetJob) const;
+    float EffectiveAttack(const FSoldier& U, bool Charged = false, int32 TargetJob = 0) const
+    {
+        return EffectiveAttack(U, Auras(U), Charged, TargetJob);
+    }
+    int32 Race(const FSoldier& U) const { return U.Raised() ? 2 : Cards[U.Card].RaceId; }
+    TArray<FSoulTrail> SoulTrails;
+    TArray<FFearBurst> FearBursts;
+    int32 SkillCooldown(const FSoldier& Unit, int32 Ticks) const;
+    int32 StartCooldown(FSoldier& Unit, int32 Slot, int32 Ticks) const
+    {
+        Unit.CastDuration[Slot] = SkillCooldown(Unit, Ticks);
+        return Tick + Unit.CastDuration[Slot];
+    }
     TArray<FBlizzard> Blizzards;
     TArray<FHaloField> HolyFields;
     TArray<FReviveLight> Revivals;
     TArray<FFallenUnit> Fallen;
-    float MaxHP(const FSoldier& U) const { return Cards[U.Card].BattleHP(U.RosterSide(), U.Form); }
+    float MaxHP(const FSoldier& U) const
+    {
+        if (U.OnTower()) return Tiles[U.Cell].MaxHP;
+        const float Base = Cards[U.Card].Spec(U.Form).MaxHP(U.Stars(Cards[U.Card])) * HealthScale(U.Side, Race(U));
+        return FMath::Max(1.f, Base * U.TowerDebuffs.HealthScale(Tick));
+    }
+    float Armor(const FSoldier& U) const
+    {
+        if (U.OnTower()) return HandConfig.GuardDefense;
+        if (U.Oni.Clone())
+            return 0.f;
+        const auto& Card = Cards[U.Card];
+        const auto& Body = Card.Spec(U.Form);
+        const float Base = Body.Armor(U.Stars(Card)) + (U.Petrified(Tick) ? Body.Gargoyle.Armor : 0.f);
+        const float Value = Base * (1 + TowerAuras(U).Defense);
+        return U.Curse.Active(Tick) ? Value * (1 - U.Curse.DefenseDown) : Value;
+    }
+    int32 NecromancerCooldown(int32 Side, const FNecromancerRules& Rules, int32 Slot) const;
+    bool HasLivingKing(int32 Caster) const;
     TArray<FSpiritLink> SpiritLinks;
+    TArray<FReapedSoul> ReapedSouls;
+    TArray<FPoisonBurst> PoisonBursts;
     float AttackRange(const FSoldier& U) const
     {
         const auto& C = Cards[U.Card];
-        return C.Spec(U.Form).AttackRange(C.BattleStars(U.RosterSide(), U.Form));
+        return C.Spec(U.Form).AttackRange(U.Stars(C)) + U.TowerBonus;
     }
     EDamageKind AttackKind(const FSoldier& U) const;
     bool CanAttack(const FSoldier& U, const FSoldier& Target) const;
     TArray<FImpact> Impacts;
+    TArray<FTowerCue> TowerCues;
+    TArray<FMortarFire> MortarFires;
     TArray<FUnitDeath> Deaths;
     TArray<FTerminalAttack> TerminalAttacks;
-    TArray<FReport> Reports[2]; // Side, then card. The two decks can share a unit type.
+    TArray<FReport> Reports[CombatSides]; // Neutral damage is never credited to either player.
     bool Horizontal = false;
     int32 MapId = INDEX_NONE;
     int32 Population(int32 Side) const;
     bool MovementLocked(const FSoldier& Unit) const;
     float MoveRate(const FSoldier& Unit) const;
+    float HornMove = 1.f, HornAttack = 1.f, FrostMove = 1.f;
+    float HornAttackRate(int32 Side) const
+    {
+        if (Tick < 0 || Tick >= HasteEnd(Side)) return 1.f;
+        return HandMode ? 1 + HandConfig.EquipmentRules[int32(Equipment::EEffect::Haste)].Params[1] / 100.f : HornAttack;
+    }
     float AttackRate(const FSoldier& Unit) const
     {
-        return (Tick >= 0 && Tick < HasteEnd(Unit.Side) ? 1.2f : 1.f) *
-               (Unit.Frost.Chilled(Tick) ? Unit.Frost.ChillAttack : 1.f);
+        return HornAttackRate(Unit.Side) *
+               (Unit.RallyEnd > Tick && Tick >= 0 ? 1 + Unit.RallyPercent / 100.f : 1.f) *
+               (Unit.Frost.Chilled(Tick) ? Unit.Frost.ChillAttack : 1.f) * Unit.TowerDebuffs.Slow(Tick);
     }
     const FSoldier* Soldier(int32 Serial) const;
     int32 MapFor(bool Mobile) const;
-    bool CanSelectMap(int32 Index, bool Mobile) const;
-    int32 NextMap(int32 Current, bool Mobile) const;
+    int32 NextMap(int32 Current) const;
     TArray<FRow> Maps, Towers, Skills, Mines;
+    TArray<FTowerStats> TowerStats;
+    ETowerPhase LaserPhase(int32 Cell) const;
+    int32 LaserRemaining(int32 Cell) const;
+    int32 LaserDuration(int32 Cell) const;
+    float LaserProgress(int32 Cell, float SubTick = 0.f) const;
+    int32 LaserEndCell(int32 Cell) const;
+    bool LaserCovers(int32 Source, int32 Cell) const;
+    int32 TowerAuraRadius(const FTile& Tile) const;
+    FAuras TowerAuras(const FSoldier& Unit) const;
     TMap<int32, FRow> Terrain;
     TMap<int32, FBuffDisplay> Buffs;
     using FBuffIcons = TArray<const FBuffDisplay*, TInlineAllocator<4>>;
-    FBuffIcons BuffIcons(const FSoldier& Unit) const;
+    FBuffIcons BuffIcons(const FSoldier& Unit, int32 AtMs = MAX_int32) const;
     TMap<int32, FRow> Properties;
-    FCardAbility Flight;
+    FCardAbility Flight, MagicAttackTip, SiegeAttackTip;
     TArray<FCard> Cards;
+    // Combat-only entries are appended on first summon or camp merge and never part of a profile.
+    TArray<FCard> NeutralUnits;
+    int32 PlayerCardCount = 0;
+    bool IsPlayerCard(int32 I) const { return I >= 0 && I < PlayerCardCount; }
+    int32 DeployCount() const { return PlayerCardCount + NeutralUnits.Num(); }
+    const FCard& DeployUnit(int32 I) const { return IsPlayerCard(I) ? Cards[I] : NeutralUnits[I - PlayerCardCount]; }
+    void ClearNeutralUnits();
+    void DefaultDeck(int32 Side);
+    void CompleteDeck(TArray<int32>& List, int32 PreferredFaction = INDEX_NONE) const;
     TArray<int32> Deck[2], Prices, Weights;
     FAICatalog AI;
     TMap<int32, FAIProgram> Programs[2]; // Keyed by career id, shared by the two forms.
+    TMap<int32, FAIRef> TowerTargets[2]; // One optional target per tower.xlsx kind, shared by all upgrades.
+    bool ValidTowerTargets(const TMap<int32, FAIRef>& Targets) const;
     const FAIProgram& ProgramFor(int32 Side, int32 Card) const;
     int32 EngageCell(const FSoldier& U) const;
     FVector UnitPosition(const FSoldier& U) const;
@@ -786,8 +1245,8 @@ struct FBattle
     bool Auto = false, GMUsed = false;
     bool RedAuto = true;
     int32 RedHaste = 0, BlueSlow = 0, RedUses[3] = {}, RedReady[3] = {};
-    int32 HasteEnd(int32 Side) const { return Side ? RedHaste : Haste; }
-    int32 SlowEnd(int32 Side) const { return Side ? Slow : BlueSlow; }
+    int32 HasteEnd(int32 Side) const { return Side == NeutralSide ? 0 : Side ? RedHaste : Haste; }
+    int32 SlowEnd(int32 Side) const { return Side == NeutralSide ? 0 : Side ? Slow : BlueSlow; }
     bool Automatic(int32 Side) const { return Side ? RedAuto : Auto; }
     uint32 ConfigHash = 0;
     uint32 StateHash() const;
@@ -796,17 +1255,111 @@ struct FBattle
     bool Load(bool WithArt = true);
     bool ValidDeck(const TArray<int32>& List) const;
     FBuildOdds BuildOdds(int32 Side, int32 Marker) const;
-    void Start(int32 Map, int32 Seed);
+    FHandConfig HandConfig;
+    uint32 MatchHash(bool WithHand) const { return WithHand ? HashCombineFast(ConfigHash, HandConfig.Hash) : ConfigHash; }
+    bool HandMode = false;
+    Equipment::FLoadout Loadouts[2];
+    Equipment::FCardText EquipmentText[Equipment::CardCount];
+    TMap<int32, Equipment::FSet> EquipmentBuffs;
+    bool LoadEquipmentText();
+    bool HasSet(int32 Side, int32 Set) const
+    {
+        const auto* Bonus = EquipmentBuffs.Find(Set);
+        return HandMode && Bonus && Bonus->Complete(Loadouts[Side]);
+    }
+    float Passive(int32 Side, Equipment::EEffect Effect, int32 Param = 0) const
+    {
+        return HandMode && Side != NeutralSide && Loadouts[Side].Has(Effect) ?
+            HandConfig.EquipmentRules[int32(Effect)].Params[Param] : 0;
+    }
+    float HealthScale(int32 Side, int32 Race) const
+    {
+        using E = Equipment::EEffect;
+        return 1 + (Passive(Side, E::Breastplate) + (Race == 2 ? Passive(Side, E::Crown) : 0)) / 100.f;
+    }
+    float PowerScale(int32 Side, int32 Race) const
+    {
+        using E = Equipment::EEffect;
+        return 1 + (Passive(Side, E::Blade) + (Race == 2 ? Passive(Side, E::Ring) : 0)) / 100.f;
+    }
+    float EquipmentMove(int32 Side, int32 Race, float Speed) const
+    {
+        return (1 + Passive(Side, Equipment::EEffect::Boots) / 100.f) *
+               (Race == 2 && Speed > 0 ? 1 + Passive(Side, Equipment::EEffect::Cloak) / Speed : 1);
+    }
+    void BonusDraw(int32 Side);
+    FString CastDeathBook(int32 Side, int32 Cell);
+    int32 ZombieStars(int32 Side, int32 Card) const;
+    int32 DrawInterval(int32 Side) const
+    {
+        const int32 Opening = HandConfig.Interval + (Loadouts[Side].Has(Equipment::EEffect::Draw) ? 0 : HandConfig.DrawBonus);
+        return Opening - HandConfig.DrawReduction(Tick);
+    }
+    FBattleHand Hands[2];
+    int32 FortuneTicks(int32 Side) const;
+    TArray<FHandZone> HandZones;
+    TArray<FFallenUnit> RecentLosses[2];
+    bool CanMoveSite(int32 Side, int32 From, int32 To) const;
+    bool CanSummonNeutral(int32 Side, const FSpecialCard& Rule, int32 Cell) const;
+    bool CanAimUnit(int32 Side, ESpecialEffect Effect, const FSoldier& U) const;
+    FString AimSpecial(int32 Side, int32 Token, int32 Target, int32 Other = INDEX_NONE, int32 CommandTick = INDEX_NONE);
+    FString DiscardSpecial(int32 Side, int32 Token);
+    int32 CreditGold(int32 Side, int32 Amount);
+    TArray<int32> SpecialPool; // Shared by both sides, selected once from the match seed.
+    int32 SnowStart = INDEX_NONE, SnowEnd = INDEX_NONE; // Visual only, actual freeze lives on each soldier.
+    int32 SpecialWeight() const;
+    int32 SpecialAtRoll(int32 Roll) const;
+    TArray<FHandCard> ChestOptions(int32 Side, int32 Token) const;
+    FString ChooseChest(int32 Side, int32 Token, int32 Choice);
+    int32 BuiltMines(int32 Side) const;
+    int32 MineRoom(int32 Side) const;
+    void RefreshBuildQuotas(int32 Side);
+    int32 MineUpgradePrice() const
+    {
+        return HandMode ? HandConfig.MineUpgradeCost : Mines[1]->GetIntegerField(TEXT("price"));
+    }
+    FString Recruit(int32 Side);
+    FBuildOdds HandOdds(int32 Side) const;
+    TArray<FTowerRoute> TowerRoutes;
+    FTowerLoadout TowerSets[2];
+    bool LoadTowerRoutes();
+    int32 TowerRoot(int32 Kind) const;
+    FTowerStatus TowerStatus(int32 Side, int32 UpgradeKind = 0) const;
+    FString TowerLimitMessage(int32 Side) const;
+    bool ValidTowers(const FTowerLoadout& Set) const;
+    int32 HandCost(int32 Side, int32 Token) const;
+    bool IsBuildingKit(const FHandCard& C) const
+    {
+        return C.IsSpecial() && HandConfig.Specials[C.Special].BuildingKit();
+    }
+    bool IsArrowTower(const FHandCard& C) const
+    {
+        return C.IsBuilding() && HandConfig.Specials[C.Special].Effect == ESpecialEffect::ArrowTower;
+    }
+    const FSoldier* TowerGuard(const FTile& T) const
+    {
+        return T.Garrisoned() ? Soldier(T.TowerState.GuardSerial) : nullptr;
+    }
+    bool CanTargetTroop(const FSpecialCard& Rule, const FHandCard& Troop) const;
+    bool CanMakeBuilding(const FHandCard& A, const FHandCard& B) const;
+    bool CanDrop(int32 Side, int32 Token, int32 Cell) const;
+    bool RollMirror(int32 Side);
+    FString PlayCard(int32 Side, int32 Token, int32 Cell);
+    FString MergeCards(int32 Side, int32 From, int32 To);
+    FString UseSpecial(int32 Side, int32 Token, int32 TargetToken = 0, int32 CommandTick = INDEX_NONE);
+    void Start(int32 Map, int32 Seed, bool UseHand = false);
     void Step();
     int32 Distance(int32 A, int32 B) const;
     int32 Area(int32 Side) const;
     FString Build(int32 Side, int32 Cell, int32 Tower = 0);
     FString GMSpawn(int32 Side, int32 Cell, int32 Card, bool Advanced);
+    FString GMSpawnDeck();
+    FString GMAddHandCard(const FHandCard& Choice);
     FString GMBuild(int32 Side, int32 Cell, ESite Site, int32 Option = 0);
     FString GMUpgradeCamp(int32 Cell);
     FCampUpgrade CampUpgrade(const FTile& T) const;
     FString Upgrade(int32 Side, int32 Cell, int32 Branch = 0);
-    FString Cast(int32 Index, int32 Side = 0);
+    FString Cast(int32 Index, int32 Side = 0, int32 Cell = INDEX_NONE);
     int32 NextTower(int32 Tower, int32 Branch) const;
     void Capture(int32 Cell, int32 Side);
     void IndexArmy();
@@ -814,18 +1367,57 @@ struct FBattle
   private:
     int32 NextSerial = 0;
     int32 Roll(TConstArrayView<int32> Odds);
+    bool RollSkill(int32 SourceSide, float Chance);
     void Expand(int32 Cell);
-    void CreateSite(int32 Side, int32 Cell, ESite Site, int32 Option, bool GM);
+    void CreateSite(int32 Side, int32 Cell, ESite Site, int32 Option, bool GM, int32 GuardSerial = INDEX_NONE);
     bool CanSpawn(int32 Side, int32 Cell, int32 Card) const;
-    void Place(int32 Side, int32 Cell, int32 Card, int32 Home, EUnitForm Form);
+    void RegisterNeutralUnits();
+    void Place(int32 Side, int32 Cell, int32 Card, int32 Home, EUnitForm Form, int32 HandStars = INDEX_NONE);
+    void DrawCard(int32 Side);
+    FHandCard DealTroop(int32 Side);
+    int32 RollTroop(int32 Side);
+    int32 GrantReward(int32 Side, FHandCard Item, int32 Preferred = INDEX_NONE, bool QueueOverflow = false);
+    int32 SpecialPlays(int32 Side, bool CanMirror = true);
+    int32 PickBombardCell(int32 Side);
+    void TickHandEffects();
+    bool AttackDecoy(FSoldier& U);
+    bool AutoTactic(int32 Side, const FHandCard& C);
+    void MoveSite(int32 From, int32 To);
+    void PushEnemies(int32 Side, int32 Center);
+    bool TeleportHome(int32 Side, int32 Center, bool White, int32 Start);
+    void RememberLoss(const FSoldier& U);
+    int32 ReturnFallen(int32 Side, const FSpecialCard& Rule, int32 Start, bool Preview);
+    FString ApplyTactic(int32 Side, int32 Source, int32 Target, int32 Other, int32 Start);
+    float DamageBuilding(FTile& Tile, float Power, EDamageKind Kind);
+    void SkillBuildings(const FSoldier& U, FAIAbility& Spell) const;
+    void StrikeSkillBuilding(const FMageSource& Owner, int32 Slot, int32 Cell, float Power,
+                             EDamageKind Kind, EMageHit Hit = EMageHit::None);
+    void PlayComputerHand(int32 Side);
     void Computer(int32 Side);
-    void Spawn(int32 Home);
+    FAITarget PickTowerTarget(int32 Cell, TConstArrayView<int32> HostileTowers, bool Physical, bool GroundOnly);
+    void TickBuildings();
+    void GatherTowerSouls(const FSoldier& FallenUnit);
+    friend struct FTowerCombat;
+    void Spawn(int32 Home, bool Bonus = false);
+    int32 SpawnCell(int32 Home) const;
     friend struct FUnitBrain;
     FRandomStream UnitRandom;
     TArray<int32> Queue, Depth, LoadCost, FirstStep;
     int32 Route(const FSoldier& Unit, int32 Destination, float Range, bool AllowPartial);
+    EAIOutcome AdvanceLeg(FSoldier& Unit, const FAIOrder& Order);
     EAIOutcome Execute(FSoldier& Unit, const FAIOrder& Order, bool NewDecision);
-    void SyncTerrain(FSoldier& Unit);
+    void SyncTerrain(FSoldier& Unit, bool Entered = true);
+    void TouchMortarFire(FSoldier& Unit, bool Entered);
+    bool BlinkTarget(const FSoldier& U, const FSoldier& T) const;
+    void Relocate(FSoldier& U, int32 Dest);
+    FIntPoint CloneCells(const FSoldier& U) const;
+    FIntPoint PendingClones{INDEX_NONE, INDEX_NONE}; // Consumed immediately after the caster's AI returns.
+    void SpawnClones(int32 Parent);
+    using FOniTargets = TArray<int32, TInlineAllocator<10>>;
+    FOniTargets MaskTargets(const FSoldier& U) const;
+    bool TryOniCast(FSoldier& U, const FAIOrder& Order);
+    void OniHit(FSoldier& U, int32 Target, float Amount, float Attack, bool Awakening = false);
+    void TickYomi(FSoldier& U);
     bool TrySwarm(FSoldier& U);
     void ResolveSwarms();
     bool TryImmortal(FSoldier& U, int32 ContactMs);
@@ -842,9 +1434,10 @@ struct FBattle
     int32 BlastTarget(const FSoldier& Unit) const;
     bool StartBlast(FSoldier& Unit, const FAIOrder& Order);
     void ResolveBlasts();
-    void Detonate(const FSoldier& Unit);
+    void Detonate(const FSoldier& Unit, float Attack);
     void Fight(FSoldier& Unit);
     FRandomStream MeteorRandom;
+    void MageTargets(const FSoldier& U, FAIAbility& Spell) const;
     bool TryMageCast(FSoldier& Unit, const FAIOrder& Order);
     void AddMageMark(FSoldier& Unit);
     int32 TeleportLanding(const FSoldier& Mage, const FSoldier& Ally) const;
@@ -861,16 +1454,35 @@ struct FBattle
     void ResolveAngels();
     void ReleaseAngelCast(FSoldier& U);
     void ReviveAllies(int32 Serial);
+    struct FSummon { int32 Caster, Side, Cell, Slot; };
+    TArray<FSummon> PendingSummons;
+    int32 SummonCell(int32 Side, int32 Cell) const;
+    void RaiseTargets(const FSoldier& U, FAIAbility& Options) const;
+    bool TryNecromancerCast(FSoldier& U, const FAIOrder& Order);
+    void ReleasePoisonBlast(const FSoldier& U, int32 Center);
+    void TickSpellPoison(FSoldier& U);
+    void ResolveNecromancers();
+    void SpawnSummons();
+    struct FRaisedArmy { int32 Caster, Side, Card; EUnitForm Form; };
+    TArray<FRaisedArmy> PendingArmies;
+    int32 RaiseCell(int32 Side, const FFallenUnit& F) const;
+    void KnightTargets(const FSoldier& U, FAIAbility& Options) const;
+    bool TryKnightCast(FSoldier& U, const FAIOrder& Order);
+    void ReleaseKnightCast(FSoldier& U);
+    void ResolveKnights();
+    void GatherSouls(const FSoldier& FallenUnit);
+    void SpawnArmies();
+    void ExpireSummons();
     void TickHolyFields();
     void Heal(FSoldier& Target, float Amount, bool ShowEffect = true);
     bool TryMonkCast(FSoldier& Unit, const FAIOrder& Order);
     bool MonkTarget(const FSoldier& Caster, const FSoldier& Target, const FMonkSpell& Spell) const;
     void ReleaseMonkCast(FSoldier& Unit);
     void Impact(FImpact Event, const FSoldier* Attacker);
-    void RecordDeath(FSoldier& Unit, int32 ContactMs);
+    void RecordDeath(FSoldier& Unit, int32 ContactMs, bool Absorbed = false);
     float Strike(int32 Target, float Power, float DefenseScale = 1, const FSoldier* Attacker = nullptr,
                 bool Critical = false, int32 Source = -1, bool Smite = false,
                 const FMageSource* Spell = nullptr, EMageHit Hit = EMageHit::None,
-                EDamageKind Kind = EDamageKind::NonPhysical);
+                EDamageKind Kind = EDamageKind::NonPhysical, int32 DelayMs = 0, bool Tower = false);
 };
 } // namespace ZGame

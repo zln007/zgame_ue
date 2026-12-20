@@ -4,11 +4,28 @@
 namespace ZGame
 {
 // A frame contains the ordered inputs applied immediately before Step advances to its tick.
-enum class EMatchOp : uint8 { Build, Upgrade, Cast, Auto };
+enum class EMatchOp : uint8 { Build, Upgrade, Cast, Auto, PlayCard, MergeCards, UseSpecial, ChooseChest,
+                              AimSpecial, PairSpecial, DiscardSpecial, Recruit };
 struct FMatchInput
 {
     EMatchOp Op = EMatchOp::Build;
-    int32 A = 0, B = 0; // cell and tower/branch, skill index, or explicit auto flag
+    // UseSpecial targets a troop token (0 if none). ChooseChest carries the chest token and a zero-based choice.
+    int32 A = 0, B = 0;
+    // The fixed-size wire packet can carry two hand tokens (or two map cells) in one word.
+    static FMatchInput Pair(int32 Token, int32 First, int32 Second)
+    {
+        return {EMatchOp::PairSpecial, Token, int32(uint32(First) | (uint32(Second) << 16))};
+    }
+    int32 FirstTarget() const { return B & 0xffff; }
+    int32 SecondTarget() const { return uint32(B) >> 16; }
+    bool AllowedInMode(bool HandMode) const
+    {
+        if (HandMode) return Op != EMatchOp::Build && (Op != EMatchOp::Cast || A == 0);
+        if (Op == EMatchOp::Cast) return B == 0;
+        return Op != EMatchOp::PlayCard && Op != EMatchOp::MergeCards && Op != EMatchOp::UseSpecial &&
+               Op != EMatchOp::ChooseChest && Op != EMatchOp::PairSpecial && Op != EMatchOp::AimSpecial &&
+               Op != EMatchOp::DiscardSpecial && Op != EMatchOp::Recruit;
+    }
     bool Valid(const FBattle& Game, int32 TileCount) const;
 };
 struct FMatchCommand
@@ -19,12 +36,20 @@ struct FMatchCommand
 
 struct FMatchSetup
 {
-    static constexpr uint32 RulesVersion = 4; // Paid camp upgrades determine the form of future recruits.
+    // Building attack speed advances laser charging only. Both modes hash the earned time.
+    // Disintegrate follows tower AI and scales its magic damage with attack.
+    // Garrisoned soldiers retain troop attack and attack speed bonuses.
+    static constexpr uint32 BuildingVersion = 45, HandVersion = 84;
+    static constexpr uint32 RulesVersion = HandRules::Enabled ? HandVersion : BuildingVersion;
+    bool HandMode = false;
     uint32 Config = 0;
     int32 MapId = 0, Seed = 0;
     bool Auto[2] = {false, true};
+    Equipment::FLoadout Loadouts[2];
+    FTowerLoadout TowerSets[2];
     TArray<int32> Deck[2]; // stable card ids
     TMap<int32, FAIProgram> Programs[2];
+    TMap<int32, FAIRef> TowerTargets[2];
     struct FLevel { int32 Id, Stars; bool Advanced; };
     TArray<FLevel> Levels;
     void Capture(const FBattle& Game, int32 SeedValue);

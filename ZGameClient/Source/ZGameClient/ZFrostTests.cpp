@@ -29,6 +29,7 @@ bool FZIceTest::RunTest(const FString&)
         return false;
     // Keep this crossing mid-edge until the freeze at 2 s even when faction.xlsx changes infantry speed.
     const float NormalSpeed = G.Cards[Infantry].Speed;
+    G.Programs[0].Add(1001); // Measure ice speed without the guard movement penalty.
     G.Cards[Infantry].Speed = 1.f;
     const int32 Next = Cell + 1;
     G.Tiles[Next].Terrain = 104;

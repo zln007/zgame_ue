@@ -7,7 +7,6 @@ void FPaint::Tactics()
     auto& UI = H.AIEditor;
     auto& Lib = UI.Library;
     const auto& Book = G.AI;
-    const auto& CardInfo = G.Cards[H.Inspect];
     const float Kx = W / 1334.f;
     const L Inks[] = {RGB(0xffc45b),RGB(0xc5a2ff),RGB(0x78bdff),RGB(0xff8b76),RGB(0x8ce698)};
     const TCHAR* Labels[] = {TEXT("触发"),TEXT("修饰"),TEXT("条件"),TEXT("目标"),TEXT("行为")};
@@ -31,6 +30,85 @@ void FPaint::Tactics()
         if (H.Hits.Num() > Before) H.Hits.Last().InlineLink = Value;
     };
     Gradient(0,0,W,B,RGB(0x221d38),RGB(0x0e0b19));
+    if (UI.TowerKind)
+    {
+        const auto* Route = G.TowerRoutes.FindByPredicate([&](const FTowerRoute& R) { return R.Kind == UI.TowerKind; });
+        if (!Route) return;
+        const auto& Root = G.Towers[Route->Base];
+        const auto& Table = Book.Table(K::Target);
+        const auto& Draft = UI.TowerDraft;
+        const auto* Selected = Table.Rows.Find(Draft.Id);
+        const bool Ready = Book.ValidTowerTarget(Draft);
+        Btn(TEXT("返回"), 24, 18, 108, 46, E::Back);
+        Label(TEXT("防御塔 AI 目标"), 667, 40, 500, 27, Gold);
+        Plate(24, 82, 408, 570, Panel, Edge);
+        // Make room for the full route without shrinking the target labels.
+        const int32 FormCount = 3 + Route->Branches.Num();
+        const float Lift = 14.f * FMath::Max(0, FormCount - 6);
+        Art(TowerIcon(Root), 152*Kx, 99*Kx, 152*Kx, (146-Lift)*Kx);
+        Label(Root->GetStringField(TEXT("name")), 228, 271-Lift, 350, 24, Gold);
+        Label(TEXT("同种塔的所有等级和分支共用一个目标"), 228, 307-Lift, 370, 16, Dim);
+        Plate(43, 333-Lift, 370, 62, Deep, Ready ? Gold : Edge);
+        Label(UI.TowerLabel(Book, Draft), 228, 364-Lift, 348, 20, Ready ? Green : Paper);
+        if (Selected && !Selected->Params.IsEmpty())
+        {
+            const auto& Values = Selected->Params[0].Options;
+            const int32 Columns = Values.Num() == 4 ? 2 : 3;
+            const float Step = 378.f / Columns;
+            for (int32 I = 0; I < Values.Num(); ++I)
+            {
+                const int32 Value = Values[I];
+                FString Caption = UI.ParamLabel(Book, K::Target, Draft, 0, Value);
+                if (Draft.Id == 6 || Draft.Id == 7) Caption += TEXT("%");
+                Btn(Caption, 43 + (I % Columns)*Step, 418-Lift + 52*(I / Columns), Step - 8, 44, E::Value, Value, Draft.A == Value);
+            }
+        }
+        else
+        {
+            Label(TEXT("默认目标"), 228, 421-Lift, 350, 17, Gold);
+            const float Step = FMath::Min(29.f, (142+Lift)/(FormCount-1));
+            const int32 BaseForms[] = {Route->Base, Route->Second, Route->Third};
+            for (int32 I = 0; I < FormCount; ++I)
+            {
+                const int32 At = I < 3 ? BaseForms[I] : Route->Branches[I-3];
+                const float Y = 453-Lift + I*Step;
+                const auto& Tower = G.Towers[At];
+                const FAIRef Seek{Tower->GetIntegerField(TEXT("seek"))};
+                Label(Tower->GetStringField(TEXT("name")), 126, Y, 158, 16, Dim);
+                Label(UI.TowerLabel(Book, Seek), 305, Y, 201, 16);
+            }
+        }
+        Label(TEXT("没有符合条件的目标时，按当前等级的默认目标攻击"), 228, 619, 380, 15, Dim);
+
+        Plate(450, 82, 860, 570, Panel, Edge);
+        float Top = 99;
+        for (const auto& Section : UI.Sections(Book))
+        {
+            Art(TEXT("textures/ui_ai/ic_tgt"), 474*Kx, Top*Kx, 26*Kx, 26*Kx);
+            const FString Heading = Table.Groups.FindRef(Section.Group);
+            Label(Heading, 567, Top + 13, 127, 18, Gold);
+            Box(644*Kx, (Top+13)*Kx, 639*Kx, Kx, Edge);
+            Top += 40;
+            for (int32 I = 0; I < Section.Ids.Num(); ++I)
+            {
+                const int32 Id = Section.Ids[I];
+                const FString Caption = UI.TowerLabel(Book, Id == Draft.Id ? Draft : FAIRef{Id});
+                Btn(Caption, 473 + 274*(I%3), Top + 62*(I/3), 264, 52, E::Install, Id, Id == Draft.Id);
+            }
+            Top += 62 * FMath::DivideAndRoundUp(Section.Ids.Num(), 3) + 14;
+        }
+        Label(TEXT("只攻击射程内的敌兵和敌方防御塔"), 228, 694, 396, 17, Dim);
+        Btn(TEXT("恢复默认"), 891, 670, 172, 52, E::Default);
+        if (Ready)
+            Btn(TEXT("保存并应用"), 1080, 670, 230, 52, E::Equip, 0, false, true);
+        else
+        {
+            Plate(1080, 670, 230, 52, Deep, Edge);
+            Label(Selected ? TEXT("请选择参数") : TEXT("请选择目标"), 1195, 696, 215, 17, Dim);
+        }
+        return;
+    }
+    const auto& CardInfo = G.Cards[H.Inspect];
     if (UI.Sandbox)
     {
         Box(0,0,W,73*Kx,Deep);
@@ -204,16 +282,13 @@ void FPaint::Tactics()
         if (On) Tap(X,692,90,40,J ? E::Redo : E::Undo,0);
     }
     if (UI.Dirty) Label(TEXT("有未保存的修改"),287,712,150,14,Muted);
-    Question(730,712,-1,24);
-    const TCHAR* Skins[] = {TEXT("textures/ui_ai/btn_gold"), TEXT("textures/ui_ai/btn_purple"), TEXT("textures/ui_ai/btn_teal")};
-    const TCHAR* Buttons[] = {TEXT("沙盘模拟"),TEXT("保存为模板"),TEXT("保存并应用")};
-    const E Ops[] = {E::Sandbox,E::Save,E::Equip};
-    for (int J=0;J<3;++J)
+    Question(922,712,-1,24);
+    for (E Op : {E::Save,E::Equip})
     {
-        const float X = 753 + J*192;
-        Art(Skins[J],X*Kx,688*Kx,178*Kx,49*Kx,false);
-        if (!J) Pic(TEXT("textures/ui_ai/ic_sandbox"),X+36,700,23);
-        else if (J==1)
+        const bool SaveTemplate = Op == E::Save;
+        const float X = SaveTemplate ? 945 : 1137;
+        Art(SaveTemplate ? TEXT("textures/ui_ai/btn_purple") : TEXT("textures/ui_ai/btn_teal"),X*Kx,688*Kx,178*Kx,49*Kx,false);
+        if (SaveTemplate)
         {
             Fill(X+28,703,14,15,Paper,1); Fill(X+30,705,10,11,RGB(0x62379c));
             Fill(X+32,707,14,15,Paper,1); Fill(X+34,709,10,11,RGB(0x62379c));
@@ -222,8 +297,8 @@ void FPaint::Tactics()
         {
             Line(X+28,712,X+34,718,Paper,2.7); Line(X+34,718,X+46,705,Paper,2.7);
         }
-        Label(Buttons[J],X+102,712,118,18,Paper);
-        Tap(X,688,178,49,Ops[J],J==2 ? -1 : 0);
+        Label(SaveTemplate ? TEXT("保存为模板") : TEXT("保存并应用"),X+102,712,118,18,Paper);
+        Tap(X,688,178,49,Op,SaveTemplate ? 0 : -1);
     }
     const float Left = 18, Right = 748, TopY = 84, BottomY = 660;
     for (float X : {Left,Right})
@@ -232,7 +307,6 @@ void FPaint::Tactics()
         Surface(X,TopY,Width,BottomY-TopY,Rim,RGB(0x272237),RGB(0x1c192b),7);
         Gradient((X+1)*Kx,85*Kx,(Width-2)*Kx,54*Kx,RGB(0x362f4b),RGB(0x2b253e),5*Kx);
         Fill(X+1,139,Width-2,1,Rim);
-        Fill(X+Width-16,82,5,5,Gold,2);
     }
     Pic(TEXT("card_hd/icons/property_3"),762,101,23);
     Label(TEXT("指令库"),824,112,66,19,Cream);

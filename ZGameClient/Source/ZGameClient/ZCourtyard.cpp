@@ -28,9 +28,10 @@ FString ZGame::AbbeyCamp(int32 CardId, int32 Level)
     case 2003: return AbbeyAsset(Level >= 2 ? TEXT("belfry_ghost_graveyard_lv2") : TEXT("belfry_ghost_graveyard"));
     case 2004: return AbbeyAsset(Level >= 2 ? TEXT("roost_lv2") : TEXT("roost"));
     case 2005: return AbbeyAsset(Level >= 2 ? TEXT("blood_manor_lv2") : TEXT("blood_manor"));
-    case 2006: return AbbeyAsset(TEXT("orb"));
-    case 2007: return AbbeyAsset(TEXT("nighthall"));
-    case 2010: return AbbeyAsset(TEXT("pagoda"));
+    case 2006: return AbbeyAsset(Level >= 2 ? TEXT("necromancer_lv2") : TEXT("necromancer"));
+    case 2007: return AbbeyAsset(Level >= 2 ? TEXT("nighthall_lv2") : TEXT("nighthall"));
+    case 2010: return AbbeyAsset(Level >= 2 ? TEXT("pagoda_lv2") : TEXT("pagoda"));
+    case 2011: return AbbeyAsset(TEXT("grim_reaper"));
     default: return Barracks;
     }
 }
@@ -38,7 +39,23 @@ FString ZGame::AbbeyCamp(int32 CardId, int32 Level)
 FString ZGame::AbbeyTower(const FRow& Tower)
 {
     const int32 Kind = Tower->GetIntegerField(TEXT("kind"));
-    return AbbeyAsset(Kind == 1 ? TEXT("watch") : Kind == 2 ? TEXT("bastion") : TEXT("orb"));
+    // Each authored level, including the two forks, has its own registered sprite.
+    // Known routes are drawn every frame. Only check the disk for additional custom towers.
+    if (Kind >= 1 && Kind <= 5)
+        return AbbeyAsset(*FPaths::GetCleanFilename(Tower->GetStringField(TEXT("sprite"))));
+    if (Kind > 5)
+    {
+        // New families may have individual visuals or share the level-one building.
+        const auto Sprite = FPaths::GetCleanFilename(Tower->GetStringField(TEXT("sprite")));
+        for (const auto& Name : {Sprite, FString::Printf(TEXT("tower_%d10"), Kind)})
+        {
+            const auto Path = AbbeyAsset(*Name);
+            if (!Name.IsEmpty() && FPaths::FileExists(FPaths::ProjectContentDir() / TEXT("B") / (Path + TEXT(".png"))))
+                return Path;
+        }
+        return AbbeyAsset(TEXT("watch"));
+    }
+    return AbbeyAsset(TEXT("watch"));
 }
 
 FString ZGame::AbbeySite(const FBattle& Game, const FTile& Tile)
@@ -47,7 +64,7 @@ FString ZGame::AbbeySite(const FBattle& Game, const FTile& Tile)
     {
     case ESite::Castle: return AbbeyAsset(Tile.Side ? TEXT("citadel") : TEXT("keep"));
     case ESite::Camp: return AbbeyCamp(Game.Cards[Tile.Card].Id, Tile.Level);
-    case ESite::Tower: return AbbeyTower(Game.Towers[Tile.Tower]);
+    case ESite::Tower: return Tile.Garrisoned() ? FString(GuardTowerArt) : AbbeyTower(Game.Towers[Tile.Tower]);
     case ESite::Mine: return AbbeyAsset(Tile.Level >= 2 ? TEXT("mine_lv2") : TEXT("mine"));
     default: return AbbeyAsset(TEXT("mine"));
     }
@@ -70,11 +87,21 @@ float ZGame::AbbeyBodyFraction(const FColor* Pixels, int32 Width, int32 Height)
     return Right >= Left ? float(Right - Left + 1) / Width : 1.f;
 }
 
+float ZGame::AbbeyRestFraction(ESite Site)
+{
+    switch (Site)
+    {
+    case ESite::Castle: return .94f;
+    case ESite::Mine: return .81f;
+    case ESite::Tower: return .72f;
+    default: return .90f;
+    }
+}
+
 FAbbeyLayout ZGame::AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyFraction, float Pulse)
 {
-    // Reserve 10% of a column between neighbours, 8% next to the castle.
     // Ease the overshoot and keep even simultaneous build/upgrade peaks inside the cell.
-    const float Rest = Tile.Site == ESite::Castle ? .94f : .90f;
+    const float Rest = AbbeyRestFraction(Tile.Site);
     const float Scale = Pulse > 1 ? 1 + (Pulse - 1) * .4f : Pulse;
     const float Width = ColumnStep * FMath::Min(.95f, Rest * Scale);
     // Limit narrow towers to 1.25 columns of canvas at rest.
@@ -87,41 +114,6 @@ enum EStone { Paving, Marsh, Water, Lava, Ice, Distance, Pier, Brazier, Rubble, 
 constexpr double PavingRepeat = 574.;
 const FVector YAxis(0, 1, 0), ZAxis(0, 0, 1);
 const FAtlasRect Whole{0, {0, 0}, {1024, 1024}, {1./1024, 1./1024}};
-
-// Cocos ice_b has two outward-leaning clusters flanking a clear walking lane.
-void AddIceCluster(FSurface& Mesh, FVector Base, double Side, double Height)
-{
-    const FVector Out = YAxis * Side;
-    const FLinearColor Frost(.76f,.96f,1.f), Blue(.065f,.32f,.51f);
-    Mesh.Disc(Base, FVector::ForwardVector * 11, YAxis * 15, Frost, Blue, 10);
-
-    // Six flat facets with a sloping crown. Short, wide pieces form the rubble.
-    const auto Crystal = [&](FVector P, double Radius, double H, double Lean)
-    {
-        const FVector Peak = P + ZAxis * H + Out * Lean;
-        const FLinearColor Facets[] = {{.11,.47,.68}, {.24,.71,.87}, {.68,.95,1},
-                                       {.31,.79,.95}, {.07,.36,.58}, {.14,.59,.82}};
-        const FVector Ring[] = {{1,0,0}, {.5,.866,0}, {-.5,.866,0},
-                                {-1,0,0}, {-.5,-.866,0}, {.5,-.866,0}};
-        for (int32 K=0; K<6; ++K)
-        {
-            const FVector A = Ring[K] * Radius, B = Ring[(K+1)%6] * Radius;
-            const FVector Shoulder = P + (Peak-P) * .63;
-            const FVector L = Shoulder + A * .82, R = Shoulder + B * .82;
-            const auto& Color = Facets[K];
-            Mesh.Quad(R, L, P+A, P+B, Color, Blue);
-            const int32 Start = Mesh.Add(L, Color);
-            Mesh.Add(R, Color);
-            Mesh.Add(Peak, Frost);
-            Mesh.Face(Start, Start+1, Start+2);
-        }
-    };
-    Crystal(Base, 6.8, Height, 7);
-    Crystal(Base - Out*8 + FVector(3,0,0), 4, Height*.55, -2);
-    Crystal(Base + Out*8, 3.8, Height*.43, 5);
-    Crystal(Base - FVector(6,0,0) - Out*3, 4.6, 7, 1);
-    Crystal(Base - FVector(8,0,0) + Out*7, 3, 4, 0);
-}
 
 constexpr double LowestWater = -10.;
 constexpr double StoneFloorZ = -5.;
@@ -158,9 +150,100 @@ FVector2D StoneUV(FVector P, int32 Kind)
     return FVector2D(P.Y, -P.X) / Period + FVector2D(.41, .54);
 }
 
+// The front ridge breaks below the two shoulders. A narrow bevel catches the
+// light all the way to the tip, leaving the far face blue against the ice.
+FIceFacet IceShard(FSurface& Mesh, FVector Foot, FVector Rise, double Radius, const FRandomStream& Shape)
+{
+    const FVector Width = YAxis * Radius;
+    const FVector Depth = FVector::ForwardVector * (.76 * Radius);
+    const FVector Ridge = Width * Shape.FRandRange(-.36, .34) - Depth;
+    const FVector Tip = Foot + Rise;
+    const FVector L = Foot + Rise * Shape.FRandRange(.53, .81) - Width * .78;
+    const FVector F = Foot + Rise * Shape.FRandRange(.34, .52) + Ridge * .96;
+    const FVector R = Foot + Rise * Shape.FRandRange(.50, .76) + Width * .72;
+    const FVector B = Foot + Rise * .62 + Depth * .72;
+    const FVector Root = Foot - ZAxis * .7;
+    const FLinearColor Deep(.016, .047, .105), Blue(.048, .157, .288), Clear(.17, .47, .67);
+    const FLinearColor Frost(.39, .78, .96), Glint(.94, 1, 1);
+    const auto Crown = [&](FVector U, FVector V, FLinearColor Start, FLinearColor End)
+    {
+        const int32 I = Mesh.Add(U, Start);
+        Mesh.Add(V, End);
+        Mesh.Add(Tip, FMath::Lerp(Start, Glint, .67f));
+        Mesh.Face(I, I + 1, I + 2);
+    };
+    const auto Bevel = FMath::Lerp(F, R, .21);
+    Crown(L, F, Glint, Frost);
+    Crown(F, Bevel, Glint, Glint);
+    Crown(Bevel, R, Clear, Blue);
+    Crown(R, B, Blue, Deep);
+    Crown(B, L, Clear, Blue);
+
+    // Cut the diagonal reflection into the face so it stays flush at both camera angles.
+    const auto Left = Root - Width, Front = Root + Ridge, Edge = Root + FMath::Lerp(Ridge, Width, .04);
+    const auto From = FMath::Lerp(Left, L, .81), To = FMath::Lerp(Front, F, .35);
+    const auto Lower = FMath::Lerp(Left, L, .57);
+    Mesh.Quad(L, F, To, From, Clear, Blue);
+    const int32 Shine = Mesh.Add(From, Frost);
+    Mesh.Add(To, Clear);
+    Mesh.Add(Lower, Frost);
+    Mesh.Face(Shine, Shine + 1, Shine + 2);
+    Mesh.Quad(Lower, To, Front, Left, Clear, Blue);
+    Mesh.Quad(F, Bevel, Edge, Front, Glint, Blue);
+    Mesh.Quad(Bevel, R, Root + Width, Edge, Deep, Blue);
+    Mesh.Quad(R, B, Root + Depth, Root + Width, Deep, Blue);
+    Mesh.Quad(B, L, Left, Root + Depth, Blue, Deep);
+    return {Edge, Root + Width, Bevel, R, Tip};
+}
+
+FIceFacet AddIceCluster(FSurface& Mesh, FSurface& Sheet, FLinearColor Tint, FVector Center,
+                        double Side, bool Tall, const FRandomStream& Shape)
+{
+    const FVector Out = YAxis * Side, Back = FVector::ForwardVector;
+    const double Offset = Shape.FRandRange(29, 34);
+    const FVector Base = Center + Out * Offset + Back * Shape.FRandRange(-16, 16);
+    const double H = Tall ? Shape.FRandRange(27, 38) : Shape.FRandRange(10, 23);
+    const double Radius = Tall ? Shape.FRandRange(6.6, 8.3) : Shape.FRandRange(4.3, 6.4);
+
+    // Darken the actual ice texture beneath the shards, with matching UVs at the rim.
+    const int32 First = Sheet.P.Num();
+    Sheet.Disc(Base + ZAxis * .25, Back * (Radius + 9), YAxis * (Radius + 13),
+               FLinearColor(.02, .06, .12), Tint, 10);
+    for (int32 I = First; I < Sheet.P.Num(); ++I)
+        Sheet.UV[I] = StoneUV(Sheet.P[I], Ice);
+
+    const double Lean = Shape.FRandRange(.02, .44);
+    const auto Face = IceShard(Mesh, Base, ZAxis * H + Out * (H * Lean) + Back * Shape.FRandRange(-4, 5), Radius, Shape);
+    const int32 Splinters = Shape.RandRange(Tall ? 1 : 0, Tall ? 2 : 1);
+    const double Sign = Shape.FRand() < .5f ? -1. : 1.;
+    for (int32 I = 0; I < Splinters; ++I)
+    {
+        const FVector Dir = Out * (I ? -Sign : Sign);
+        const FVector Foot = Base + Dir * Radius + Back * Shape.FRandRange(-5, 5);
+        const double Height = H * Shape.FRandRange(.32, .73);
+        IceShard(Mesh, Foot, ZAxis * Height + Dir * Shape.FRandRange(3, 9), Radius * .6, Shape);
+    }
+
+    // Flat broken flakes sit half buried along the front of the outcrop.
+    const FLinearColor Lip(.57, .87, 1), Cut(.10, .32, .52);
+    for (int32 I = 0; I < 6; ++I)
+    {
+        const double Angle = I * .63 - 1.57 + Shape.FRandRange(-.23, .23);
+        const auto Dir = Out * FMath::Sin(Angle) - Back * FMath::Cos(Angle);
+        const auto P = Base + Dir * (Radius + Shape.FRandRange(-1, 5));
+        const auto W = Dir.Cross(ZAxis) * Shape.FRandRange(1.7, 4.4);
+        const auto Edge = P + Dir * Shape.FRandRange(2, 5) + ZAxis * .4;
+        const auto Peak = P + ZAxis * Shape.FRandRange(1.4, 4.7);
+        Mesh.Quad(Peak, P + W, Edge, P - W, Lip, Cut);
+        Mesh.Quad(Peak, P - W, P - Dir * 4, P + W, Lip, Cut);
+    }
+    return Face;
+}
+
 struct FGroundMesh
 {
     FSurface Layers[Ice + 1], Details;
+    TArray<FIceFacet> IceFacets;
 
     void Build(const FBattle& G, TConstArrayView<FVector> Centers, TConstArrayView<FVector> Corners,
                FVector2D Extent, bool Mobile);
@@ -191,9 +274,11 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
             continue;
         if (Kind == Ice && Tile.Variant == 1)
         {
-            const FVector Base = C + ZAxis * .35;
-            AddIceCluster(Details, Base - YAxis*32, -1, 29);
-            AddIceCluster(Details, Base + YAxis*32, 1, 38);
+            // Local seed keeps the same silhouette across captures and ground rebuilds.
+            FRandomStream Shape(7919 + I * 421);
+            const double Side = Shape.FRand() < .5f ? -1. : 1.;
+            IceFacets.Add(AddIceCluster(Details, Layers[Ice], Light[I], C, Side, true, Shape));
+            IceFacets.Add(AddIceCluster(Details, Layers[Ice], Light[I], C, -Side, false, Shape));
         }
 
         int32 Neighbor[6];
@@ -562,7 +647,7 @@ void AZTable::Ground(const FBattle& G, double Now, float BattleTime)
         static const FName CloudParameter(TEXT("CloudPhase"));
         Courtyard[Distance]->SetScalarParameterValue(CloudParameter, SunkenPass::CloudPhase(BattleTime));
         FSurface Wind;
-        SunkenPass::DrawWind(Wind, Span().Y * .5, BattleTime, Mobile);
+        SunkenPass::DrawWind(Wind, Span().Y * .5, BattleTime, UseReducedEffects());
         Wind.Send(Parapet, 5, Shade, true);
     }
 #if WITH_EDITOR
@@ -599,10 +684,54 @@ void AZTable::Ground(const FBattle& G, double Now, float BattleTime)
         Corners[K] = Corner(K);
     FGroundMesh GroundMesh;
     GroundMesh.Build(G, Centers, Corners, Span(), Mobile);
+    IceFacets = MoveTemp(GroundMesh.IceFacets);
     for (int32 K = 0; K <= Ice; ++K)
         if (K != Water)
             GroundMesh.Layers[K].Send(Terrain, K, Courtyard[K], true);
     GroundMesh.Details.Send(Terrain, Ice + 1, Solid, true);
+}
+
+void AZTable::DrawIceGlints(FSurface& Light, float Time) const
+{
+    for (int32 I = 0; I < IceFacets.Num(); ++I)
+    {
+        const auto& Face = IceFacets[I];
+        const double Height = Face.Tip.Z - Face.Root.Z;
+        const bool Small = Height < 26;
+        if (Small && UseReducedEffects())
+            continue;
+        // Stagger the clusters independently of the simulation's random stream.
+        const float Age = FMath::Frac(Time / 4.8f + I * .618034f) * 4.8f;
+        if (Age >= .84f)
+            continue;
+        const float Sweep = FMath::SmoothStep(0.f, .18f, Age) * (1 - FMath::SmoothStep(.44f, .68f, Age));
+        if (Sweep > 0)
+        {
+            // Follow the crease, then narrow the band to the point of the crown.
+            const auto At = [&](double T, double Across)
+            {
+                const auto Mid = FMath::Lerp(Face.Ridge, Face.Shoulder, Across);
+                return (T < .5 ? FMath::Lerp(FMath::Lerp(Face.Root, Face.Edge, Across), Mid, FMath::Max(0., T * 2))
+                               : FMath::Lerp(Mid, Face.Tip, FMath::Min(1., T * 2 - 1))) - Look * .65;
+            };
+            const double T = Age * 1.5;
+            const auto Head = At(T, 0), End = At(T + .09, .96);
+            const FLinearColor Cold(.57, .89, 1, Sweep * (Small ? .35f : .56f));
+            Light.Quad(Head, End, At(T - .09, .96), At(T - .20, 0), Cold, FLinearColor::Transparent);
+            Light.Quad(Head, End, At(T + .14, .96), At(T + .06, 0), Cold, FLinearColor::Transparent);
+        }
+
+        const float Flash = FMath::SmoothStep(.34f, .55f, Age) * (1 - FMath::SmoothStep(.55f, .84f, Age));
+        if (Flash <= 0)
+            continue;
+        const auto Spot = FMath::Lerp(Face.Ridge, Face.Tip, .79) - Look * 1.2;
+        const double Size = (.42 + .58 * Flash) * Height * .32;
+        const auto X = YAxis * Size, Y = Up * Size;
+        const FLinearColor White(.86, .98, 1, Flash * (Small ? .62f : .92f));
+        Light.Disc(Spot, X * 1.3, Y, FLinearColor(.29, .78, 1, .33f * Flash), FLinearColor::Transparent, 10);
+        Light.Quad(Spot - X, Spot + Y * .11, Spot + X, Spot - Y * .11, White, White);
+        Light.Quad(Spot - Y * .72, Spot + X * .09, Spot + Y * .72, Spot - X * .09, White, White);
+    }
 }
 
 void AZTable::DrawBraziers(FSurface& Light, float Time) const
@@ -617,7 +746,7 @@ void AZTable::DrawBraziers(FSurface& Light, float Time) const
                    FLinearColor(1,.23,.018,0),10);
         Light.Disc(P - FVector::ForwardVector*28 + ZAxis*6, YAxis*128, FVector::ForwardVector*147,
                    Fire.CopyWithNewOpacity(Pulse*.24), FLinearColor::Transparent,16);
-        if (Mobile) continue;
+        if (UseReducedEffects()) continue;
         for (int32 J=0; J<7; ++J)
         {
             const float Life=FMath::Frac(Time*(.44f+.02f*J)+J*.15f+FMath::Abs(P.Y)*.09f);

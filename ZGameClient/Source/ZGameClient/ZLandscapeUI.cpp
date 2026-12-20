@@ -1,6 +1,8 @@
 #include "ZLandscapeUI.h"
+#include "ZHomeGate.h"
 #include "Algo/Count.h"
 #include "ZBattleHUD.h"
+#include "ZEquipment.h"
 #include "ZTable.h"
 #include "ZCourtyard.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -8,6 +10,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
@@ -29,7 +32,7 @@ const L Deep = RGB(0x100d20), Panel = RGB(0x211b34), Edge = RGB(0x584970), Raise
         Paper = RGB(0xf3edf9), Dim = RGB(0xc1b6d4), Gold = RGB(0xffda67), Blue = RGB(0x61e6ff), Red = RGB(0xff6987),
         Green = RGB(0x91f296), SkyBlue = RGB(0x4caaff);
 const L Grade[] = {Dim, RGB(0x86da61), SkyBlue, RGB(0xbf68ff), RGB(0xffb43d), RGB(0xff7557)};
-const TCHAR* RankName[] = {TEXT("全部"), TEXT("普通"), TEXT("稀有"), TEXT("史诗"), TEXT("传说")};
+const TCHAR* RankName[] = {TEXT("全部"), TEXT("普通"), TEXT("稀有"), TEXT("史诗"), TEXT("传说"), TEXT("远古")};
 const TCHAR* Markers[] = {TEXT("mine"),         TEXT("tower"),        TEXT("barracks_50"),
                           TEXT("barracks_100"), TEXT("barracks_250"), TEXT("mystery")};
 FString BattleIdle(const FCardIdle& C, int32 Index)
@@ -43,8 +46,17 @@ FString Portrait(const FCardIdle& C, int32 Index = 0)
     return BattleIdle(C, Index);
 }
 
-FString StatIcon(const FCard& C, int32 Key)
+const TCHAR* AttackIcon(EDamageKind Kind)
 {
+    if (Kind == EDamageKind::Siege)
+        return TEXT("card_hd/icons/attack_siege");
+    return Kind == EDamageKind::Magic ? TEXT("card_hd/icons/career_4") : TEXT("card_hd/icons/property_2");
+}
+
+FString StatIcon(const FCard& C, int32 Key, EUnitForm Form = EUnitForm::Standard)
+{
+    if (Key == 2)
+        return AttackIcon(C.Spec(C.LobbyForm(Form)).BasicAttackKind(C.Stars));
     if (Key == 8 && C.Flying)
         return TEXT("card_hd/icons/career_7");
     return FString::Printf(TEXT("card_hd/icons/property_%d"), Key);
@@ -57,13 +69,13 @@ const FCardAbility& AbilityForTip(const FCard& Card, int32 Key)
 {
     return Key >= SkillTip ? Card.StarSkills[Key - SkillTip] : Card.Traits[Key - TraitTip];
 }
-bool AbilityUnlocked(const FCard& Card, int32 Key, int32 Side = 0, EUnitForm Form = EUnitForm::Standard)
+bool AbilityUnlocked(const FCard& Card, int32 Key, int32 Side = 0, EUnitForm Form = EUnitForm::Standard, int32 Stars = INDEX_NONE)
 {
     // An explicit spawn form or an enemy cannot inherit the player's breakthrough.
     if (Key == TraitTip + 1 && (Side || Form != EUnitForm::Standard))
         return Form == EUnitForm::Advanced;
     if (Key >= SkillTip)
-        return Key - SkillTip < Card.BattleStars(Side, Form);
+        return Key - SkillTip < (Stars >= 0 ? Stars : Card.BattleStars(Side, Form));
     return Key == TraitTip || Card.Advanced;
 }
 constexpr float StarStepDelay = .07f;
@@ -86,7 +98,7 @@ float Stat(const FCard& Card, int32 Key, EUnitForm Form = EUnitForm::Standard)
 {
     const auto& C = Card.Spec(Card.LobbyForm(Form));
     const float Values[] = {
-        0, C.MaxHP(Card.Stars), C.AttackPower(Card.Stars), float(C.Knowledge), C.Armor(Card.Stars), 1.f / C.Interval, C.Crit * 100,
+        0, C.MaxHP(Card.Stars), C.AttackPower(Card.Stars), C.KnowledgeAt(Card.Stars), C.Armor(Card.Stars), 1.f / C.Interval, C.CritChance(Card.Stars) * 100,
         C.AttackRange(Card.Stars) + 1, C.Speed * C.MoveScale(Card.Stars), C.Spawn};
     return Values[Key];
 }
@@ -96,7 +108,7 @@ FString StatText(float Value, int32 Key, bool Difference = false)
     const TCHAR* Suffix[] = {TEXT(""),   TEXT(""),  TEXT(""),    TEXT(""), TEXT(""),
                              TEXT("/s"), TEXT("%"), TEXT(" 格"), TEXT(""), TEXT(" s")};
     const int32 Digits = (Key == 5 || Key == 8) ? 2 :
-        Key == 9 || ((Key == 2 || Key == 4) && !FMath::IsNearlyEqual(Value, FMath::RoundToFloat(Value))) ? 1 : 0;
+        Key == 9 || ((Key >= 2 && Key <= 4) && !FMath::IsNearlyEqual(Value, FMath::RoundToFloat(Value))) ? 1 : 0;
     return FString::Printf(TEXT("%s%.*f%s"), Difference && Value > 0 ? TEXT("+") : TEXT(""), Digits, Value,
                            Suffix[Key]);
 }
@@ -105,10 +117,22 @@ FString TowerIcon(const FRow& T)
 {
     return AbbeyTower(T);
 }
+const TCHAR* LaserLabel(ETowerPhase Phase)
+{
+    switch (Phase)
+    {
+    case ETowerPhase::Charging: return TEXT("蓄力");
+    case ETowerPhase::Firing: return TEXT("发射");
+    case ETowerPhase::Cooling: return TEXT("冷却");
+    default: return TEXT("");
+    }
+}
 FString SiteName(const FBattle& G, const FTile& T, int32 Player)
 {
     if (T.Site == ESite::Castle)
         return T.Side != Player ? TEXT("敌方主城") : TEXT("我方主城");
+    if (const auto* Guard = G.TowerGuard(T))
+        return G.Cards[Guard->Card].BattleName(T.Side, Guard->Form) + TEXT("箭塔");
     if (T.Site == ESite::Tower)
         return G.Towers[T.Tower]->GetStringField(TEXT("name"));
     if (T.Site == ESite::Camp)
@@ -153,26 +177,58 @@ float LocalScale(const FGeometry& Geo, const AZBattleHUD& HUD)
     return Geo.GetLocalSize().X / HUD.Screen.X;
 }
 
+// Equipment, card details and tooltips share the same signed decimal and percentage syntax.
+TArray<FCardSpan> DescriptionSpans(const FString& Body, TConstArrayView<FCardSpan> Source = {})
+{
+    TArray<FCardSpan> Values;
+    int32 Next = 0;
+    for (int32 I = 0; I < Body.Len();)
+    {
+        // Preserve linked words. Scan the rendered text so literals and substituted values match.
+        while (Source.IsValidIndex(Next) && Source[Next].LinkIndex == INDEX_NONE) ++Next;
+        if (Source.IsValidIndex(Next) && I == Source[Next].Start)
+        {
+            I = Source[Next].End;
+            Values.Add(Source[Next++]);
+            continue;
+        }
+        if (!FChar::IsDigit(Body[I])) { ++I; continue; }
+        const int32 Start = I > 0 && (Body[I - 1] == '+' || Body[I - 1] == '-') ? I - 1 : I;
+        while (I < Body.Len() && FChar::IsDigit(Body[I])) ++I;
+        if (I + 1 < Body.Len() && Body[I] == '.' && FChar::IsDigit(Body[I + 1]))
+        {
+            ++I;
+            while (I < Body.Len() && FChar::IsDigit(Body[I])) ++I;
+        }
+        if (I < Body.Len() && (Body[I] == '%' || Body[I] == TEXT('％'))) ++I;
+        Values.Add({Start, I});
+    }
+    return Values;
+}
+
 struct FPaint
 {
     AZBattleHUD& H;
     const FBattle& G;
-    const FSoldier* InspectedSoldier;
+    const FZUnitInspection Inspection;
+    const int32 HandToken;
     const FGeometry& Geo;
     FSlateWindowElementList& List;
     int32 Z;
     float S, W, B, DPI, Pixels;
     bool Mobile;
     bool GrayCard = false;
+    bool GoldNumbers = false;
+    FBox2D HandBubbleBounds{ForceInit};
     FVector2D Offset;
     TOptional<FSlateRect> BreakBounds;
     FZScroll* Clip = nullptr;
-    TArray<int32, TInlineAllocator<32>> LiveCounts[2];
+    TArray<int32, TInlineAllocator<32>> LiveCounts[CombatSides];
     TArray<int32, TInlineAllocator<32>> AdvancedCounts;
     TArray<int32, TInlineAllocator<22 * 14>> CampCounts;
     int32 ArmyCount = 0;
     FPaint(AZBattleHUD& HUD, const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 Layer)
-        : H(HUD), G(H.Game), InspectedSoldier(H.InBattle ? G.Soldier(H.SelectedSoldier) : nullptr),
+        : H(HUD), G(H.Game), Inspection(H.UnitInspection()), HandToken(H.DraggingHand() ? INDEX_NONE : H.ActiveToken()),
           Geo(Geometry), List(Elements), Z(Layer)
     {
         Mobile = H.Mobile;
@@ -185,7 +241,8 @@ struct FPaint
         Offset = H.Origin * D;
         H.Hits.Reset();
         for (auto* Scroll : {&H.UnitDetails, &H.Ranks[0], &H.Ranks[1], &H.Abilities, &H.Candidates, &H.GMList,
-                             &H.Troops, &H.AIChain, &H.AIGrid, &H.AITemplates})
+                             &H.Troops, &H.AIChain, &H.AIGrid, &H.AITemplates,
+                             &H.EquipmentGrid, &H.SpecialGrid})
             Scroll->Bounds = {};
     }
     FPaintGeometry Rect(float X, float Y, float Width, float Height) const
@@ -294,11 +351,41 @@ struct FPaint
         }
         const FVector2f Pos(FMath::RoundToFloat(Offset.X * DPI + X * Pixels - Extent.X * .5) / DPI,
                             FMath::RoundToFloat(Offset.Y * DPI + Y * Pixels - Extent.Y * .5) / DPI);
+        if (GoldNumbers && Tint != Gold && Tint != Deep && Scale == FVector2f(1, 1))
+        {
+            const auto Values = DescriptionSpans(T);
+            if (!Values.IsEmpty())
+            {
+                // Fit the entire line once. Preserve spacing, baselines and link hit areas across color changes.
+                int32 Start = 0;
+                auto Segment = [&](int32 End, L Ink)
+                {
+                    if (End <= Start) return;
+                    const float Left = Start ? Measure->Measure(FStringView(T).Left(Start), Font).X : 0.f;
+                    const auto At = FSlateLayoutTransform(1.f / DPI, Pos + FVector2f(Left / DPI, 0));
+                    Draw::MakeText(List, ++Z, Geo.ToPaintGeometry(FVector2f(Extent.X - Left, Extent.Y), At),
+                                   T, Start, End, Font, ESlateDrawEffect::None, Ink);
+                    Start = End;
+                };
+                for (const auto& Value : Values)
+                {
+                    Segment(Value.Start, Tint);
+                    Segment(Value.End, Gold);
+                }
+                Segment(T.Len(), Tint);
+                return Extent.X / Pixels;
+            }
+        }
         const auto Layout = FSlateLayoutTransform(1.f / DPI, Pos);
         const auto Paint = Scale == FVector2f(1, 1) ? Geo.ToPaintGeometry(FVector2f(Extent), Layout)
             : Geo.ToPaintGeometry(FVector2f(Extent), Layout, FSlateRenderTransform(FScale2f(Scale)));
         Draw::MakeText(List, ++Z, Paint, T, Font, ESlateDrawEffect::None, Tint);
         return Extent.X * Scale.X / Pixels;
+    }
+    void Description(const FString& T, float X, float Y, float Size, float Max = 0)
+    {
+        TGuardValue<bool> Highlight(GoldNumbers, true);
+        Text(T, X, Y, Size, L::White, Max);
     }
     struct FTextPart
     {
@@ -437,13 +524,13 @@ struct FPaint
     };
     void Sparks(float X, float Y, float RadiusX, float RadiusY, float T, int32 Count, bool Soft,
                 FBurst Burst = {.95f, 6, 8});
-    void StarRow(const FCard& C, bool ShowBadge, float Center, float Y, float Size, float Age = -1);
+    void StarRow(const FCard& C, bool ShowBadge, float Center, float Y, float Size, float Age = -1, int32 Stars = INDEX_NONE);
     void Unlock(float X, float Y, float Width, float Height, float Age, bool Trait = false);
     void Breakthrough(const FSlateRect& Bounds, float Left, float Right);
     void BreakBanner(float X, float Y, float Scale, float Age, const FString& Name);
     void DecoratedFrame(int32 Rank, float X, float Y, float Width, float Height, float WindowY);
 
-    void SelectionFlow(float X, float Y, float Width, float Height);
+    void SelectionFlow(float X, float Y, float Width, float Height, bool Candidate = false);
     enum class ECardView { Plain, Deck, Candidate, DeckCopy, Compare };
     void Card(int32 Id, float X, float Y, float Width, float Height, bool Selected, ECardView View = ECardView::Plain,
               int32 DeckSlot = INDEX_NONE)
@@ -473,7 +560,7 @@ struct FPaint
             Height *= Scale;
         }
         if (Selected && (H.Pane < 2 || H.Pane == AZBattleHUD::AllCardsPane) && (Primary || View == ECardView::DeckCopy))
-            SelectionFlow(X, Y, Width, Height);
+            SelectionFlow(X, Y, Width, Height, View != ECardView::Deck);
         else if (Selected)
             Box(X - 4, Y - 4, Width + 8, Height + 8, Gold, 8);
         const auto Form = Selected && Id == H.Inspect && !H.InBattle ? H.InspectForm : EUnitForm::Standard;
@@ -495,7 +582,7 @@ struct FPaint
         const float Inset = Width * (C.Rank == 5 ? .19 : .155);
         const float Inner = Width - 2 * Inset;
         const float BarY = Y + Photo - BarH, StripY = BarY - Star - 4;
-        Art(C.Background, X + Inset, Top - 1, Inner, StripY - Top + 2, false);
+        Art(C.Portrait(true, 0, Form).Background, X + Inset, Top - 1, Inner, StripY - Top + 2, false);
         Unit(C, X + Inset + 2, Top + 3, Inner - 4, StripY - Top - 3, EUnitView::Card, 0, Form);
         Box(X + Inset, StripY, Inner, Star + 4, RGB(0x191329));
         const bool Max = C.Stars >= 4;
@@ -585,10 +672,10 @@ struct FPaint
         float Indent = 0;
     };
     void DrawRun(const FRun& Run, TConstArrayView<FCardLink> Links, float Left, float Top, float Size,
-                 float LineH, L BodyInk, int32 AbilityKey = INDEX_NONE)
+                 float LineH, int32 AbilityKey = INDEX_NONE)
     {
         const bool Linked = Links.IsValidIndex(Run.Link);
-        const L Ink = Linked ? (Links[Run.Link].Buff ? Blue : Gold) : Run.Parameter ? Gold : BodyInk;
+        const L Ink = Linked ? (Links[Run.Link].Buff ? Blue : Gold) : Run.Parameter ? Gold : L::White;
         Text(Run.Value, Left + Run.Width * .5f, Top + LineH * .5f, Size, Ink);
         if (!Linked)
             return;
@@ -603,10 +690,14 @@ struct FPaint
     void AbilityList(const FCard& Card, float X, float Y, float Width, float Height);
     void Detail();
     void Tactics();
-    void DetailBackdrop(const FCard& Card, float X, float Y, float Width, float Height);
+    void DetailBackdrop(const FCardIdle& Portrait, float X, float Y, float Width, float Height);
     void Bubble();
     void Promotion(const FCard& C, float X, float Y, float Width, float Age);
     void Compare();
+    void CandidatePanel(float X, float Y, float Width, int32 Count);
+    void RaceLabel(int32 Id, float X, float Mid, float Width, L Ink);
+    void RaceMenu();
+    void Title();
     void Lobby();
     void Battle();
     void Overlay();
@@ -615,24 +706,82 @@ struct FPaint
         return G.Tick < 0 ? 0.f : FMath::Clamp((T.Timer + H.Accumulator * BattleTime::Hz) / FTile::IncomeTicks, 0.f, 1.f);
     }
     void ProgressDial(FVector2D Center, float Radius, float Progress, L Elapsed, L Remaining);
+    void BuildingFlag(float X, float Y, bool Enemy, float Unit);
     void BuildingLabel(FVector2D Center, const FString& Name, bool Enemy, float Size, float Width, L Tint);
-    void CampStatus(FVector2D Center, int32 Cell);
+    void CampStatus(FVector2D Foot, int32 Cell, float Width);
     void FloatingNumber(FVector2D Point, const FString& Label, float Age, L Color, bool Critical = false);
     void Report(float X, float Y, float Width, float Height);
     static constexpr float MobilePanelX = 965;
     static constexpr float DesktopBuildX = 1406;
+    struct FTowerDetails
+    {
+        static constexpr float Top = 179, FontSize = 14, LineH = 21, HeadingH = 28, Gap = 6;
+        TArray<TArray<FLine>, TInlineAllocator<3>> Skills;
+        float ContentHeight = 0;
+    } TowerDetails;
+    void MeasureTower(float Width);
     float SelectedHeight() const
     {
-        if (InspectedSoldier || H.InspectingCard())
+        if (HandToken != INDEX_NONE)
+            return Mobile ? 0 : HandDetailHeight();
+        if (Inspection.Card != INDEX_NONE)
             return Mobile ? (H.ReportOpen ? 318 : 380) : 367;
-        return G.Tiles.IsValidIndex(H.Selected) ? (Mobile ? 174 : 185) : 0;
+        if (!G.Tiles.IsValidIndex(H.Selected)) return 0;
+        if (!TowerDetails.Skills.IsEmpty())
+        {
+            // Leave enough room for both ranking lists when the report is open.
+            const float Limit = Mobile ? (H.ReportOpen ? 352.f : 517.f) : 448.f;
+            return FMath::Min(Limit, FTowerDetails::Top + TowerDetails.ContentHeight + 6);
+        }
+        return Mobile ? 174 : 185;
     }
     void Inspector(float X, float Y, float Width, float Bottom);
+    void TowerInfo(const FTile& T, float X, float Y, float Width, float Height);
+    struct FAttackInfo { EDamageKind Kind; FString Value; L Ink; };
+    FAttackInfo BattleAttack(const FCard& Card) const;
     void SoldierInfo(float X, float Y, float Width, float Height);
     struct FStatusLine { FString Name, Left; L Color; };
     using FStatusLines = TArray<FStatusLine, TInlineAllocator<6>>;
     FStatusLines SoldierStatus(const FSoldier& U);
     void TroopList(float Y);
+    void HandTiming(float Mid);
+    float HandDetailHeight() const
+    {
+        if (Inspection.HandCard) return Mobile ? 288 : 367;
+        const auto* Item = G.Hands[H.MySide()].Find(HandToken);
+        if (Item && Item->IsSpecial() && G.HandConfig.Specials[Item->Special].Effect == ESpecialEffect::SummonNeutral)
+            return Mobile ? 238 : 254;
+        return Mobile ? 192 : 218;
+    }
+    void SummonTraits(const FSpecialCard& Card, float Mid, float Top, float Width, float Height, float Font);
+    void HandDetail(float X, float Y, float Width);
+    struct FSpecialText { FString Effect, Detail; };
+    FSpecialText SpecialArt(const FSpecialCard& Card, float Mid, float CY, float Size, bool Compact);
+    void SpecialFace(const FSpecialCard& Card, float X, float Y, float Width, float Height, bool Compact, float IconTop = 0);
+    void SpecialCollection(float X, float Y, float Width);
+    void SpecialPool(float ExitAge = -1);
+    void ChestDialog();
+    void ChoiceFace(const FHandCard& Choice, float Left, float Top, float CW, float CH, int32 Side);
+    void VanishSpecial(const FSpecialCard& Card, float CX, float CY, float Width, float Height, float Age);
+    void SpecialFX(float First, float Step, float Top, float Height);
+    void WheelFX(const FWheelSpin& Spin, float FromX, float FromY);
+    void HandBar(float Y);
+    void HandArrival(const FHandCard& Item, float X, float Y, float Width, float Height, float Age);
+    void HandFace(const FHandCard& Card, float X, float Y, float Width, float Height, bool Floating = false);
+    void HandProbabilities(float Y);
+    void TowerGuide(float X, float Y, float Width);
+    void TowerGuideDetails(int32 Focus, float Left, float Top, float Width, float Height);
+    void TowerText(const FString& Body, float X, float Y, float Width, float Height, float Size);
+    void DrawPreview(const FCard& C, float X, float Y, float Width);
+    void CardOddsDialog();
+    void EquipmentCards(float X, float Y, float Width, float Height, bool LobbyView);
+    void EquipmentCollection(float X, float Y, float Width, float Height);
+    void EquipmentFace(int32 Id, float X, float Y, float Width, float Height);
+    void EquipmentDetail(int32 Id, float X, float Y, float Width, float Height);
+    void EquipmentDialog();
+    void SetLink(int32 Id, float X, float Y, float Width, float Size);
+    void SetDialog();
+    void BattleLobby(float X, float Y, float Width);
     void BattleDeck();
     void DeckBar();
     void BuildControls();
@@ -640,14 +789,18 @@ struct FPaint
     void Modal();
     void GMTools();
     void GMDeploy();
+    void GMTowerList(float X, float Top, float Width, float Height);
+    void GMHand();
 };
 
-void FPaint::SelectionFlow(float X, float Y, float Width, float Height)
+void FPaint::SelectionFlow(float X, float Y, float Width, float Height, bool Candidate)
 {
-    // Both lists share a coral rim, distinct from the green, blue, purple and gold rarity frames.
-    const L Tail = RGB(0xff7882, 0), Peak = RGB(0xfff8c2);
-    Box(X - 6, Y - 6, Width + 12, Height + 12, RGB(0xff465d, .33f), 12);
-    Box(X - 5, Y - 5, Width + 10, Height + 10, RGB(0xff4362), 11);
+    // A selected card can appear in both lists. Keep the rarity frame inside each selection rim.
+    const L Tail = Candidate ? RGB(0x55ffe2, 0) : RGB(0xff7882, 0);
+    const L Peak = Candidate ? RGB(0xecffff) : RGB(0xfff8c2);
+    const L Glow = Candidate ? RGB(0x73fff2, .62f) : RGB(0xffae89, .62f);
+    Box(X - 6, Y - 6, Width + 12, Height + 12, Candidate ? RGB(0x26ebff, .4f) : RGB(0xff465d, .33f), 12);
+    Box(X - 5, Y - 5, Width + 10, Height + 10, Candidate ? RGB(0x21f2e1) : RGB(0xff4362), 11);
 
     // Walk the centre of the 4px border by arc length. The second half is a point reflection of the first.
     constexpr float Radius = 9.f, Arc = HALF_PI * Radius, LapSeconds = 2.6f;
@@ -680,7 +833,7 @@ void FPaint::SelectionFlow(float X, float Y, float Width, float Height)
     for (auto& Points : Trails)
     {
         Draw::MakeLines(List, ++Z, Geo.ToPaintGeometry(), Points, Colors, ESlateDrawEffect::NoPixelSnapping,
-                        RGB(0xffae89, .62f), true, 7 * S);
+                        Glow, true, 7 * S);
         Draw::MakeLines(List, ++Z, Geo.ToPaintGeometry(), MoveTemp(Points), Colors, ESlateDrawEffect::NoPixelSnapping,
                         L::White, true, 4.5f * S);
     }
@@ -780,11 +933,11 @@ void FPaint::DecoratedFrame(int32 Rank, float X, float Y, float Width, float Hei
     }
 }
 
-void FPaint::DetailBackdrop(const FCard& Card, float X, float Y, float Width, float Height)
+void FPaint::DetailBackdrop(const FCardIdle& Portrait, float X, float Y, float Width, float Height)
 {
-    UTexture2D* Texture = H.Image(Card.DetailBackground());
+    UTexture2D* Texture = H.Image(Portrait.DetailBackground());
     if (!Texture)
-        Texture = H.Image(Card.Background);
+        Texture = H.Image(Portrait.Background);
     if (!Texture)
         return;
 
@@ -792,7 +945,9 @@ void FPaint::DetailBackdrop(const FCard& Card, float X, float Y, float Width, fl
     const FVector2f Source(Texture->GetSizeX(), Texture->GetSizeY());
     const float Scale = FMath::Max(Width / Source.X, Height / Source.Y);
     const FVector2f Span(Width / (Scale * Source.X), Height / (Scale * Source.Y));
-    const FVector2f Min((1 - Span.X) * .5f, FMath::Clamp(Card.DetailCenterY - Span.Y * .5f, 0.f, 1.f - Span.Y));
+    // Keep the subject of a wide banner behind the portrait in narrower panels.
+    const float AnchorX = Source.X > Source.Y ? .7f : .5f;
+    const FVector2f Min((1 - Span.X) * AnchorX, FMath::Clamp(Portrait.DetailCenterY - Span.Y * .5f, 0.f, 1.f - Span.Y));
     FSlateBrush Brush;
     Brush.DrawAs = ESlateBrushDrawType::Image;
     Brush.SetResourceObject(Texture);
@@ -808,10 +963,11 @@ void FPaint::DetailBackdrop(const FCard& Card, float X, float Y, float Width, fl
     Draw::MakeGradient(List, ++Z, Rect(X, Y, Width, Height), MoveTemp(Shade), Orient_Vertical);
 }
 
-TArray<FPaint::FLine> FPaint::Wrap(const FString& Body, TConstArrayView<FCardSpan> Spans, float Width, float Size,
+TArray<FPaint::FLine> FPaint::Wrap(const FString& Body, TConstArrayView<FCardSpan> Source, float Width, float Size,
                                   float FirstIndent) const
 {
     // Keep the original indices, including newlines. A parameter and its unit should wrap together.
+    const auto Spans = DescriptionSpans(Body, Source);
     const auto Font = FontFor(Size);
     const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     TArray<FLine> Lines;
@@ -842,7 +998,7 @@ TArray<FPaint::FLine> FPaint::Wrap(const FString& Body, TConstArrayView<FCardSpa
             const float WithMark = Measure->Measure(View.Mid(Cursor, End + 1 - Cursor), Font).X;
             End += WithMark <= Available + 8 * Pixels ? 1 : -1;
         }
-        // Literal numbers keep their body color, but must not split across lines either.
+        // Keep a number together even when it falls on the line boundary.
         if (End < Break && (FChar::IsDigit(Body[End]) || Body[End] == '%' || Body[End] == '.'))
         {
             int32 Start = End;
@@ -893,7 +1049,7 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
     const float Inset = Mobile ? 8 : 14, Gap = Mobile ? 6 : 9;
     const float Size = Mobile ? 13 : 15, Heading = Mobile ? 14 : 17;
     const float LineH = Mobile ? 17 : 21, TitleH = Mobile ? 20 : 26;
-    const float SkillHeader = Mobile ? 0 : 30;
+    const float SkillHeader = HandRules::Enabled ? (Mobile ? 40 : 34) : (Mobile ? 0 : 30);
     const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     const auto NameFont = FontFor(Heading);
     auto NameWidth = [&](const FString& Name) { return float(Measure->Measure(FStringView(Name), NameFont).X / Pixels); };
@@ -968,7 +1124,7 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
     }
     H.RevealUnlock = false;
 
-    auto Body = [&](const TArray<FLine>& Lines, float Left, float LineY, L Ink, const FEntry* Entry = nullptr)
+    auto Body = [&](const TArray<FLine>& Lines, float Left, float LineY, const FEntry* Entry = nullptr)
     {
         const TConstArrayView<FCardLink> Links = Entry ? MakeConstArrayView(Entry->Ability->Links)
                                                        : TConstArrayView<FCardLink>();
@@ -977,7 +1133,7 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
             float Cursor = Left + Line.Indent;
             for (const auto& Run : Line.Runs)
             {
-                DrawRun(Run, Links, Cursor, LineY, Size, LineH, Ink, Entry ? Entry->Key : INDEX_NONE);
+                DrawRun(Run, Links, Cursor, LineY, Size, LineH, Entry ? Entry->Key : INDEX_NONE);
                 Cursor += Run.Width;
             }
             LineY += LineH;
@@ -991,11 +1147,18 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
         const bool New = Promoting && Active && Key == UnlockKey && Age < 2.4f;
         const float RowH = Entry.Height;
         Y = OriginY + Entry.Top;
-        if (Key == SkillTip && !Mobile)
+        if (Key == SkillTip && SkillHeader > 0)
         {
-            const float HeaderY = Y - SkillHeader + 12;
+            const float HeaderY = Y - SkillHeader * .5f;
             Text(TEXT("星级技能"), X + 46, HeaderY, 16, Gold);
-            Box(X + 94, HeaderY, Width - 210, 1, Edge);
+            Box(X + 94, HeaderY, Width - (HandRules::Enabled ? 304 : 210), 1, Edge);
+            if (HandRules::Enabled)
+            {
+                const float Left = X + Width - 200, ButtonH = Mobile ? 36 : 28;
+                Frame(Left, HeaderY - ButtonH / 2, 88, ButtonH, RGB(0x372d4d), RGB(0xac8a49), 6);
+                Text(TEXT("卡牌概率"), Left + 44, HeaderY, 15, Gold);
+                Hit(Left - 3, HeaderY - SkillHeader / 2, 94, SkillHeader, A::CardOdds);
+            }
             Text(FString::Printf(TEXT("已解锁  %d / 4"), C.Stars), X + Width - 55, HeaderY, 14, Dim);
         }
 
@@ -1012,7 +1175,7 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
             Unlock(X + 2, Y + 2, Width - 4, RowH - 4, Age, Trait);
 
         const auto& Ability = *Entry.Ability;
-        const L Ink = Active ? Green : LockedInk;
+        const L NameInk = Active ? Green : LockedInk;
         // Later hits have priority. Only traits open a row tip, and a word always wins over its row.
         if (!Ability.Detail.IsEmpty())
             Hit(X, Y, Width, RowH, Trait ? A::Tip : A::None, Key);
@@ -1023,7 +1186,7 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
             Text(Key == TraitTip ? TEXT("基础特性") : TEXT("进阶特性"), X + Inset + (Mobile ? 26 : 32),
                  Head, Mobile ? 13 : 15, Active ? Gold : LockedInk);
             Box(Rule, Head - 7, 1, 14, Edge);
-            Text(Ability.Name, Rule + Inset + NameWidth(Ability.Name) * .5f, Head, Heading, Active ? Paper : LockedInk);
+            Text(Ability.Name, Rule + Inset + NameWidth(Ability.Name) * .5f, Head, Heading, NameInk);
             if (Key == TraitTip + 1 && !C.Advanced && !Ability.Detail.IsEmpty())
                 Text(TEXT("突破后解锁"), X + Width - Inset - (Mobile ? 30 : 37), Head, Mobile ? 12 : 14, LockedInk);
         }
@@ -1034,22 +1197,23 @@ void FPaint::AbilityList(const FCard& C, float X, float Y, float Width, float He
             Art(Active ? TEXT("card_hd/icons/star") : TEXT("card_hd/icons/empty"), X + Inset - 2, Mid - Star * .5f, Star, Star);
             Text(FString::FromInt(Key - SkillTip + 1), X + Inset + Star + 4, Mid, Size, Active ? Gold : LockedInk);
             const float NameW = FMath::Min(NameWidth(Ability.Name), Column - NameX - 6);
-            Text(Ability.Name, X + NameX + NameW * .5f, Mid, Heading, Active ? Paper : LockedInk, NameW);
+            Text(Ability.Name, X + NameX + NameW * .5f, Mid, Heading, NameInk, NameW);
         }
-        Body(Entry.Lines, X + (Trait ? Inset : SkillLeft), Y + Padding + (Trait ? TitleH : 0), Ink, &Entry);
+        Body(Entry.Lines, X + (Trait ? Inset : SkillLeft), Y + Padding + (Trait ? TitleH : 0), &Entry);
     }
     if (!Bio.IsEmpty())
     {
         Y = OriginY + Top + Gap;
         Frame(X, Y, Width, 2 * Padding + TitleH + Bio.Num() * LineH, RGB(0x151b32), RGB(0x365178));
         Text(TEXT("兵种传记"), X + Inset + 34, Y + Padding + TitleH * .5f, 16, Blue);
-        Body(Bio, X + Inset, Y + Padding + TitleH, Paper);
+        Body(Bio, X + Inset, Y + Padding + TitleH);
     }
     EndList();
 }
 
 void FPaint::Detail()
 {
+    TGuardValue<bool> Highlight(GoldNumbers, true);
     const auto& C = G.Cards[H.Inspect];
     float X = Mobile ? 983 : 1424, Y = Mobile ? 68 : 80, Width = W - X - 14;
     Frame(X, Y, Width, B - Y - 14, Panel, RGB(0xaf8538));
@@ -1062,7 +1226,7 @@ void FPaint::Detail()
     const bool Advanced = Form == EUnitForm::Advanced;
     const bool Promoting = H.PromoteTime > 0 && H.PromotedCard == H.Inspect;
     const float Age = H.PromotionDuration(C) - H.PromoteTime;
-    DetailBackdrop(C, X, Y, Width, Top);
+    DetailBackdrop(C.Portrait(true, 0, Form), X, Y, Width, Top);
     const float ArtW = Width * .44f, ArtH = Top - 14;
     if (Advanced && C.AdvIdle.Dir == TEXT("angel_v2") && !C.Idle.CardDir.IsEmpty() && !C.AdvIdle.CardDir.IsEmpty())
     {
@@ -1114,7 +1278,7 @@ void FPaint::Detail()
         const bool Open = H.Tip == Key;
         Frame(Left, Pos, Cell - 6, RowH - 5, Open ? Raised : Deep, Open ? Gold : Edge, 4);
         const float Icon = Mobile ? 16 : 22;
-        Art(StatIcon(C, Key), Left + 4, Mid - Icon * .5, Icon, Icon);
+        Art(StatIcon(C, Key, Form), Left + 4, Mid - Icon * .5, Icon, Icon);
         Text(StatLabels[Key], Left + (Mobile ? 35 : 49), Mid, Mobile ? 13 : 15, Open ? Gold : Dim);
         Text(StatText(Stat(C, Key, Form), Key), Left + Cell - (Mobile ? 30 : 42), Mid, Mobile ? 14 : 16, Paper,
              Mobile ? 42 : 62);
@@ -1156,9 +1320,9 @@ void FPaint::Detail()
         Text(Title, X + Bw * .5, By + Height * .5, 16, Dim, Bw - 8);
         Hit(X, By, Bw, Height, A::Promote);
     }
-    const FString Change = H.Inspect != H.EditingDeck()[H.Slot] ? FString::Printf(TEXT("对比换入 · 位 %d"), H.Slot + 1)
-                           : H.Pane == 1                        ? TEXT("取消换卡")
-                                                                : TEXT("替换卡牌");
+    const FString Change = H.SwapCandidate != INDEX_NONE ? FString::Printf(TEXT("对比换入 · 位 %d"), H.Slot + 1)
+                           : H.Pane == 1                ? TEXT("取消换卡")
+                                                        : TEXT("替换卡牌");
     Button(Change, X + Bw + 10, By, Bw, Mobile ? 46 : 56, A::Detail, 0, true);
 }
 
@@ -1178,10 +1342,10 @@ void FPaint::Bubble()
         H.ClearTip();
         return;
     }
-    const auto& C = G.Cards[InspectedSoldier ? InspectedSoldier->Card
+    const auto& C = G.Cards[Inspection.Card != INDEX_NONE ? Inspection.Card
                             : H.Tip < 0 ? H.EditingDeck()[H.Slot] : H.Inspect];
-    const auto Form = InspectedSoldier ? InspectedSoldier->Form : H.InspectingCard() ? H.InspectForm : EUnitForm::Standard;
-    const bool Unlocked = AbilityUnlocked(C, Key, InspectedSoldier ? InspectedSoldier->RosterSide() : 0, Form);
+    const int32 Side = Inspection.Soldier ? Inspection.Soldier->RosterSide() : H.MySide();
+    const bool Unlocked = AbilityUnlocked(C, Key, Side, Inspection.Form, Inspection.Stars);
     FString Name, Body;
     TConstArrayView<FCardLink> Links;
     TConstArrayView<FCardSpan> Spans;
@@ -1196,19 +1360,30 @@ void FPaint::Bubble()
     {
         const auto& Prop = G.Properties[Key];
         const auto DisplayForm = H.InBattle || H.Comparing ? EUnitForm::Standard : H.InspectForm;
-        const FString Value = StatText(Stat(C, Key, DisplayForm), Key);
-        Name = Prop->GetStringField(TEXT("name")) + TEXT("    ") + Value;
-        Body = Prop->GetStringField(TEXT("desc"));
-        if (Key == 8)
+        const FCardAbility* Rule = nullptr;
+        FString Value;
+        if (Key == 2)
         {
-            if (C.Flying)
-            {
-                Name = G.Flight.Name + TEXT("    ") + Value;
-                Body = G.Flight.Detail;
-            }
-            else
-                Body += TEXT("  ·  陆地");
+            const auto Attack = H.InBattle ? BattleAttack(C) :
+                FAttackInfo{C.Spec(C.LobbyForm(DisplayForm)).BasicAttackKind(C.Stars),
+                            StatText(Stat(C, Key, DisplayForm), Key), Paper};
+            Value = Attack.Value;
+            if (Attack.Kind == EDamageKind::Magic)
+                Rule = &G.MagicAttackTip;
+            else if (Attack.Kind == EDamageKind::Siege)
+                Rule = &G.SiegeAttackTip;
         }
+        else
+        {
+            Value = StatText(Stat(C, Key, DisplayForm), Key);
+            if (Key == 8 && C.Flying)
+                Rule = &G.Flight;
+        }
+        Name = Rule ? Rule->Name : Key == 2 ? FString(TEXT("物理攻击")) : Prop->GetStringField(TEXT("name"));
+        Name += TEXT("    ") + Value;
+        Body = Rule ? Rule->Detail : Prop->GetStringField(TEXT("desc"));
+        if (Key == 8 && !C.Flying)
+            Body += TEXT("  ·  陆地");
     }
     else
     {
@@ -1234,6 +1409,12 @@ void FPaint::Bubble()
     // Copy the anchor before adding hit regions, which may reallocate H.Hits.
     FZHit Target = *Anchor;
     FZHit Parent = Target;
+    if (HandBubbleBounds.bIsValid)
+    {
+        // Skill buttons span two columns. Position the tip beside the whole hand bubble.
+        Parent.Min = HandBubbleBounds.Min;
+        Parent.Max = HandBubbleBounds.Max;
+    }
     if (H.TipInlineLink != INDEX_NONE)
     {
         // Anchor horizontally to the word but keep the entire row and its other links visible.
@@ -1267,8 +1448,11 @@ void FPaint::Bubble()
             }
             else
             {
-                X = FMath::Max(14.f, float(Parent.Min.X) - Width - (Depth ? 9 : 20));
+                const float Gap = Depth ? 9 : 20;
+                X = Parent.Min.X >= Width + Gap + 14 ? Parent.Min.X - Width - Gap :
+                    FMath::Min(W - Width - 14, float(Parent.Max.X) + Gap);
                 Y = (Target.Min.Y + Target.Max.Y - Height) * .5;
+                if (HandBubbleBounds.bIsValid) Y = FMath::Min(Y, Bottom - Height);
             }
         }
         else if (Depth > 0 && ((AboveSkills && Above < 14) || (!AboveSkills && Below + Height > B - 14)))
@@ -1287,16 +1471,13 @@ void FPaint::Bubble()
         Hit(X, Y, Width, Height, A::TipBack);
         Parent = H.Hits.Last();
         const int32 Next = H.TipPath.IsValidIndex(Depth) ? H.TipPath[Depth] : INDEX_NONE;
-        const bool LobbyAbility = !H.InBattle && !H.Comparing && Depth == 0 &&
-                                  H.TipInlineLink == INDEX_NONE && Key >= TraitTip;
-        const L BodyInk = LobbyAbility ? (Unlocked ? Green : LockedInk) : Paper;
         float Top = Y + 55;
         for (const auto& Line : Lines)
         {
             float Left = X + (Lines.Num() == 1 ? (Width - Line.Width) * .5f : 18.f);
             for (const auto& Run : Line.Runs)
             {
-                DrawRun(Run, Links, Left, Top, Size, LineH, BodyInk);
+                DrawRun(Run, Links, Left, Top, Size, LineH);
                 if (Next != INDEX_NONE && Next == Run.Link)
                     Target = H.Hits.Last();
                 Left += Run.Width;
@@ -1309,8 +1490,9 @@ void FPaint::Bubble()
     }
 }
 
-void FPaint::StarRow(const FCard& C, bool ShowBadge, float Center, float Y, float Size, float Age)
+void FPaint::StarRow(const FCard& C, bool ShowBadge, float Center, float Y, float Size, float Age, int32 Stars)
 {
+    if (Stars < 0) Stars = C.Stars;
     // Lobby previews keep the saved progress. Battlefield groups follow the spawned form.
     if (ShowBadge)
     {
@@ -1322,7 +1504,7 @@ void FPaint::StarRow(const FCard& C, bool ShowBadge, float Center, float Y, floa
     {
         const float X = Center + (J - 1.5f) * Size * 1.12f;
         const float T = Age - J * StarStepDelay;
-        const bool NewStar = Age >= 0 && J == C.Stars - 1;
+        const bool NewStar = Age >= 0 && J == Stars - 1;
         float Scale = 1, Angle = 0;
         if (NewStar && T > 0)
         {
@@ -1346,13 +1528,13 @@ void FPaint::StarRow(const FCard& C, bool ShowBadge, float Center, float Y, floa
             }
             Sparks(X, Y, Size * 3.35f, Size * 3, T - .2f, 9, true);
         }
-        else if (J < C.Stars && T > 0 && T < .32f)
+        else if (J < Stars && T > 0 && T < .32f)
             Scale += .35f * (EaseOut(Phase(T, .12f)) - EaseInOut(Phase(T - .12f, .2f)));
 
         // Draw the moving star in place of its static sprite.
         const float D = Size * Scale;
         if (D > 0)
-            Art(J < C.Stars && (!NewStar || T > 0) ? TEXT("card_hd/icons/star") : TEXT("card_hd/icons/empty"),
+            Art(J < Stars && (!NewStar || T > 0) ? TEXT("card_hd/icons/star") : TEXT("card_hd/icons/empty"),
                 X - D * .5f, Y - D * .5f, D, D, true, L::White, Angle);
     }
 }
@@ -1558,7 +1740,7 @@ void FPaint::Compare()
         const float Row = Top + RowH * K, CY = Row + RowH * .5;
         const L Color = Same ? Dim : Better ? Green : Red;
         Box(SX, Row, StatW, RowH - 2, K % 2 ? RGB(0x2a223d) : Deep, 4);
-        if (Key == 8)
+        if (Key == 2 || Key == 8)
         {
             Art(StatIcon(Old, Key), SX + StatW * .29, CY - 10, 20, 20);
             Art(StatIcon(Next, Key), SX + StatW * .54, CY - 10, 20, 20);
@@ -1600,7 +1782,7 @@ void FPaint::Compare()
     }
     const float Bottom = Y + Height - (Mobile ? 70 : 78);
     if (!Valid)
-        Text(H.LegendaryLimitText(), Mid, Bottom - 24, 17, Red);
+        Text(H.DeckLimitText(Next.Rank), Mid, Bottom - 24, 17, Red);
     else
         Text(From >= 0 ? TEXT("两张卡牌将互换位置") : TEXT("绿色表示提升，红色表示降低。出兵间隔越短越好。"), Mid,
              Bottom - 24, 16, Dim);
@@ -1617,6 +1799,300 @@ void FPaint::Compare()
     }
 }
 
+#include "ZTowerGuide.inl"
+
+void FPaint::RaceLabel(int32 Id, float X, float Mid, float Width, L Ink)
+{
+    if (Id)
+        Art(FString::Printf(TEXT("card_hd/icons/faction_%d"), Id), X, Mid - 13, 26, 26);
+    else
+        for (int32 I = 0; I < 3; ++I)
+            Box(X + 2 + 4 * I, Mid - 8 + 6 * I, 22 - 8 * I, 3, Blue, 1.5f);
+    Text(Id ? H.CandidateRaces.FindChecked(Id) : TEXT("全部种族"), X + (Width + 32) * .5f, Mid,
+         Mobile ? 16 : 18, Ink, Width - 32);
+}
+
+void FPaint::CandidatePanel(float X, float Y, float Width, int32 Count)
+{
+    const bool AllCards = H.Pane == AZBattleHUD::AllCardsPane;
+    const float Height = B - Y - 14, Mid = Y + 30;
+    // The cool inset and continuous header separate the collection from the gold deck strip.
+    Gradient(X, Y, Width, Height, RGB(0x70d6ef), RGB(0x427fa8), 12);
+    Box(X + 3, Y + 3, Width - 6, Height - 6, RGB(0x0c182c), 9);
+    Gradient(X + 4, Y + 4, Width - 8, 53, RGB(0x204468), RGB(0x152b46), 8);
+    Box(X + 9, Y + 57, Width - 18, 1.5f, RGB(0x376182));
+    Art(TEXT("card_hd/icons/cards"), X + 14, Mid - 16, 32, 32);
+    Text(AllCards ? TEXT("所有卡牌") : H.Pane == 1 ? TEXT("选择换入") : TEXT("备选卡牌"),
+         X + 91, Mid, Mobile ? 18 : 20, RGB(0xc2f6ff), 86);
+
+    float Left = X + (Mobile ? 142 : 154);
+    auto FilterButton = [&](float ButtonW, A Action, int32 Id, bool Active, L Accent)
+    {
+        Hit(Left, Mid - 20, ButtonW, 40, Action, Id);
+        const bool Hover = !H.RaceMenuOpen && H.Hits.Last().Contains(H.Pointer);
+        Box(Left, Mid - 20, ButtonW, 40, Active ? Accent : Hover ? Paper : RGB(0x537698), 7);
+        Gradient(Left + 2, Mid - 18, ButtonW - 4, 36,
+                 Active ? RGB(0x225b79) : Hover ? RGB(0x285071) : RGB(0x213953), RGB(0x0e1a30), 5);
+    };
+    const float RaceW = Mobile ? 158 : 180;
+    const bool Highlight = H.RaceMenuOpen || H.FilterRace;
+    FilterButton(RaceW, A::RaceMenu, 0, Highlight, Blue);
+    RaceLabel(H.FilterRace, Left + 11, Mid, RaceW - 53, Highlight ? Blue : Paper);
+    const float Arrow = Left + RaceW - 20, Dy = H.RaceMenuOpen ? -3 : 3;
+    Box(Arrow - 17, Mid - 11, 1.5f, 22, RGB(0x476e87));
+    TArray<FVector2f> Chevron{{-6*S, -Dy*S}, {0, Dy*S}, {6*S, -Dy*S}};
+    Draw::MakeLines(List, ++Z, Rect(Arrow, Mid, 1, 1), Chevron, ESlateDrawEffect::None, Blue, true, 2.5f*S);
+
+    const float Gap = Mobile ? 12 : 18, TabW = Mobile ? 80 : 100;
+    Box(Left + RaceW + Gap, Mid - 13, 1.5f, 26, RGB(0x507792));
+    Left += RaceW + 2 * Gap;
+    for (int32 I = 1; I <= 4; ++I)
+    {
+        const bool Active = H.FilterRank == I;
+        FilterButton(TabW, A::Rank, I, Active, Grade[I]);
+        Art(FString::Printf(TEXT("card_hd/icons/rank_%d"), I), Left + (Mobile ? 7 : 12), Mid - 12, 24, 24);
+        Text(RankName[I], Left + TabW * .65f, Mid, Mobile ? 15 : 17, Active ? Grade[I] : Paper, TabW - 40);
+        Left += TabW + (Mobile ? 6 : 10);
+    }
+    if (!AllCards)
+    {
+        const bool Paged = Count > H.CandidatePageSize().X * H.CandidatePageSize().Y;
+        const float Right = X + Width - (Paged ? (Mobile ? 118 : 152) : 14);
+        Text(FString::Printf(TEXT("共 %d 张"), Count), Right - 43, Mid, Mobile ? 15 : 17, RGB(0xb1d4e6), 82);
+    }
+}
+
+void FPaint::RaceMenu()
+{
+    const auto* ButtonHit = H.Hits.FindByPredicate([](const FZHit& Region) { return Region.Action == A::RaceMenu; });
+    if (!ButtonHit)
+        return;
+    const float X = ButtonHit->Min.X, Y = ButtonHit->Max.Y + 5, Width = ButtonHit->Max.X - X;
+    const float RowH = Mobile ? 50 : 46, Height = (1 + FMath::Min(5, H.CandidateRaces.Num())) * RowH;
+    // Consume the closing tap even over a draggable card, a deck slot or another control.
+    H.Hits.Reset();
+    Hit(-W, -B, W * 3, B * 3, A::RaceMenu);
+    Box(X - 5, Y - 2, Width + 10, Height + 22, RGB(0x05091b, .64f), 12);
+    Frame(X, Y, Width, Height + 12, RGB(0x101f35), Blue, 8);
+    Hit(X, Y, Width, Height + 12, A::None);
+    auto Option = [&](int32 Id, float Top)
+    {
+        const bool Active = Id == H.FilterRace;
+        Hit(X + 5, Top, Width - 12, RowH, A::Race, Id);
+        const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
+        if (Active || Hover)
+            Box(X + 5, Top + 1, Width - 12, RowH - 2, Active ? RGB(0x205272) : RGB(0x203a55), 5);
+        const float Mid = Top + RowH * .5f;
+        RaceLabel(Id, X + 11, Mid, Width - 53, Active ? Blue : Paper);
+        if (Active)
+        {
+            TArray<FVector2f> Tick{{-7*S, 0}, {-2*S, 5*S}, {7*S, -5*S}};
+            Draw::MakeLines(List, ++Z, Rect(X + Width - 22, Mid, 1, 1), Tick, ESlateDrawEffect::None,
+                            Blue, true, 2.5f*S);
+        }
+    };
+    // Keep the reset option pinned. On open, scroll just enough to show the selected race.
+    Option(0, Y + 6);
+    auto& Scroll = H.RaceOptions;
+    const float ListTop = Y + 6 + RowH, ListHeight = Height - RowH;
+    if (!Scroll.Step && H.FilterRace)
+    {
+        float Bottom = RowH;
+        for (const auto& Race : H.CandidateRaces)
+        {
+            if (Race.Key == H.FilterRace)
+                break;
+            Bottom += RowH;
+        }
+        Scroll.Offset = FMath::Max(0.f, Bottom - ListHeight);
+    }
+    BeginList(Scroll, X + 5, ListTop, Width - 12, ListHeight, RowH, H.CandidateRaces.Num() * RowH);
+    float Top = ListTop - Scroll.Offset;
+    for (const auto& Race : H.CandidateRaces)
+    {
+        if (Top + RowH > Scroll.Bounds.Min.Y && Top < Scroll.Bounds.Max.Y)
+            Option(Race.Key, Top);
+        Top += RowH;
+    }
+    EndList();
+}
+
+void FPaint::BattleLobby(float X, float Y, float Width)
+{
+    const float K = Mobile ? .71f : 1.f, Gap = 15*K, Top = Y + (Mobile ? 51 : 60), End = B - 16;
+    const auto& Deck = H.EditingDeck();
+    const float Step = Width / Deck.Num(), CH = Mobile ? 150 : 202;
+    const float MapY = Top + CH + Gap;
+    for (int32 I = 0; I < Deck.Num(); ++I)
+    {
+        const float Lft = X + Step * I + Gap * .25f;
+        Card(Deck[I], Lft, Top, Step - Gap * .5f, CH, false);
+        Hit(Lft, Top, Step - Gap * .5f, CH, A::Slot, I);
+    }
+    const auto Selected = G.Maps[H.MapIndex];
+    Frame(X, MapY, Width, End - MapY);
+    Text(TEXT("选择战场"), X + 91*K, MapY + 40*K, 26*K, Gold);
+    Text(Selected->GetStringField(TEXT("name")), X + Width - 150*K, MapY + 40*K, 22*K, Green, 255*K);
+    const float Column = (Width - Gap) / 3, CardW = Column - Gap;
+    const float RowH = (End - MapY - 75*K) / FMath::Max(1, FMath::DivideAndRoundUp(G.Maps.Num(), 3));
+    for (int32 I = G.Maps.Num() - 1; I >= 0; --I)
+    {
+        const auto M = G.Maps[I];
+        const int32 Index = G.Maps.Num() - 1 - I;
+        int32 C = M->GetIntegerField(TEXT("cols")), R = M->GetIntegerField(TEXT("rows"));
+        if (!M->GetBoolField(TEXT("horizontal"))) Swap(C, R);
+        const float XX = X + Gap + Column * (Index % 3), YY = MapY + 75*K + (Index / 3) * RowH;
+        const float Height = RowH - Gap, Picture = Height - 75*K;
+        Frame(XX, YY, CardW, Height, Deep, I == H.MapIndex ? Gold : Edge, 9);
+        if (M->GetIntegerField(TEXT("id")) == SunkenPassId)
+            Art(TEXT("textures/sunken_pass/vista"), XX + 9*K, YY + 9*K, CardW - 18*K, Picture);
+        else
+        {
+            const float D = FMath::Min((CardW - 24*K) / (C + .5f), Picture / (R * .59f + .4f));
+            for (int32 RowId = 0; RowId < R; ++RowId)
+                for (int32 ColId = 0; ColId < C; ++ColId)
+                    Art(ColId < C / 2 ? TEXT("textures/pixel45/tiles/px45_tile_blue_a_v1")
+                                      : TEXT("textures/pixel45/tiles/px45_tile_red_a_v1"),
+                        XX + CardW * .5f + (ColId - C * .5f + (RowId & 1) * .5f - .25f) * D,
+                        YY + 9*K + Picture * .5f + (RowId - R * .5f) * D * .59f - D * .13f, D, D * .86f, false);
+        }
+        Button(FString::Printf(TEXT("%s   %d × %d"), *M->GetStringField(TEXT("name")), C, R),
+               XX + 9*K, YY + Height - 57*K, CardW - 18*K, 48*K, A::SelectMap, I, I == H.MapIndex, 21*K);
+        Hit(XX, YY, CardW, Height, A::SelectMap, I);
+    }
+    const float Lft = X + Width + Gap, SideW = W - Lft - 16, Mid = Lft + SideW / 2;
+    Frame(Lft, Y, SideW, End - Y);
+    const float Pad = 19*K;
+    if (HandRules::Enabled)
+    {
+        Text(TEXT("出战装备"), Lft + 93*K, Y + 51*K, 28*K, Gold);
+        EquipmentCards(Lft + Pad, Y + 100*K, SideW - 2*Pad, 460*K, true);
+        // Match the visible troops and equipment when browsing a non-active deck.
+        const auto& Towers = H.TowerPresets[H.Preset];
+        const float TitleY = Y + 610*K, SlotsY = Y + 651*K;
+        const float SlotH = End - 193*K - SlotsY;
+        const float SlotW = (SideW - 2*Pad + Gap) / HandRules::MaxTowerSlots;
+        Text(TEXT("出战防御塔"), Lft + 101*K, TitleY, 26*K, Gold, 170*K);
+        Description(FString::Printf(TEXT("%d / %d"), Towers.Count(), HandRules::MaxTowerSlots),
+                    Lft + SideW - Pad - 35*K, TitleY, 20*K, 68*K);
+        for (int32 I = 0; I < HandRules::MaxTowerSlots; ++I)
+        {
+            const float SX = Lft + Pad + I * SlotW, SW = SlotW - Gap;
+            const int32 Base = G.TowerRoot(Towers.Kinds[I]);
+            Hit(SX, SlotsY, SW, SlotH, A::LobbyTowerSlot, I);
+            const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
+            Frame(SX, SlotsY, SW, SlotH, Deep, Hover ? Gold : Edge, 8*K);
+            if (Base >= 0)
+            {
+                const auto& Tower = G.Towers[Base];
+                Art(TowerIcon(Tower), SX+6*K, SlotsY+7*K, SW-12*K, SlotH-48*K);
+                Text(Tower->GetStringField(TEXT("name")), SX+SW/2, SlotsY+SlotH-23*K, Mobile ? 15 : 19, Paper, SW-8);
+            }
+            else
+            {
+                Text(TEXT("+"), SX+SW/2, SlotsY+SlotH*.39f, 33*K, Dim);
+                Text(TEXT("空位"), SX+SW/2, SlotsY+SlotH-23*K, Mobile ? 15 : 19, Dim, SW-8);
+            }
+        }
+    }
+    else Text(TEXT("建造模式"), Mid, Y + 72*K, 30*K, Gold);
+    Text(FString::Printf(TEXT("出战卡组 %d    %s"), H.ActivePreset + 1, *Selected->GetStringField(TEXT("name"))),
+         Mid, End - 142*K, 22*K, H.ActivePreset == H.Preset ? Paper : Gold, SideW - 2*Pad);
+    Button(TEXT("开始游戏"), Lft + Pad, End - 105*K, SideW - 2*Pad, 82*K, A::Play, 0, false, 29*K, true);
+}
+
+void FPaint::Title()
+{
+    // Widths are limited by both the safe area and the height of the illustration.
+    struct FTitleLayout
+    {
+        FString Folder;
+        float LogoMaxW, LogoMaxH, LogoRise;
+        float ButtonMaxW, ButtonMaxH, ButtonDrop;
+    };
+    static const FTitleLayout Layouts[] = {
+        {TEXT("common/title"),       .57f, .90f, .26f, .25f, .35f, .335f},
+        {TEXT("common/title/dusk"),  .50f, .72f, .23f, .32f, .46f, .360f},
+        {TEXT("common/title/abyss"), .56f, .76f, .32f, .26f, .35f, .360f}
+    };
+    static_assert(UE_ARRAY_COUNT(Layouts) == int32(EZTitleArt::Count));
+    const auto& Layout = Layouts[int32(H.TitleArt)];
+    const bool Dusk = H.TitleArt == EZTitleArt::Dusk, Abyss = H.TitleArt == EZTitleArt::Abyss;
+    // A centered crop of the wide illustration would cut through both faces on a tablet.
+    const bool TabletArt = Abyss && H.Screen.X < H.Screen.Y * 1.56;
+    const FString ScenePath = Layout.Folder / (TabletArt ? TEXT("duel_tablet") : TEXT("duel"));
+    const FString LogoPath = Layout.Folder / TEXT("logo");
+    const FString EnterPath = Layout.Folder / TEXT("enter");
+    // Cover the entire viewport. Keep the foreground controls in the safe design area.
+    const FVector2D View = H.Screen / H.Ratio;
+    const FVector2D Center = (H.Screen * .5 - H.Origin) / H.Ratio;
+    Box(Center.X - View.X * .5, Center.Y - View.Y * .5, View.X, View.Y, Deep);
+    if (auto* Scene = H.Image(ScenePath))
+    {
+        const FVector2D Size(Scene->GetSizeX(), Scene->GetSizeY());
+        const FVector2D Cover = Size * (View / Size).GetMax();
+        const float Shift = Abyss ? (Cover.Y - View.Y) * .08f : 0.f;
+        Art(ScenePath, Center.X - Cover.X * .5, Center.Y - Cover.Y * .5 - Shift, Cover.X, Cover.Y, false);
+    }
+
+    // Use the extra height on tablets to keep the logo above the castle and the button below the river.
+    const float StageH = FMath::Clamp(float(View.Y / View.X) * W, B, W * .75f);
+    const float Mid = W * .5f;
+    const float LogoW = FMath::Min(W * Layout.LogoMaxW, StageH * Layout.LogoMaxH);
+    const float LogoH = LogoW / 3;
+    float LogoRise = TabletArt ? .285f : Layout.LogoRise;
+    if (Abyss && View.X > 2 * View.Y)
+        LogoRise += .015f;
+    const float Top = B * .5f - StageH * LogoRise - LogoH * .5f;
+    const float Left = Mid - LogoW * .5f;
+    if (H.Image(LogoPath))
+    {
+        Art(LogoPath, Left, Top, LogoW, LogoH);
+        if (Dusk)
+        {
+            // Only the engraved star on the divider catches the light.
+            Sparks(Mid, Top + LogoH * .875f, 0, 0, FMath::Fmod(H.Clock, 5.f), 1, true, {.75f, LogoW * .014f, 0});
+        }
+        else
+        {
+            // Star positions are relative to each logo's transparent canvas.
+            const FVector2f ClassicStars[] = {{.070f,.183f}, {.313f,.167f}, {.586f,.135f}, {.943f,.145f}, {.500f,.833f}};
+            const FVector2f AbyssStars[] = {{.129f,.096f}, {.369f,.100f}, {.686f,.114f}, {.950f,.104f}, {.500f,.854f}};
+            const auto& Stars = Abyss ? AbyssStars : ClassicStars;
+            const float Delays[] = {0, 3.65f, 3.3f, 2.95f, 1.75f};
+            for (int32 I = 0; I < UE_ARRAY_COUNT(Delays); ++I)
+            {
+                Sparks(Left + Stars[I].X * LogoW, Top + Stars[I].Y * LogoH, 0, 0, FMath::Fmod(H.Clock + Delays[I], 4.f),
+                       1, true, {.55f, LogoW * .026f, 0});
+            }
+        }
+    }
+    else
+        Text(TEXT("闪闪争霸"), Mid, Top + LogoH * .5f, B * .16f, Gold, LogoW, true, {1, 1}, 5);
+
+    const float Y = B * .5f + StageH * Layout.ButtonDrop;
+    const float Width = FMath::Min(W * Layout.ButtonMaxW, StageH * Layout.ButtonMaxH);
+    // The red plaque has transparent padding above and below the visible rim.
+    const float Height = Dusk ? Width * (Mobile ? .225f : .18f) : Width / 3;
+    const float X = Mid - Width * .5f, Y0 = Y - Height * .5f;
+    if (H.Image(EnterPath))
+    {
+        Hit(X, Y0, Width, Height, A::Roster, AZBattleHUD::BattleLobby);
+        const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
+        const float Scale = H.PressingTitleButton() ? .94f : Hover ? 1.045f : 1.f;
+        const float ArtW = Width * Scale, ArtH = ArtW / 3;
+        Art(EnterPath, Mid - ArtW * .5f, Y - ArtH * .5f, ArtW, ArtH);
+    }
+    else
+        Button(TEXT("进入游戏"), X, Y0, Width, Height, A::Roster, AZBattleHUD::BattleLobby, false, B * .05f, true);
+
+    static const FString Version = GConfig->GetStr(TEXT("/Script/EngineSettings.GeneralProjectSettings"),
+                                                   TEXT("ProjectVersion"), GGameIni);
+    if (!Version.IsEmpty())
+        Text(TEXT("v") + Version, Mid, B * .5f + StageH * .45f, StageH * .021f,
+             Dusk ? RGB(0xd6c7aa) : RGB(0xd3e5fb), Width, true);
+}
+
 void FPaint::Lobby()
 {
     Box(-W, -B, W * 3, B * 3, Deep);
@@ -1624,11 +2100,11 @@ void FPaint::Lobby()
     float Header = Mobile ? 55 : 66, Rail = Mobile ? 95 : 203;
     Gradient(0, 0, W, Header, RGB(0x2c2441), Deep);
     Box(0, Header - 1, W, 2, Edge);
-    Text(Mobile ? TEXT("小小争霸") : TEXT("小小争霸  ·  指挥大厅"), Mobile ? 60 : 199, Header / 2, Mobile ? 21 : 29,
+    Text(Mobile ? TEXT("闪闪争霸") : TEXT("闪闪争霸  ·  指挥大厅"), Mobile ? 60 : 199, Header / 2, Mobile ? 21 : 29,
          Gold);
     const auto& Deck = H.EditingDeck();
-    Text(FString::Printf(TEXT("出战卡组  %d"), H.ActivePreset + 1), Mobile ? 715 : 1240, Header * .5, Mobile ? 16 : 18,
-         Green);
+    if (H.Pane != AZBattleHUD::EquipmentPane)
+        Text(FString::Printf(TEXT("出战卡组  %d"), H.ActivePreset + 1), Mobile ? 715 : 1240, Header * .5, Mobile ? 16 : 18, Green);
     auto Wallet = G.Data->GetObjectField(TEXT("wallet"));
     float StartX = W - (Mobile ? 210 : 286);
     for (int32 J = 0; J < 2; ++J)
@@ -1641,7 +2117,9 @@ void FPaint::Lobby()
     }
     if (H.HasReplay && !H.Online())
         Button(TEXT("上局回放"), Mobile ? 505 : 865, 8, Mobile ? 116 : 154, Header - 16, A::Replay, 0, false, Mobile ? 16 : 19);
-    Button(TEXT("开始对战"), StartX, 8, W - StartX - 14, Header - 16, A::Play, 0, false, Mobile ? 17 : 21, true);
+    if (H.Pane != AZBattleHUD::BattleLobby)
+        Button(TEXT("战场大厅"), StartX, 8, W - StartX - 14, Header - 16, A::Roster,
+               AZBattleHUD::BattleLobby, false, Mobile ? 17 : 21, true);
     Box(0, Header + 1, Rail, B - Header - 1, RGB(0x181326));
     Box(Rail, Header, 1, B - Header, Edge);
     const bool AllCards = H.Pane == AZBattleHUD::AllCardsPane;
@@ -1651,18 +2129,29 @@ void FPaint::Lobby()
         const bool On = H.Pane == Pane || (Pane == 0 && H.Pane == 1);
         Frame(10, NavY, Rail - 20, Mobile ? 80 : 60, On ? Raised : Panel, On ? Gold : Panel);
         Art(Icon, (Mobile ? 48 : 46) - Size / 2, NavY + (Mobile ? 26 : 30) - Size / 2, Size, Size);
-        Text(Title, Mobile ? 47 : 128, NavY + (Mobile ? 60 : 30), Mobile ? 14 : 19, On ? Gold : Paper);
+        Text(Title, Mobile ? 47 : 128, NavY + (Mobile ? 60 : 30), Mobile ? 14 : 19, On ? Gold : Paper,
+             Mobile ? 65 : 116);
         Hit(10, NavY, Rail - 20, Mobile ? 80 : 60, A::Roster, Pane);
         NavY += Mobile ? 95 : 78;
     };
+    Nav(AZBattleHUD::BattleLobby, TEXT("战场大厅"), TEXT("card_hd/icons/battle"));
     Nav(0, TEXT("卡牌军团"), TEXT("card_hd/icons/cards"));
-    if (Mobile)
-        Nav(AZBattleHUD::AllCardsPane, TEXT("所有卡牌"), TEXT("card_hd/icons/property_3"));
-    Nav(4, TEXT("战场大厅"), TEXT("card_hd/icons/battle"));
-    Nav(2, TEXT("防御塔"), TEXT("buildings/abbey/watch"), 35);
+    Nav(AZBattleHUD::AllCardsPane, TEXT("所有卡牌"), TEXT("card_hd/icons/property_3"));
+    if (HandRules::Enabled)
+    {
+        Nav(AZBattleHUD::EquipmentPane, TEXT("装备卡牌"), TEXT("card_hd/icons/skill_castle_shield"), 38);
+        Nav(AZBattleHUD::SpecialPane, TEXT("特殊卡牌池"), TEXT("card_hd/icons/skill_meteor"), 38);
+    }
+    Nav(2, TEXT("防御塔"), TEXT("buildings/abbey/tower_110"), 39);
     Nav(3, TEXT("羁绊图鉴"), TEXT("card_hd/icons/faction_2"), 35);
     const float X = Mobile ? 108 : 219, End = Mobile ? 970 : 1410, Y = Mobile ? 60 : 80, Width = End - X;
-    if (!Mobile)
+    if (H.Pane == AZBattleHUD::EquipmentPane)
+    {
+        EquipmentCollection(X, Y, W - X - 16, B - Y - 16);
+        return;
+    }
+    const bool ShowDeck = H.Pane == 0 || (!Mobile && (H.Pane == 1 || H.Pane == 3));
+    if (!Mobile && ShowDeck)
         Frame(X, Y, Width, 249, Panel, RGB(0xbb9441));
     Text(TEXT("我的卡组"), X + 57, Y + 25, 18, Gold);
     for (int32 I = 0; I < 3; ++I)
@@ -1674,90 +2163,92 @@ void FPaint::Lobby()
         Text(TEXT("当前出战"), X + 332, Y + 25, 17, Green);
     else
         Button(TEXT("设为出战"), X + 268, Y + 6, 127, 38, A::SetActive, 0, false, 17, true);
+    if (H.Pane == AZBattleHUD::BattleLobby)
+    {
+        BattleLobby(X, Y, Width);
+        return;
+    }
+    if (H.Pane == AZBattleHUD::SpecialPane)
+    {
+        SpecialCollection(X, Y, W - X - 16);
+        return;
+    }
+    if (H.Pane == 2)
+    {
+        TowerGuide(X, Y, W - X - 16);
+        return;
+    }
     if (H.Pane == 1)
         Text(FString::Printf(TEXT("选择兵种替换 %d 号位 · %s"), H.Slot + 1, *G.Cards[Deck[H.Slot]].DisplayName()),
              X + (Mobile ? 535 : 700), Y + 25, 17, Gold, Mobile ? 259 : 530);
-    if (!Mobile || H.Pane == 0)
+    else if (HandRules::Enabled && H.Pane == 0 && G.Cards.IsValidIndex(H.Inspect))
+        DrawPreview(G.Cards[H.Inspect], X + 406, Y, Width - 419);
+    if (ShowDeck)
     {
-        for (int32 I = 0; I < 8; ++I)
+        const int32 Columns = Mobile ? FMath::DivideAndRoundUp(Deck.Num(), 2) : Deck.Num();
+        const float Gap = Mobile ? 9 : 10, Margin = Mobile ? 0 : 14;
+        const float StripWidth = !Mobile && !HandRules::Enabled ? 1168 - X : Width;
+        const float Step = (StripWidth - 2 * Margin + Gap) / Columns;
+        const float CW = Step - Gap, CH = Mobile ? 274 : 181;
+        for (int32 I = 0; I < Deck.Num(); ++I)
         {
-            float Lft = Mobile ? X + (I % 4) * 217 : X + 14 + I * 117, Top = Mobile ? 108 + (I / 4) * 283 : 134;
-            float CW = Mobile ? 208 : 109, CH = Mobile ? 274 : 181;
+            const float Lft = X + Margin + (I % Columns) * Step;
+            const float Top = Mobile ? 108 + (I / Columns) * (CH + Gap) : 134;
             Card(Deck[I], Lft, Top, CW, CH, H.Slot == I, ECardView::Deck, I);
             Hit(Lft, Top, CW, CH, A::Slot, I);
         }
         float Tx = Mobile ? 108 : 1168, Ty = Mobile ? 675 : 134;
-        Frame(Tx, Ty, Mobile ? 862 : 228, Mobile ? 61 : 181, Deep);
-        Text(TEXT("防御塔"), Tx + 47, Ty + (Mobile ? 30 : 22), 16, Gold);
-        int32 K = 0;
-        for (auto& T : G.Towers)
-            if (T->GetIntegerField(TEXT("level")) == 1)
-            {
-                float Lft = Tx + (Mobile ? 108 + K * 148 : 12 + K * 71);
-                Art(TowerIcon(T), Lft, Ty + (Mobile ? 7 : 54), Mobile ? 46 : 60, Mobile ? 46 : 63);
-                Text(T->GetStringField(TEXT("name")), Lft + (Mobile ? 80 : 29), Ty + (Mobile ? 30 : 143), 15, Paper,
-                     66);
-                ++K;
-            }
-        Hit(Tx, Ty, Mobile ? 862 : 228, Mobile ? 61 : 181, A::TowerList);
+        if (!HandRules::Enabled)
+        {
+            Frame(Tx, Ty, Mobile ? 862 : 228, Mobile ? 61 : 181, Deep);
+            Text(TEXT("防御塔"), Tx + 47, Ty + (Mobile ? 30 : 22), 16, Gold);
+            int32 K = 0;
+            for (auto& T : G.Towers)
+                if (T->GetIntegerField(TEXT("level")) == 1)
+                {
+                    const float CellW = (Mobile ? 572.f : 214.f) / FMath::Max(G.TowerRoutes.Num(), 1);
+                    float Lft = Tx + (Mobile ? 99.f : 7.f) + K * CellW;
+                    Art(TowerIcon(T), Lft, Ty + (Mobile ? 7 : 54), Mobile ? 40 : CellW-4, Mobile ? 46 : 63);
+                    Text(T->GetStringField(TEXT("name")), Lft + (Mobile ? 75 : (CellW-4)*.5f), Ty + (Mobile ? 30 : 127), 15, Paper,
+                         Mobile ? 67 : CellW-4);
+                    ++K;
+                }
+            Hit(Tx, Ty, Mobile ? 862 : 228, Mobile ? 61 : 181, A::TowerList);
+        }
+        if (Mobile && HandRules::Enabled)
+            Text(H.DeckLimitText(), Tx + 335, Ty + 30, 17, Dim);
         if (Mobile)
             Button(TEXT("羁绊图鉴"), Tx + 675, Ty + 9, 168, 43, A::Bonds);
     }
 
     if (AllCards || H.Pane == 1 || (!Mobile && H.Pane == 0))
     {
-        const int32 Cols = Mobile ? AZBattleHUD::MobileCardColumns : 6, RowStep = Mobile ? 278 : 304;
-        const float Y0 = Mobile ? 109 : 343, Step = (Width - 24) / Cols;
-        Frame(X, Y0, Width, B - Y0 - 14);
-        Text(AllCards ? TEXT("所有卡牌") : H.Pane == 1 ? TEXT("选择换入") : TEXT("备选卡牌"),
-             X + 65, Y0 + 29, 19, Gold);
-        float Left = X + 122;
-        auto Filter = [&](const TCHAR* Title, A Action, int32 Id, bool Active)
-        {
-            const bool All = Action == A::Race && !Id;
-            const float TabW = All ? (Mobile ? 110 : 132) : (Mobile ? 76 : 92);
-            const float Mid = Y0 + 29, IconX = Left + (Mobile ? 7 : 11);
-            Button({}, Left, Y0 + 9, TabW, 40, Action, Id, Active);
-            if (All)
-            {
-                Art(TEXT("card_hd/icons/faction_1"), IconX, Mid - 13, 20, 22);
-                Art(TEXT("card_hd/icons/faction_2"), IconX + 12, Mid - 8, 20, 22);
-            }
-            else
-            {
-                const FString Icon = Action == A::Race ? FString::Printf(TEXT("card_hd/icons/faction_%d"), Id)
-                                                        : FString::Printf(TEXT("card_hd/icons/rank_%d"), Id);
-                Art(Icon, IconX, Mid - 12, 24, 24);
-            }
-            const float TextLeft = IconX + (All ? 35 : 28);
-            Text(Title, (TextLeft + Left + TabW - 5) * .5, Mid, Mobile ? 15 : 17, Active ? Gold : Paper,
-                 Left + TabW - TextLeft - 5);
-            Left += TabW + (Mobile ? 5 : 8);
-        };
-        Filter(TEXT("全部种族"), A::Race, 0, H.FilterRace == 0);
-        Filter(TEXT("人族"), A::Race, 1, H.FilterRace == 1);
-        Filter(TEXT("亡灵"), A::Race, 2, H.FilterRace == 2);
-        Left += Mobile ? 7 : 14;
-        for (int32 I = 1; I <= 4; ++I)
-            Filter(RankName[I], A::Rank, I, H.FilterRank == I);
+        const FIntPoint PageSize = H.CandidatePageSize();
+        const int32 Cols = PageSize.X, RowStep = Mobile ? 278 : AllCards ? 286 : 304;
+        const float Y0 = Mobile ? 109 : AllCards ? 134 : 343, Step = (Width - 24) / Cols;
         const auto Ordered = H.CandidateCards();
+        const int32 SelectedCard = H.SwapCandidate != INDEX_NONE ? H.SwapCandidate : H.Inspect;
+        CandidatePanel(X, Y0, Width, Ordered.Num());
         if (AllCards)
-            Text(FString::Printf(TEXT("%d / %d 张"), Ordered.Num(), G.Cards.Num()), End - 64, Y + 25, 17, Dim);
+            Text(FString::Printf(TEXT("%d / %d 张"), Ordered.Num(), G.PlayerCardCount), End - 64, Y + 25, 17, Dim);
         auto& Scroll = H.Candidates;
         const int32 Rows = FMath::DivideAndRoundUp(Ordered.Num(), Cols);
-        const int32 ViewHeight = RowStep * 2;
-        BeginList(Scroll, X + 6, Y0 + 51, Width - 16, ViewHeight, RowStep * .25f, Rows * RowStep);
+        const int32 ViewHeight = RowStep * PageSize.Y;
+        const float ListTop = Y0 + 62;
+        BeginList(Scroll, X + 6, ListTop, Width - 16, ViewHeight, RowStep * .25f, Rows * RowStep);
+        if (Ordered.IsEmpty())
+            Text(TEXT("暂无符合条件的卡牌"), X + Width * .5f, ListTop + ViewHeight * .5f, 20, Dim);
         for (int32 J = 0; J < Ordered.Num(); ++J)
         {
-            const float YY = Y0 + 57 + J / Cols * RowStep - Scroll.Offset;
-            const float CW = Step - 10, CH = Mobile ? 266 : 287;
+            const float YY = ListTop + 6 + J / Cols * RowStep - Scroll.Offset;
+            const float CW = Step - 10, CH = RowStep - (Mobile ? 12 : 17);
             if (YY + CH + 6 <= Scroll.Bounds.Min.Y || YY - 6 >= Scroll.Bounds.Max.Y)
                 continue;
             const float XX = X + 15 + J % Cols * Step;
             const int32 Id = Ordered[J];
             const bool InDeck = Deck.Contains(Id);
             // A second copy of a desktop deck card shares its selection, but only the slot plays promotion effects.
-            Card(Id, XX, YY, CW, CH, Id == H.Inspect, InDeck && !Mobile ? ECardView::DeckCopy : ECardView::Candidate);
+            Card(Id, XX, YY, CW, CH, Id == SelectedCard, InDeck && ShowDeck ? ECardView::DeckCopy : ECardView::Candidate);
             if (InDeck)
             {
                 if (!AllCards)
@@ -1770,40 +2261,22 @@ void FPaint::Lobby()
         EndList();
         if (Scroll.MaxOffset > 0)
         {
-            // The last jump may overlap the previous page to keep both rows filled.
-            const int32 Pages = FMath::DivideAndRoundUp(Rows, 2);
+            // The last jump may overlap the previous page to keep all visible rows filled.
+            const int32 Pages = FMath::DivideAndRoundUp(Rows, PageSize.Y);
             const int32 TopRow = FMath::RoundToInt(Scroll.Offset / RowStep);
-            const int32 Page = TopRow == Rows - 2 ? Pages - 1 : TopRow / 2;
+            const int32 Page = TopRow == Rows - PageSize.Y ? Pages - 1 : TopRow / PageSize.Y;
             const float PageW = Mobile ? 98 : 125;
-            Button(FString::Printf(TEXT("%d / %d    ›"), Page + 1, Pages), End - PageW - 14, Y0 + 9, PageW, 40,
+            Button(FString::Printf(TEXT("%d / %d    ›"), Page + 1, Pages), End - PageW - 14, Y0 + 10, PageW, 40,
                    A::More, (Page + 1) % Pages * ViewHeight);
         }
-        if (!Mobile)
-            Text(H.LegendaryLimitText() + TEXT("，其他品阶不限。"), X + Width * .5, 1030, 17, Dim);
+        if (!Mobile || AllCards)
+            Text(H.DeckLimitText(), X + (AllCards ? Width * .61f : Width * .5f), AllCards ? Y + 25 : 1030,
+                 17, Dim, Mobile ? 247 : 460);
     }
     else if (H.Pane != 0)
     {
         float Top = Mobile ? 120 : 345;
         Frame(X, Top, Width, B - Top - 14);
-        if (H.Pane == 2)
-        {
-            int32 J = 0;
-            for (auto& T : G.Towers)
-            {
-                float CW = (Width - 30) / 3, CH = Mobile ? 106 : 124, XX = X + 15 + CW * (J / 5),
-                      YY = Top + 18 + CH * (J % 5);
-                Frame(XX, YY, CW - 8, CH - 6, Deep);
-                Art(TowerIcon(T), XX + 6, YY + 12, 72, 72);
-                Text(T->GetStringField(TEXT("name")), XX + CW * .61, YY + 25, 19, Gold);
-                Text(FString::Printf(TEXT("Lv.%d    金币 %d"), T->GetIntegerField(TEXT("level")),
-                                     T->GetIntegerField(TEXT("price"))),
-                     XX + CW * .61, YY + 53, 16, Paper);
-                Text(FString::Printf(TEXT("攻击 %d    射程 %.1f"), T->GetIntegerField(TEXT("atk")),
-                                     T->GetNumberField(TEXT("range"))),
-                     XX + CW * .61, YY + 80, 15, Dim);
-                ++J;
-            }
-        }
         if (H.Pane == 3)
         {
             float RowY = Top + 36;
@@ -1826,40 +2299,6 @@ void FPaint::Lobby()
                           Width - 104, 20, 4, Paper);
                 Text(TEXT("配置预览   ·   金框为阵容内兵种"), X + Width * .5, RowY + 459, 16, Dim);
                 RowY += 520;
-            }
-        }
-        if (H.Pane == 4)
-        {
-            // Five playable entries fit in two rows on both screen layouts.
-            const float Column = Width / 3.f;
-            const float CardW = Column - 24;
-            int32 K = 0;
-            for (int32 I = G.Maps.Num() - 1; I >= 0; --I)
-            {
-                auto M = G.Maps[I];
-                if (!G.CanSelectMap(I, Mobile))
-                    continue;
-                int32 C = M->GetIntegerField(TEXT("cols")), R = M->GetIntegerField(TEXT("rows"));
-                if (!M->GetBoolField(TEXT("horizontal")))
-                    Swap(C, R);
-                const float XX = X + Column * (K % 3) + 12, YY = Top + 16 + (K / 3) * 282;
-                Frame(XX, YY, CardW, 266, Deep, I == H.MapIndex ? Gold : Edge);
-                if (M->GetIntegerField(TEXT("id")) == SunkenPassId)
-                    Art(TEXT("textures/sunken_pass/vista"), XX + 9, YY + 9, CardW - 18, 192);
-                else
-                {
-                    const float D = FMath::Min((CardW - 24) / (C + .5f), 177.f / (R * .59f));
-                    for (int32 RowId = 0; RowId < R; ++RowId)
-                        for (int32 ColId = 0; ColId < C; ++ColId)
-                            Art(ColId < C / 2 ? TEXT("textures/pixel45/tiles/px45_tile_blue_a_v1")
-                                              : TEXT("textures/pixel45/tiles/px45_tile_red_a_v1"),
-                                XX + CardW * .5f + (ColId - C * .5 + (RowId & 1) * .5 - .25) * D,
-                                YY + 101 + (RowId - R * .5) * D * .59, D, D * .86, false);
-                }
-                Button(FString::Printf(TEXT("%s   %d × %d"), *M->GetStringField(TEXT("name")), C, R), XX + 9, YY + 210,
-                       CardW - 18, 45, A::SelectMap, I, I == H.MapIndex);
-                Hit(XX + 9, YY + 9, CardW - 18, 192, A::SelectMap, I);
-                ++K;
             }
         }
     }
@@ -1917,7 +2356,11 @@ void FPaint::BuildingLabel(FVector2D Center, const FString& Name, bool Enemy, fl
     const float Unit = Size / 14.f;
     const float Prefix = 16 * Unit;
     const float NameWidth = Text(Name, Center.X + Prefix * .5f, Center.Y, Size, Tint, Width - Prefix, true);
-    const float X = Center.X - (NameWidth + Prefix) * .5f, Y = Center.Y;
+    BuildingFlag(Center.X - (NameWidth + Prefix) * .5f, Center.Y, Enemy, Unit);
+}
+
+void FPaint::BuildingFlag(float X, float Y, bool Enemy, float Unit)
+{
     Box(X, Y - 8 * Unit, 4 * Unit, 16 * Unit, Deep);
     Box(X + Unit, Y - 7 * Unit, 2 * Unit, 14 * Unit, Gold);
 
@@ -1937,27 +2380,68 @@ void FPaint::BuildingLabel(FVector2D Center, const FString& Name, bool Enemy, fl
     Draw::MakeCustomVerts(List, ++Z, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
 }
 
-void FPaint::CampStatus(FVector2D Center, int32 Cell)
+void FPaint::CampStatus(FVector2D Foot, int32 Cell, float Width)
 {
     const auto& T = G.Tiles[Cell];
     const auto& Card = G.Cards[T.Card];
-    const int32 Alive = CampCounts[Cell];
-    const float FontSize = Mobile ? 14.f : 12.f;
-    if (Alive >= Card.Cap)
+    const auto Form = T.CampForm();
+    const bool Advanced = Form == EUnitForm::Advanced;
+    const bool Temporary = T.TemporaryCamp();
+    const float Scale = FMath::Min(Mobile ? 1.1f : 1.f, Width / 88.f);
+    const float Left = Foot.X - 44 * Scale;
+    const float Y = Foot.Y;
+    // Keep the camp's identity and form on one line, even on a crowded row.
+    Frame(Left, Y - 11 * Scale, 88 * Scale, 22 * Scale, RGB(0x151124, .85f),
+          Cell == H.Selected ? Gold : Deep, 7 * Scale);
+    BuildingFlag(Left + 4 * Scale, Y, T.Side != 0, Scale);
+    const auto* Motion = Card.Motion(T.Side, Form);
+    const FString Icon = Temporary && !G.IsPlayerCard(T.Card) ? G.HandConfig.Specials[T.CampRule].Icon :
+                         Motion ? Motion->Poses[0][0].Key : BattleIdle(Card.Portrait(false, T.Side, Form), 0);
+    // Light backing keeps dark silhouettes legible at the smallest zoom.
+    Box(Left + 19.5f * Scale, Y - 9.5f * Scale, 19 * Scale, 19 * Scale,
+        T.Side ? RGB(0xe8a8b7) : RGB(0x98c9ed), 9.5f * Scale);
+    Art(Icon, Left + 19 * Scale, Y - 10 * Scale, 20 * Scale, 20 * Scale);
+    StarRow(Card, Advanced, Left + 62 * Scale, Y, 10 * Scale, -1,
+            Temporary ? T.CampStars : Card.BattleStars(T.Side, Form));
+    if (H.ChoosingSite || (!Temporary && T.Side != H.MySide())) return;
+
+    const FVector2D Center = Foot + FVector2D(0, 21 * Scale);
+    const float FontSize = (Mobile ? 14.f : 12.f) * Scale;
+    const float Gap = 3.f * Scale;
+    if (Temporary)
     {
-        Text(TEXT("满员"), Center.X, Center.Y, FontSize, Gold, 0, true);
+        const auto& Spec = Card.Spec(Form);
+        const int32 Age = G.Tick - T.BuiltTick;
+        const int32 Interval = Spec.SpawnTicks();
+        const int32 Seconds = (T.CampEnd(Spec) - G.Tick + BattleTime::Hz - 1) / BattleTime::Hz;
+        const float Radius = 8.5f * Scale;
+        L Tint = Gold;
+        const auto& Play = G.Hands[T.Side].LastSpecial;
+        if (T.CampRefreshedUntil != INDEX_NONE && Play.Hits &&
+            G.HandConfig.Specials[Play.Special].Effect == ESpecialEffect::RefreshBuildings)
+        {
+            const float Time = (G.Tick - Play.Tick) * BattleTime::Seconds + H.Accumulator;
+            Tint = FMath::Lerp(Green, Gold, Phase(Time, .8f));
+            Sparks(Center.X, Center.Y, 24 * Scale, 10 * Scale, Time, 6, true, {.55f, 3 * Scale, 5});
+        }
+        const float Digits = Text(FString::FromInt(Seconds), Center.X, Center.Y, FontSize, Tint, 0, true);
+        const float OffsetX = Digits * .5f + Gap + Radius;
+        Art(TEXT("card_hd/icons/property_9"), Center.X - OffsetX - Radius, Center.Y - Radius, 2 * Radius, 2 * Radius);
+        ProgressDial(Center + FVector2D(OffsetX, 0), Radius,
+            Phase(Age % Interval + H.Accumulator * BattleTime::Hz, Interval), Blue, Deep);
         return;
     }
-
-    const float Spawn = Card.Spec(T.CampForm()).Spawn;
-    const bool Counting = G.Tick >= 0 && T.Timer < Spawn;
-    const float Radius = Mobile ? 10.f : 9.f;
-    constexpr float Gap = 3.f;
+    const int32 Alive = CampCounts[Cell];
+    const bool Full = Alive >= Card.Cap;
+    const float Spawn = Card.Spec(Form).Spawn;
+    const bool Counting = !Full && G.Tick >= 0 && T.Timer < Spawn;
+    const float Radius = 9.f * Scale;
     // Center the count and dial as one line, using the rendered text width.
     const float X = Center.X - (Counting ? Radius + Gap * .5f : 0.f);
-    const float Width = Text(FString::Printf(TEXT("%d/%d"), Alive, Card.Cap), X, Center.Y, FontSize, Blue, 0, true);
+    const float CountWidth = Text(FString::Printf(TEXT("%d/%d"), Alive, Card.Cap), X, Center.Y, FontSize,
+                                  Full ? Gold : Blue, 0, true);
     if (Counting)
-        ProgressDial(Center + FVector2D((Width + Gap) * .5f, 0), Radius,
+        ProgressDial(Center + FVector2D((CountWidth + Gap) * .5f, 0), Radius,
                      Phase(T.Timer + H.Accumulator, Spawn), RGB(0xe8a531), Deep);
 }
 
@@ -2009,6 +2493,7 @@ void FPaint::Overlay()
     auto& Table = *H.Table;
     auto Project = [&](FVector Position) { return (Table.ProjectAt(Position) - H.Origin) / H.Ratio; };
     const auto Bounds = BoardBounds(H);
+    FBox2D AttackBounds(ForceInit), AuraBounds(ForceInit);
     auto Visible = [&](FVector2D P) { return Bounds.IsInside(P); };
     auto Bar = [&](FVector2D Point, float Width, float Ratio, bool Enemy)
     {
@@ -2028,42 +2513,65 @@ void FPaint::Overlay()
         if (Rule)
         {
             // Outline the exact set of in-range cells using the combat distance metric.
-            const float Range = Rule->GetNumberField(TEXT("range"));
-            const auto Color = T.Side ? RGB(0xf66086, .8) : RGB(0x57dfff, .8);
-            int32 Layer = ++Z;
-            for (int32 Cell = 0; Cell < G.Tiles.Num(); ++Cell)
+            const auto* Guard = G.TowerGuard(T);
+            const float Range = Guard ? G.AttackRange(*Guard) : Rule->GetNumberField(TEXT("range"));
+            const bool Beam = T.Site == ESite::Tower && G.TowerStats[T.Tower].Skill(3024);
+            const int32 Aura = G.TowerAuraRadius(T);
+            const auto AttackColor = Beam ? RGB(0xffb054) : T.Side ? Red : Blue;
+            auto Outline = [&](bool IsAura)
             {
-                if (G.Distance(H.Selected, Cell) > Range)
-                    continue;
-                const FVector Center = Table.Centers[Cell];
-                for (int32 K = 0; K < 6; ++K)
+                auto Covers = [&](int32 Cell)
                 {
-                    auto V1 = Table.Corner(K), V2 = Table.Corner(K + 1);
-                    auto Across = Center + V1 + V2;
-                    bool Inside = G.Tiles[Cell].Adjacent.ContainsByPredicate(
-                        [&](int32 N)
-                        {
-                            return (Table.Centers[N] - Across).SizeSquared2D() < 1 &&
-                                   G.Distance(H.Selected, N) <= Range;
-                        });
-                    if (Inside)
-                        continue;
-                    TArray<FVector2f> Points = {FVector2f(Offset + Project(Center + V1) * S),
-                                                FVector2f(Offset + Project(Center + V2) * S)};
-                    Draw::MakeLines(List, Layer, Geo.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true,
-                                    1.5f);
+                    if (IsAura) return G.Distance(H.Selected, Cell) <= Aura;
+                    return Beam ? G.LaserCovers(H.Selected, Cell) : G.Distance(H.Selected, Cell) <= Range;
+                };
+                const int32 Layer = ++Z;
+                for (int32 Cell = 0; Cell < G.Tiles.Num(); ++Cell)
+                {
+                    if (!Covers(Cell)) continue;
+                    const FVector Center = Table.Centers[Cell];
+                    for (int32 K = 0; K < 6; ++K)
+                    {
+                        const auto V1 = Table.Corner(K), V2 = Table.Corner(K + 1);
+                        const auto Across = Center + V1 + V2;
+                        if (G.Tiles[Cell].Adjacent.ContainsByPredicate([&](int32 N)
+                            { return (Table.Centers[N] - Across).SizeSquared2D() < 1 && Covers(N); }))
+                            continue;
+                        const auto P1 = Project(Center + V1), P2 = Project(Center + V2);
+                        auto& Boundary = IsAura ? AuraBounds : AttackBounds;
+                        Boundary += P1;
+                        Boundary += P2;
+                        TArray<FVector2f> Points = {FVector2f(Offset + P1 * S), FVector2f(Offset + P2 * S)};
+                        // Dashes keep both boundaries visible where they share a map edge.
+                        if (IsAura)
+                            Draw::MakeDashedLines(List, Layer, Geo.ToPaintGeometry(), MoveTemp(Points),
+                                ESlateDrawEffect::None, Gold, 2.5f, FMath::Max(5.f, 8.f * Pixels));
+                        else
+                            Draw::MakeLines(List, Layer, Geo.ToPaintGeometry(), MoveTemp(Points),
+                                ESlateDrawEffect::None, AttackColor.CopyWithNewOpacity(.9f), true, 1.7f);
+                    }
                 }
-            }
+            };
+            Outline(false);
+            if (Aura >= 0) Outline(true);
         }
     }
+    const int32 NowMs = G.Tick * BattleTime::Ms + FMath::RoundToInt(H.Accumulator * 1000);
     for (auto& Item : Table.Buildings)
     {
         auto& T = G.Tiles[Item.Id];
         auto Foot = Project(Item.Foot);
         if (!Visible(Foot))
             continue;
+        const bool Camp = T.Site == ESite::Camp;
+        const float Width = FMath::Clamp(Table.ScaleAt(Item.Foot) / H.Ratio * 96, 51.f, 104.f);
         if (H.ChoosingSite)
         {
+            if (Camp)
+            {
+                CampStatus(Foot, Item.Id, Width);
+                continue;
+            }
             FString Label = SiteName(G, T, H.MySide());
             if (T.Site == ESite::Mine && T.Level > 1)
                 Label += FString::Printf(TEXT(" Lv%d"), T.Level);
@@ -2072,25 +2580,60 @@ void FPaint::Overlay()
         }
         bool Castle = T.Site == ESite::Castle, Compact = H.Overview && !Castle;
         auto Top = Project(Item.Head);
-        if (Castle || T.HP + Item.PendingDamage < T.MaxHP)
-            Bar(Top, Castle ? 63 : 40, (T.HP + Item.PendingDamage) / T.MaxHP, T.Side == 1);
+        if (const auto* Guard = G.TowerGuard(T))
+        {
+            const float Body = G.Cards[Guard->Card].BattleScale(T.Side, Guard->Form);
+            Top = Project(Item.Head + (Item.Head - Item.Foot) * (.57 * Body));
+        }
+        // During emergence the top HUD still shows both castle bars. Keep the
+        // local duplicate and income numbers out of the soldiers' flight path.
+        const bool ExitOpen = Castle && G.Teleports.ContainsByPredicate([&](const FTeleport& Event)
+        {
+            const int32 Age = NowMs - Event.Tick * BattleTime::Ms;
+            return Event.GateHome == Item.Id && Age >= HomeGate::ExitStart && Age < HomeGate::ExitEnd;
+        });
+        const ETowerPhase Beam = T.Site == ESite::Tower ? G.LaserPhase(Item.Id) : ETowerPhase::Idle;
+        const bool Cycling = Beam != ETowerPhase::Idle;
+        if (!ExitOpen && (Castle || T.HP + Item.PendingDamage < T.MaxHP))
+            Bar(Top - FVector2D(0, Cycling ? 10 : 0), Castle ? 63 : 40, (T.HP + Item.PendingDamage) / T.MaxHP, T.Side == 1);
+        if (Cycling && Visible(Top))
+        {
+            // The same simulation clock drives the beam and both teams' progress bars.
+            const float Progress = G.LaserProgress(Item.Id);
+            const float Fraction = Beam == ETowerPhase::Firing ? 1.f - Progress : Progress;
+            const float Span = FMath::Clamp(Width * .82f, 48.f, 78.f);
+            const float Left = Top.X - Span * .5f;
+            const L Ink = Beam == ETowerPhase::Charging ? RGB(0xffcd50) :
+                          Beam == ETowerPhase::Firing ? RGB(0xff644a) : RGB(0x84b7dd);
+            Box(Left - 2, Top.Y - 5, Span + 4, 10, RGB(0x090c17), 3);
+            Box(Left, Top.Y - 3, Span, 6, RGB(0x3d3a49), 2);
+            Box(Left, Top.Y - 3, Span * Fraction, 6, Ink, 2);
+            if (Fraction * Span > 2)
+                Box(Left + Span * Fraction - 2, Top.Y - 3, 2, 6, Paper);
+            if (!Compact || Item.Id == H.Selected)
+                Text(FString::Printf(TEXT("%s %.1fs"), LaserLabel(Beam),
+                     G.LaserRemaining(Item.Id) * BattleTime::Step), Top.X, Top.Y - 23, Mobile ? 14 : 13, Ink, 86, true);
+        }
         if (T.Side == H.MySide() && T.Income > 0)
         {
             ProgressDial(Foot + FVector2D(0, Compact && Item.Id != H.Selected ? 0 : 21), Mobile ? 12.f : 11.f,
                          IncomeProgress(T), RGB(0x181326), RGB(0x78541e));
             if (T.PaidTick != INDEX_NONE && G.Tick - T.PaidTick < BattleTime::FromTenths(8))
-                FloatingNumber((Foot + Top) * .5 - FVector2D(0, 12), FString::Printf(TEXT("+%d"), T.PaidGold),
+                FloatingNumber(ExitOpen ? Foot + FVector2D(58, 29) : (Foot + Top) * .5 - FVector2D(0, 12),
+                               FString::Printf(TEXT("+%d"), T.PaidGold),
                                (G.Tick - T.PaidTick) * BattleTime::Seconds + H.Accumulator, RGB(0xffd84a), false);
         }
         if (!Compact || Item.Id == H.Selected)
         {
-            FString Label = SiteName(G, T, H.MySide());
-            if (T.Level > 1)
-                Label += FString::Printf(TEXT(" Lv%d"), T.Level);
-            const float Width = FMath::Clamp(Table.ScaleAt(Item.Foot) / H.Ratio * 96, 51.f, 104.f);
-            BuildingLabel(Foot, Label, T.Side != 0, Mobile ? 15 : 14, Width, Item.Id == H.Selected ? Gold : Paper);
-            if (T.Side == H.MySide() && T.Site == ESite::Camp)
-                CampStatus(Foot + FVector2D(0, 19), Item.Id);
+            if (Camp)
+                CampStatus(Foot, Item.Id, Width);
+            else
+            {
+                FString Label = SiteName(G, T, H.MySide());
+                if (T.Level > 1)
+                    Label += FString::Printf(TEXT(" Lv%d"), T.Level);
+                BuildingLabel(Foot, Label, T.Side != 0, Mobile ? 15 : 14, Width, Item.Id == H.Selected ? Gold : Paper);
+            }
         }
         // Keep the tile tappable while the building rises from the ground.
         const auto Center = Project(Table.Centers[Item.Id]);
@@ -2102,19 +2645,71 @@ void FPaint::Overlay()
         if (Foot.Y > Top.Y)
             Hit(Foot.X - 21, Top.Y + 8, 42, Foot.Y - Top.Y, A::Select, Item.Id);
     }
+    // Keep the final number for the first flash of the blast, without extending the debuff.
+    TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<4>> Detonating;
+    for (const auto& Hit : G.Impacts)
+        if (Hit.MageHit == EMageHit::YomiBlast && NowMs >= Hit.ContactMs() && NowMs - Hit.ContactMs() < 230)
+            Detonating.Add(Hit.Target);
+    const auto* FireRule = Detonating.IsEmpty() ? nullptr :
+        G.Cards.FindByPredicate([](const FCard& C) { return C.Oni.Enabled(); });
+    const auto* FireBadge = G.Buffs.Find(111);
     TMap<int32, FVector2D, TInlineSetAllocator<16>> AboveBuffs;
-    for (auto& Item : Table.Units)
+    struct FStatusAnchor
     {
-        const auto& U = G.Army[Item.Id];
-        auto Top = Project(Item.StatusHead);
+        const FUnitLabel* Label;
+        FVector2D Top;
+        int32 Stacks;
+        bool Burst;
+    };
+    TArray<FStatusAnchor, TInlineAllocator<64>> Heads;
+    int32 FireCount = 0;
+    for (const auto& Item : Table.Units)
+    {
+        const auto Top = Project(Item.StatusHead);
         if (!Visible(Top))
             continue;
+        const auto& U = G.Army[Item.Id];
+        if (U.TeleportedAt >= 0 && G.Teleports.ContainsByPredicate([&](const FTeleport& Event)
+        {
+            return Event.Gate >= 0 && Event.Target == U.Serial && Event.Tick == U.TeleportedAt &&
+                   HomeGate::SoldierAge(NowMs - Event.Tick * BattleTime::Ms, U.Serial) < HomeGate::JumpStart;
+        })) continue;
+        const int32 Active = U.VisibleMarks(G.Tick, NowMs).Stacks;
+        const bool Burst = !Active && FireRule && Detonating.Contains(U.Serial);
+        const int32 Stacks = Burst ? FireRule->Oni.MaxStacks : Active;
+        Heads.Add({&Item, Top, Stacks, Burst});
+        FireCount += Stacks > 0;
+    }
+    // Lay out the nearest row first. Multiple victims in one cell share very little screen space.
+    TArray<FBox2D, TInlineAllocator<16>> FireRows;
+    TMap<int32, double, TInlineSetAllocator<8>> FireCeiling;
+    if (FireCount > 1)
+    {
+        Heads.Sort([](const FStatusAnchor& A, const FStatusAnchor& B)
+            { return A.Top.Y != B.Top.Y ? A.Top.Y > B.Top.Y : A.Label->Id < B.Label->Id; });
+        // Rear health bars may sit directly across the front soldier's count.
+        for (const auto& Head : Heads)
+        {
+            const auto& U = G.Army[Head.Label->Id];
+            const bool Shield = U.Ward.Active(G.Tick);
+            if (!Shield && !U.ShowHealth(G.Tick)) continue;
+            const float Half = (Mobile ? 14.5f : 12.5f) * Table.March[Head.Label->Id].FormScale + 1;
+            FireRows.Emplace(Head.Top - FVector2D(Half, Shield ? 8 : 3), Head.Top + FVector2D(Half, 4));
+        }
+    }
+    for (const auto& Head : Heads)
+    {
+        const auto& Item = *Head.Label;
+        const auto& U = G.Army[Item.Id];
+        auto Top = Head.Top;
+        const int32 Layers = Head.Stacks;
+        const bool Burst = Head.Burst;
         const float MaxHP = G.MaxHP(U);
         // BattleView.syncHpBarVisibility keeps the team HP bar visible for the full ward lifetime.
         const float WardFraction = U.Ward.Fraction(G.Tick);
         const bool Health = WardFraction > 0 || (U.ShowHealth(G.Tick) && (Item.PendingDamage == 0 || U.HP + Item.PendingDamage < MaxHP));
         const float BarWidth = (Mobile ? 29.f : 25.f) * Table.March[Item.Id].FormScale;
-        if (Health)
+        if (Health && !U.OnTower())
             Bar(Top, BarWidth, (U.HP + Item.PendingDamage) / MaxHP, U.Side == 1);
         if (WardFraction > 0)
         {
@@ -2127,19 +2722,52 @@ void FPaint::Overlay()
         }
 
         // Icons are independent of the health timer. Reserve space only for loaded sprites.
-        auto Icons = G.BuffIcons(U);
-        Icons.RemoveAll([&](const FBuffDisplay* Buff) { return !H.Image(Buff->Sprite); });
-        if (!Icons.IsEmpty())
+        auto Icons = G.BuffIcons(U, NowMs);
+        Icons.RemoveAll([&](const FBuffDisplay* Buff) { return Buff == FireBadge || !H.Image(Buff->Sprite); });
+        if (!Icons.IsEmpty() || Layers > 0)
         {
             const float Size = FMath::Clamp(18.f * Table.ScaleAt(Item.StatusHead) / H.Ratio, Mobile ? 15.f : 13.f, 32.f);
             const float Step = Size + 2;
-            Top.Y -= Size + (Health ? 6 : 2);
+            const float Row = Layers > 0 ? FMath::Max(Size, 24.f) : Size;
+            const float BadgeW = Layers > 0 ? Row * (Layers < 10 ? 2.35f : 2.9f) : 0.f;
+            const float RowWidth = Icons.Num() * Step + (Layers ? BadgeW : -2.f);
+            const float StartX = Top.X - RowWidth * .5f;
+            Top.Y -= Row + (Health ? 6 : 2);
+            if (Layers && FireCount > 1)
+            {
+                FBox2D Area({StartX, Top.Y}, {StartX + RowWidth, Top.Y + Row});
+                for (int32 J = 0; J < FireRows.Num(); ++J)
+                {
+                    const auto& Other = FireRows[J];
+                    if (!Area.Intersect(Other)) continue;
+                    Area.Max.Y = Other.Min.Y - 2;
+                    Area.Min.Y = Area.Max.Y - Row;
+                    J = -1; // Also check rows lifted by a different overlap.
+                }
+                Top.Y = Area.Min.Y;
+                FireRows.Add(Area);
+                auto& Ceiling = FireCeiling.FindOrAdd(U.Cell, Area.Min.Y);
+                Ceiling = FMath::Min(Ceiling, Area.Min.Y);
+            }
             for (int32 J = 0; J < Icons.Num(); ++J)
             {
-                const float Left = Top.X + (J - .5f * (Icons.Num() - 1)) * Step - Size / 2;
-                Art(Icons[J]->Sprite, Left, Top.Y, Size, Size);
-                if (Icons[J] == G.Buffs.Find(113))
-                    Text(FString::FromInt(U.Mage.Marks(G.Tick)), Left + Size, Top.Y + Size * .7f, 12, Gold);
+                const float Left = StartX + J * Step;
+                const float Y = Top.Y + (Row - Size) * .5f;
+                Art(Icons[J]->Sprite, Left, Y, Size, Size);
+                const int32 Count = Icons[J] == G.Buffs.Find(112) ? U.Oni.Stacks(G.Tick) :
+                                    Icons[J] == G.Buffs.Find(113) ? U.Mage.Marks(G.Tick) : 0;
+                if (Count)
+                    Text(FString::FromInt(Count), Left + Size, Y + Size * .7f, 12, Gold);
+            }
+            if (Layers)
+            {
+                const float Left = StartX + Icons.Num() * Step;
+                Frame(Left, Top.Y, BadgeW, Row, Burst ? RGB(0x802d99) : RGB(0x190d28, .94f),
+                      Burst ? RGB(0xffedb0) : RGB(0xb56ee8), Row * .34f);
+                if (FireBadge)
+                    Art(FireBadge->Sprite, Left + 1, Top.Y, Row, Row);
+                Text(FString::Printf(TEXT("×%d"), Layers), Left + (BadgeW + Row) * .5f - 1,
+                     Top.Y + Row * .48f, Row * .83f, Burst ? RGB(0xffeb99) : RGB(0xfcefff), BadgeW - Row - 3, true);
             }
             // Start numbers above the actual row, including the selection arrow at play zoom.
             if (!G.Impacts.IsEmpty())
@@ -2156,6 +2784,25 @@ void FPaint::Overlay()
             Draw::MakeLines(List, ++Z, Geo.ToPaintGeometry(), Arrow, ESlateDrawEffect::None, Deep, true, 7 * S);
             Draw::MakeLines(List, ++Z, Geo.ToPaintGeometry(), Arrow, ESlateDrawEffect::None, Gold, true, 4 * S);
         }
+    }
+    for (const auto& Zone : G.HandZones)
+    {
+        const auto Point = Project(Table.Centers[Zone.Cell]);
+        if (!Visible(Point)) continue;
+        const bool Totem = Zone.Effect == ESpecialEffect::Totem;
+        const float Size = FMath::Clamp(Table.ScaleAt(Table.Centers[Zone.Cell]) / H.Ratio * 70, 40.f, 91.f);
+        const float Left = Point.X - Size * .5f, Top = Point.Y - Size * .91f;
+        const L Tint = Zone.Side != H.MySide() ? Red : Totem ? Green : Gold;
+        const float Age = (G.Tick - Zone.Start) * BattleTime::Seconds + H.Accumulator;
+        const float Pulse = FMath::Frac(Age);
+        const float Glow = Size * (1.08f + Pulse * .42f);
+        Art(TEXT("card_hd/icons/skill_burst"), Point.X - Glow / 2, Top + (Size - Glow) / 2,
+            Glow, Glow, true, Tint.CopyWithNewOpacity(.78f - Pulse * .55f));
+        Art(Totem ? TEXT("card_hd/icons/skill_totem") : TEXT("card_hd/icons/skill_decoy"), Left, Top, Size, Size);
+        const int32 Seconds = FMath::DivideAndRoundUp(Zone.End - G.Tick, BattleTime::Hz);
+        Frame(Point.X - 37, Point.Y + 3, 74, 21, Deep, Tint, 6);
+        Text(FString::Printf(TEXT("%s %ds"), Totem ? TEXT("治疗") : TEXT("嘲讽"), Seconds),
+             Point.X, Point.Y + 13, 14, Tint, 70);
     }
     // Only icons, prices and their hit regions belong above the standees.
     for (const auto& Marker : H.BuildMarkers)
@@ -2183,33 +2830,37 @@ void FPaint::Overlay()
         const float Tap = FMath::Max(Height, Mobile ? 44.f : 32.f);
         Hit(Left, Screen.Y - Tap / 2, Width, Tap, A::Build, I);
     }
-    const int32 NowMs = G.Tick * BattleTime::Ms + FMath::RoundToInt(H.Accumulator * 1000);
     TSet<int32> Seen;
     // Draw criticals last. A later normal hit in the same hex must not hide a critical.
     for (const auto& E : G.Impacts)
-        if (E.Critical && NowMs >= E.ContactMs())
+        if (E.Critical && E.HasDamageNumber() && NowMs >= E.ContactMs())
             Seen.Add(E.To);
     int32 Normals = 0;
     for (int32 I = G.Impacts.Num() - 1; I >= 0 && Normals < (Mobile ? 5 : 12); --I)
     {
         auto& E = G.Impacts[I];
-        if (E.Amount <= 0 || NowMs < E.ContactMs() || Seen.Contains(E.To))
+        if (!E.HasDamageNumber() || NowMs < E.ContactMs() || Seen.Contains(E.To))
             continue;
         const auto* Anchor = AboveBuffs.Find(E.Target);
-        const auto Pt = Anchor ? *Anchor : Project(Table.ImpactPoint(E)) - FVector2D(0, 26);
+        auto Pt = Anchor ? *Anchor : Project(Table.ImpactPoint(E)) - FVector2D(0, 26);
+        if (const auto* Ceiling = FireCeiling.Find(E.To))
+            Pt.Y = FMath::Min(Pt.Y, *Ceiling - 17);
         if (!Visible(Pt))
             continue;
         Seen.Add(E.To);
         ++Normals;
-        const L Ink = E.MageHit == EMageHit::BatSwarm ? RGB(0xff526b) :
-                      E.MageHit == EMageHit::Infection ? RGB(0xe1a2ff) : E.Terrain == 101 ? RGB(0xacff57) :
+        const L Ink = E.MageHit == EMageHit::YomiBlast || E.MageHit == EMageHit::BlinkSlash ? RGB(0xf2c6ff) :
+                      E.MageHit == EMageHit::Yomi || E.MageHit == EMageHit::Awakening ? RGB(0xcd87ff) :
+                      E.MageHit == EMageHit::BatSwarm ? RGB(0xff526b) :
+                      E.MageHit == EMageHit::Infection ? RGB(0xe1a2ff) :
+                      E.MageHit == EMageHit::PoisonBlast || E.MageHit == EMageHit::Poison || E.Terrain == 101 ? RGB(0xacff57) :
                       E.Terrain == 103 || E.MageHit != EMageHit::None ? RGB(0xff9944) : Paper;
         FloatingNumber(Pt, FString::Printf(TEXT("-%d"), FMath::Max(1, FMath::RoundToInt(E.Amount))),
                        (NowMs - E.ContactMs()) * .001f, Ink, false);
     }
     for (const auto& E : G.Impacts)
     {
-        if (!E.Critical || NowMs < E.ContactMs())
+        if (!E.Critical || !E.HasDamageNumber() || NowMs < E.ContactMs())
             continue;
         auto Pt = Project(Table.ImpactPoint(E));
         Pt += FVector2D((E.Lane % 2 ? -1 : 1) * ((E.Lane + 1) / 2) * 26, -8 * E.Lane);
@@ -2223,73 +2874,123 @@ void FPaint::Overlay()
     const auto& T = G.Tiles[H.Selected];
     if (T.Side != H.MySide())
         return;
-    struct FChoice
-    {
-        int32 Branch, Price;
-        FString Name;
-    };
-    TArray<FChoice, TInlineAllocator<2>> Choices;
+    const bool Tower = T.Site == ESite::Tower && !T.Garrisoned();
+    TArray<FRow, TInlineAllocator<3>> Choices;
     const auto Camp = G.CampUpgrade(T);
-    if (Camp.Price > 0)
-        Choices.Add({0, Camp.Price, {}});
-    if (T.Site == ESite::Mine && T.Level == 1)
-        Choices.Add({0, G.Mines[1]->GetIntegerField(TEXT("price")), {}});
-    if (T.Site == ESite::Tower)
-        for (int32 I : {0, 1, 2})
+    const int32 Price = T.Site == ESite::Mine && T.Level == 1 ? G.MineUpgradePrice() : Camp.Price;
+    if (Tower)
+    {
+        if (T.Level == 3)
         {
-            int32 Id = G.NextTower(T.Tower, I);
-            if (Id >= 0)
-                Choices.Add({I, G.Towers[Id]->GetIntegerField(TEXT("price")), G.Towers[Id]->GetStringField(TEXT("name"))});
+            for (const auto& Route : G.TowerRoutes)
+                if (Route.Third == T.Tower)
+                    for (int32 Index : Route.Branches) Choices.Add(G.Towers[Index]);
         }
-    if (Choices.IsEmpty())
+        else if (const int32 Next = G.NextTower(T.Tower, 0); Next >= 0)
+            Choices.Add(G.Towers[Next]);
+    }
+    if (Tower ? Choices.IsEmpty() : Price <= 0)
         return;
 
     const auto Anchor = Project(Table.Centers[H.Selected]);
     if (!Visible(Anchor))
         return;
-    const float Width = Choices.Num() > 1 ? 326.f : 224.f;
-    const float Height = 90.f;
+    const bool Fork = Choices.Num() > 1;
     const float Limit = Mobile ? 955.f : Bounds.Max.X - 8;
+    const float Width = Tower ? (Fork ? FMath::Min(246.f * Choices.Num(), Limit - 8) : 272.f) : 224.f;
+    const float Height = Tower ? 120.f : 90.f;
     const float Left = FMath::Clamp(float(Anchor.X) - Width / 2, 8.f, Limit - Width);
-    const bool Above = Anchor.Y >= 112 + Height + 90;
-    const float Top = Above ? Anchor.Y - Height - 90 : Anchor.Y + 53;
+    // Leave the outlines unobstructed when there is room. At close zoom prioritize the aura.
+    double Upper = Anchor.Y - Height - 90, Lower = Anchor.Y + 53;
+    for (const FBox2D* Boundary : {&AuraBounds, &AttackBounds})
+    {
+        if (!Boundary->bIsValid) continue;
+        const double Up = FMath::Min(Upper, Boundary->Min.Y - Height - 16);
+        const double Down = FMath::Max(Lower, Boundary->Max.Y + 16);
+        if (Up >= 112 || Down + Height <= Bounds.Max.Y - 8)
+        {
+            Upper = Up;
+            Lower = Down;
+        }
+    }
+    const bool Above = Upper >= 112;
+    const float Top = Above ? Upper : Lower;
     const float Tip = FMath::Clamp(float(Anchor.X), Left + 14, Left + Width - 14);
     for (int32 I = 0; I < 10; ++I)
         Box(Tip - 10 + I, Above ? Top + Height + I : Top - I - 1, 20 - 2 * I, 1, Gold);
     Frame(Left, Top, Width, Height, Panel, Gold);
     Hit(Left, Top, Width, Height, A::None);
+    if (Tower)
+    {
+        const float Gap = 8, ButtonY = Top + 72;
+        const float Column = (Width - Gap) / Choices.Num() - Gap;
+        for (int32 I = 0; I < Choices.Num(); ++I)
+        {
+            const auto& Next = Choices[I];
+            const bool Laser = Next->GetIntegerField(TEXT("id")) == 242;
+            const float X = Left + Gap + (Column + Gap) * I, LabelX = X + (Column + 62) / 2;
+            if (I) Box(X - Gap / 2, Top + 10, 1, 52, Edge);
+            Art(TowerIcon(Next), X + 4, Top + 5, 62, 62);
+            Text(Next->GetStringField(TEXT("name")), LabelX, Top + 23, 18, Paper, Column - 76);
+            Text(Laser ? TEXT("整排贯穿 · 会误伤") : Next->GetStringField(TEXT("tag")),
+                 LabelX, Top + 49, 14, Laser ? RGB(0xff9a78) : Blue, Column - 76);
+
+            const int32 Cost = Next->GetIntegerField(TEXT("price"));
+            const bool Affordable = G.Gold[H.MySide()] >= Cost;
+            Button({}, X, ButtonY, Column, 40, A::Improve, Next->GetIntegerField(TEXT("branch")), false, 16, Affordable);
+            Text(FString::Printf(TEXT("升级 %d 金"), Cost), X + Column / 2, ButtonY + 20,
+                 17, Affordable ? Deep : RGB(0xff5252), Column - 10);
+        }
+        return;
+    }
     Text(FString::Printf(TEXT("升级%s？"), *SiteName(G, T, H.MySide())), Left + Width / 2 - 18, Top + 21, 17, Gold, Width - 62);
     Button(TEXT("取消"), Left + Width - 55, Top + 5, 49, 32, A::Close, 0, false, 14);
-    const float Step = (Width - 14) / Choices.Num();
-    for (int32 I = 0; I < Choices.Num(); ++I)
+    if (Camp.LockedReason)
     {
-        const auto& Item = Choices[I];
-        const float X = Left + 9 + Step * I;
-        if (Camp.LockedReason)
-        {
-            Frame(X, Top + 41, Step - 4, 41, Deep);
-            Text(Camp.LockedReason, X + (Step - 4) / 2, Top + 61.5f, 16, Dim);
-            continue;
-        }
-        const FString Name = Choices.Num() > 1 ? Item.Name : FString(TEXT("确认升级"));
-        const bool Affordable = G.Gold[H.MySide()] >= Item.Price;
-        Button(TEXT(""), X, Top + 41, Step - 4, 41, A::Improve, Item.Branch, false, 16, Affordable);
-        ColoredLine({{Name, Affordable ? Deep : Paper},
-                     {FString::Printf(TEXT("%d 金"), Item.Price), Affordable ? Deep : RGB(0xff5252)}},
-                    X + (Step - 4) / 2, Top + 61.5f, 16, Step - 13);
+        Frame(Left + 9, Top + 41, Width - 18, 41, Deep);
+        Text(Camp.LockedReason, Left + Width / 2, Top + 61.5f, 16, Dim);
+        return;
     }
+    const bool Affordable = G.Gold[H.MySide()] >= Price;
+    Button({}, Left + 9, Top + 41, Width - 18, 41, A::Improve, 0, false, 16, Affordable);
+    ColoredLine({{TEXT("确认升级"), Affordable ? Deep : Paper},
+                 {FString::Printf(TEXT("%d 金"), Price), Affordable ? Deep : RGB(0xff5252)}},
+                Left + Width / 2, Top + 61.5f, 16, Width - 27);
+}
+
+FPaint::FAttackInfo FPaint::BattleAttack(const FCard& Card) const
+{
+    const auto* U = Inspection.Soldier;
+    const auto Form = U ? U->Form : Card.BattleForm(H.MySide(), Inspection.Form);
+    const auto& Spec = Card.Spec(Form);
+    const int32 Stars = Inspection.Stars;
+    const bool Charged = U && Spec.Charged(U->ChargeTicks);
+    const auto Auras = U ? G.Auras(*U) : FBattle::FAuras{};
+    const bool Boosted = U && (Auras.AttackMultiplier() > 1 || U->Knight.Bonus(G.Tick) > 0 ||
+                               (U->Oni.Stacks(G.Tick) && Spec.Oni.AttackBonus > 0));
+    const float Mul = U ? U->AttackMul(G.Tick) : 1.f;
+    const int32 Side = G.IsPlayerCard(Inspection.Card) ? H.MySide() : NeutralSide;
+    const float Power = U ? G.EffectiveAttack(*U, Auras, Charged, 0) : Spec.AttackPower(Stars) * G.PowerScale(Side, Card.RaceId);
+    return {U ? G.AttackKind(*U) : Spec.BasicAttackKind(Stars), FString::Printf(TEXT("%g"), Power),
+            Mul < 1 ? Red : Charged || Boosted ? Green : Paper};
 }
 
 void FPaint::SoldierInfo(float X, float Y, float Width, float Height)
 {
-    const auto* U = InspectedSoldier;
-    const int32 Side = U ? U->Side : H.MySide();
-    const auto Form = U ? U->Form : H.InspectForm;
-    const auto& Card = G.Cards[U ? U->Card : H.Inspect];
+    const auto* U = Inspection.Soldier;
+    const auto* Item = Inspection.HandCard;
+    // A neutral camp belongs to the player, but its recruits never inherit player equipment.
+    const int32 Side = U ? U->Side : G.IsPlayerCard(Inspection.Card) ? H.MySide() : NeutralSide;
+    const auto Form = Inspection.Form;
+    const auto& Card = G.Cards[Inspection.Card];
     const int32 RosterSide = U ? U->RosterSide() : Side;
-    const int32 Stars = Card.BattleStars(RosterSide, Form);
+    const int32 Stars = Inspection.Stars;
     const auto& C = Card.Spec(Card.UsesPromotion() ? Card.BattleForm(Side, Form) : Form);
-    const L Team = Side ? Red : Blue;
+    const bool Guard = Item ? G.IsArrowTower(*Item) : U && U->OnTower();
+    const int32 Bonus = U ? U->TowerBonus : Guard ? G.HandConfig.Specials[Item->Special].Params[0] : 0;
+    const float UnitHP = Guard ? G.HandConfig.GuardHP :
+        U ? G.MaxHP(*U) : C.MaxHP(Stars) * G.HealthScale(Side, Card.RaceId);
+    const L Team = Side == NeutralSide ? Gold : Side ? Red : Blue;
     if (U)
         Button(TEXT("定位士兵"), X + Width - 156, Y + 5, 85, 30, A::LocateSoldier, U->Serial, false, 14);
     if (H.InspectingCard())
@@ -2299,43 +3000,65 @@ void FPaint::SoldierInfo(float X, float Y, float Width, float Height)
         if (Camp != INDEX_NONE)
             Button(TEXT("前往兵营"), X + Width - (U ? 247 : 156), Y + 5, 85, 30, A::Follow, Camp, false, 14);
     }
-    Unit(Card, X + 10, Y + 42, 68, 66, EUnitView::Animated, Side, Form);
+    const bool ShowStars = Item || (U && U->HandStars >= 0);
+    Unit(Card, X + 10, Y + 42, 68, ShowStars ? 56 : 66, EUnitView::Animated, Side, Form);
+    if (ShowStars) StarRow(Card, Form == EUnitForm::Advanced, X + 44, Y + 103, 13, -1, Stars);
     const float Center = X + (Width + 70) * .5f;
-    Text(Card.BattleName(Side, Form) + TEXT("   ") + Card.Race + TEXT(" ") + Card.Job,
+    Text(Card.BattleName(Side, Form) + TEXT("   ") + (U && U->Raised() ? FString(TEXT("亡灵")) : Card.Race) + TEXT(" ") + Card.Job,
          Center, Y + 55, 17, Grade[Card.Rank], Width - 90);
     if (U)
     {
-        Text(FString::Printf(TEXT("生命  %d / %d"), FMath::CeilToInt(U->HP), FMath::CeilToInt(C.MaxHP(Stars))), Center, Y + 81, 16, Paper);
+        Text(FString::Printf(TEXT("生命  %d / %d"), FMath::CeilToInt(U->HP), FMath::CeilToInt(UnitHP)), Center, Y + 81, 16, Paper);
         Box(Center - 104, Y + 96, 208, 6, Deep, 3);
-        Box(Center - 104, Y + 96, 208 * FMath::Clamp(U->HP / C.MaxHP(Stars), 0.f, 1.f), 6, Team, 3);
+        Box(Center - 104, Y + 96, 208 * FMath::Clamp(U->HP / UnitHP, 0.f, 1.f), 6, Team, 3);
+    }
+    else if (Item)
+    {
+        Description(FString::Printf(TEXT("生命 %g    出牌 %d 金"), UnitHP, G.HandCost(H.MySide(), Item->Token)),
+                    Center, Y + 79, 16, Width - 90);
+        FString Info;
+        if (Guard)
+            Info = FString::Printf(TEXT("射程+%d  ·  免疫异常状态"), Bonus);
+        else if (Item->IsBuilding())
+        {
+            const auto& Camp = Card.Spec(Form);
+            Info = FString::Printf(TEXT("兵营 %g 秒  ·  每 %g 秒出兵"),
+                Camp.CampDuration * BattleTime::Step, Camp.SpawnTicks() * BattleTime::Step);
+        }
+        else
+            Info = FString(RankName[Card.Rank]) + TEXT("  ·  ") +
+                (Item->Advanced() ? FString(TEXT("已突破")) : FString::Printf(TEXT("%d 星"), Stars));
+        Description(Info, Center, Y + 100, 14, Width - 90);
     }
     else
     {
-        Text(FString::Printf(TEXT("生命  %g"), C.MaxHP(Stars)), Center, Y + 79, 16, Paper);
-        Text(FString::Printf(TEXT("出兵 %.1f 秒    单营上限 %d"), C.Spawn, Card.Cap), Center, Y + 100, 14, Dim);
+        Text(FString::Printf(TEXT("生命  %g"), UnitHP), Center, Y + 79, 16, Paper);
+        Text(G.HandMode ? FString::Printf(TEXT("出牌 %d 金  ·  局内星级独立"), G.HandConfig.Cost[Card.Rank - 1]) :
+             FString::Printf(TEXT("出兵 %.1f 秒    单营上限 %d"), C.Spawn, Card.Cap), Center, Y + 100, 14, Dim);
     }
 
-    const float Rate = U ? G.AttackRate(*U) : 1.f;
+    const float Rate = U ? G.AttackRate(*U) : Guard ? G.HornAttackRate(Side) : 1.f;
     const bool Charged = U && C.Charged(U->ChargeTicks);
-    const float Move = U ? G.MoveRate(*U) : C.MoveScale(Stars);
+    const float Move = U ? G.MoveRate(*U) : C.MoveScale(Stars) * G.EquipmentMove(Side, Card.RaceId, C.Speed);
     const float Col = (Width - 16) / 3;
     const float Step = Mobile ? 22 : 24;
-    auto StatCell = [&](int32 Index, const FString& Label, L Ink = Paper)
+    auto StatCell = [&](int32 Index, const FString& Label, L Ink = L::White)
     {
-        Text(Label, X + 8 + (Index % 3 + .5f) * Col, Y + 124 + (Index / 3) * Step, 14, Ink, Col - 4);
+        Text(Label, X + 8 + (Index % 3 + .5f) * Col, Y + 124 + (Index / 3) * Step, 14, Item ? L::White : Ink, Col - 4);
     };
-    const float Aura = U ? G.ArcaneAura(*U) : 0.f;
-    const float AttackMul = U ? U->AttackMul(G.Tick) : 1.f;
-    StatCell(0, FString::Printf(TEXT("攻击 %g"), C.AttackPower(Stars, Charged) * (1 + Aura) * AttackMul),
-             AttackMul < 1 ? Red : Charged || Aura > 0 ? Green : Paper);
+    const auto Attack = BattleAttack(Card);
+    Art(AttackIcon(Attack.Kind), X + 11, Y + 116, 16, 16);
+    Text(TEXT("攻击 ") + Attack.Value, X + 17 + Col * .5f, Y + 124, 14, Item ? L::White : H.Tip == 2 ? Gold : Attack.Ink, Col - 24);
+    Hit(X + 8, Y + 124 - Step * .5f, Col, Step, A::Tip, 2);
     const bool Stone = U && U->Petrified(G.Tick);
-    StatCell(1, FString::Printf(TEXT("防御 %g"), C.Armor(Stars) + (Stone ? C.Gargoyle.Armor : 0.f)));
-    StatCell(2, FString::Printf(TEXT("知识 %d"), C.Knowledge));
+    StatCell(1, FString::Printf(TEXT("防御 %g"), Guard ? G.HandConfig.GuardDefense : U ? G.Armor(*U) : C.Armor(Stars)),
+             U && U->Curse.Active(G.Tick) ? Red : U && G.TowerAuras(*U).Defense > 0 ? Green : Paper);
+    StatCell(2, FString::Printf(TEXT("知识 %g"), C.KnowledgeAt(Stars)));
     StatCell(3, FString::Printf(TEXT("攻速 %.2f/s"), Rate / C.Interval), Rate > 1 ? Green : Paper);
-    StatCell(4, FString::Printf(TEXT("移速 %.2f"), C.Speed * Move), Move < 1 ? Red : Move > 1 ? Green : Paper);
-    StatCell(5, FString::Printf(TEXT("暴击 %g%%"), C.Crit * 100));
-    StatCell(6, FString::Printf(TEXT("射程 %g 格"), C.AttackRange(Stars) + 1));
-    StatCell(7, Stone ? TEXT("石像 · 地面") : C.Flying ? TEXT("飞行") : TEXT("地面"));
+    StatCell(4, Guard ? FString(TEXT("不能移动")) : FString::Printf(TEXT("移速 %.2f"), C.Speed * Move), Move < 1 ? Red : Move > 1 ? Green : Paper);
+    StatCell(5, FString::Printf(TEXT("暴击 %g%%"), C.CritChance(Stars) * 100));
+    StatCell(6, FString::Printf(TEXT("射程 %g 格"), C.AttackRange(Stars) + 1 + Bonus));
+    StatCell(7, Guard ? TEXT("防御塔") : Stone ? TEXT("石像 · 地面") : C.Flying ? TEXT("飞行") : TEXT("地面"));
     if (Charged)
         StatCell(8, Card.Traits[Form == EUnitForm::Advanced ? 1 : 0].Name, Gold);
     else if (U && C.Bomber.Enabled())
@@ -2346,7 +3069,7 @@ void FPaint::SoldierInfo(float X, float Y, float Width, float Height)
         StatCell(8, U->Cooldown > .0001f ? FString::Printf(TEXT("普攻 %.1f 秒"), FMath::Max(BattleTime::Seconds, U->Cooldown / Rate))
                                         : FString(TEXT("普攻就绪")), U->Cooldown > .0001f ? Gold : Green);
     else
-        StatCell(8, TEXT("在场 0"), Dim);
+        StatCell(8, FString::Printf(TEXT("在场 %d"), LiveCounts[Side][Inspection.Card]), Dim);
 
     float Top = Y + 124 + 2 * Step + 16;
     Box(X + 9, Top, Width - 18, 1, Edge);
@@ -2385,27 +3108,46 @@ void FPaint::SoldierInfo(float X, float Y, float Width, float Height)
         return;
 
     const float View = Y + Height - Top - 6;
-    const float RowH = FMath::Clamp(FMath::FloorToFloat(View / Keys.Num()), 24.f, Mobile ? 25.f : 28.f);
+    // A hand preview has no live cooldowns. Pair its skills to leave more of the drop area visible.
+    const int32 Columns = Mobile && Item ? 2 : 1;
+    const int32 Rows = FMath::DivideAndRoundUp(Keys.Num(), Columns);
+    const float RowH = FMath::Clamp(FMath::FloorToFloat(View / Rows), 24.f, Columns == 2 ? 31.f : Mobile ? 25.f : 28.f);
     const float Header = ScrollStatus ? StatusHeight : 0.f;
-    BeginList(H.UnitDetails, X + 7, Top, Width - 15, View, RowH, Header + Keys.Num() * RowH);
+    BeginList(H.UnitDetails, X + 7, Top, Width - 15, View, RowH, Header + Rows * RowH);
     if (ScrollStatus)
         DrawStatus(Top - H.UnitDetails.Offset);
     for (int32 I = 0; I < Keys.Num(); ++I)
     {
-        const float RowY = Top + Header + I * RowH - H.UnitDetails.Offset;
+        const float RowY = Top + Header + (I / Columns) * RowH - H.UnitDetails.Offset;
         if (RowY + RowH <= Top || RowY >= Top + View)
             continue;
         const int32 Key = Keys[I];
         const auto& Ability = AbilityForTip(Card, Key);
-        const bool Unlocked = AbilityUnlocked(Card, Key, RosterSide, Form);
+        const bool Unlocked = AbilityUnlocked(Card, Key, RosterSide, Form, Stars);
         const float Middle = RowY + RowH * .5f;
         const FString Slot = Key >= SkillTip ? FString::Printf(TEXT("%d 星"), Key - SkillTip + 1)
                                              : FString(Key == TraitTip ? TEXT("特性") : TEXT("进阶特性"));
+        if (Columns == 2)
+        {
+            const float Cell = (Width - 22) / 2, Left = X + 9 + (I % 2) * (Cell + 4);
+            Box(Left, RowY + 1, Cell, RowH - 2, H.Tip == Key ? Raised : Deep, 4);
+            Text(Slot, Left + 35, Middle, 14, Unlocked ? L::White : Dim, 62);
+            Text(Ability.Name, Left + (Cell + 63) / 2, Middle, 15, Unlocked ? Paper : Dim, Cell - 73);
+            Hit(Left, RowY, Cell, RowH, A::Tip, Key);
+            continue;
+        }
         Box(X + 9, RowY + 1, Width - 18, RowH - 2, H.Tip == Key ? Raised : Deep, 4);
-        Text(Slot, X + 48, Middle, 14, Unlocked ? Gold : Dim, 70);
+        Text(Slot, X + 48, Middle, 14, Unlocked ? L::White : Dim, 70);
         Text(Ability.Name, X + 149, Middle, 14, Unlocked ? Paper : Dim, 128);
         const int32 SlotIndex = Key >= SkillTip ? Key - SkillTip + 1 : Key - TraitTip + 5;
         const int32 Left = !U || !Unlocked ? 0
+            : C.Oni.Enabled() && SlotIndex == FOniRules::Blade ? FMath::Max(0, U->Oni.BladeReady - FMath::Max(0, G.Tick))
+            : C.Oni.Enabled() && SlotIndex == FOniRules::Blink ? FMath::Max(0, U->Oni.BlinkReady - FMath::Max(0, G.Tick))
+            : C.Oni.Enabled() && SlotIndex == FOniRules::Split ? FMath::Max(0, U->Oni.SplitReady - FMath::Max(0, G.Tick))
+            : C.Oni.Enabled() && SlotIndex == FOniRules::Mask ? FMath::Max(0, U->Oni.MaskReady - FMath::Max(0, G.Tick))
+            : C.Knight.Enabled() ? FMath::Max(0, U->Knight.ReadyAt(C.Knight, SlotIndex) - FMath::Max(0, G.Tick))
+            : C.Necromancer.Enabled() ? FMath::Max(0, U->Necromancer.ReadyAt(SlotIndex) - FMath::Max(0, G.Tick))
+            : SlotIndex == FRaiseShieldRules::Slot && C.RaiseShield.Enabled() ? FMath::Max(0, U->GuardReady - FMath::Max(0, G.Tick))
             : SlotIndex == 5 && C.Gargoyle.Duration ? FMath::Max(0, U->StoneReady - G.Tick)
             : SlotIndex == C.Vampire.Slot ? FMath::Max(0, U->SwarmReady - G.Tick)
             : SlotIndex == 6 && C.Vampire.Revive > 0 ? FMath::Max(0, U->ReviveReady - G.Tick)
@@ -2416,11 +3158,14 @@ void FPaint::SoldierInfo(float X, float Y, float Width, float Height)
             : Card.Fireball.Enabled() && SlotIndex == FFireballRules::Slot ? FMath::Max(0, U->Fireball.ReadyAt - FMath::Max(0, G.Tick))
             : SlotIndex == Card.Blizzard.Slot
             ? FMath::Max(0, U->BlizzardReady - FMath::Max(0, G.Tick)) : U->Monk.Remaining(SlotIndex, G.Tick);
-        const FString Timing = Key == TraitTip + 1 && !Unlocked ? FString(TEXT("突破后解锁"))
+        const FString Timing = U && U->Oni.Clone() && (SlotIndex == FOniRules::Split || SlotIndex == FOniRules::Mask)
+            ? FString(TEXT("分身不可用")) : Key == TraitTip + 1 && !Unlocked ? FString(TEXT("突破后解锁"))
+            : !Unlocked ? FString(TEXT("未解锁"))
             : C.Angel.Enabled() && Key == TraitTip && Stars >= 4 ? FString(TEXT("已升级"))
             : Left > 0 ? FString::Printf(TEXT("剩 %.1f 秒"), Left * BattleTime::Seconds)
-            : Ability.BaseCooldown > 0 ? FString::Printf(TEXT("基础冷却 %g 秒"), Ability.BaseCooldown)
-            : !Unlocked ? FString(TEXT("未解锁")) : FString();
+            : U && C.Necromancer.Promoted && SlotIndex == FNecromancerRules::King && G.HasLivingKing(U->Serial)
+                ? FString(TEXT("尸王在场"))
+            : FString();
         Text(Timing, X + Width - 69, Middle, 13, Unlocked ? Blue : Dim, 110);
         Hit(X + 9, RowY, Width - 18, RowH, A::Tip, Key);
     }
@@ -2437,8 +3182,16 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
     {
         Lines.Add({MoveTemp(Name), MoveTemp(Left), Color});
     };
+    if (U.OnTower())
+        Status(TEXT("免疫异常状态"), TEXT("驻塔期间"), Green);
     const int32 Marks = U.Mage.Marks(G.Tick);
-    const float Aura = G.ArcaneAura(U);
+    const auto Auras = G.Auras(U);
+    if (const int32 Left = G.FortuneTicks(U.Side))
+        Status(G.Buffs[121].Name + TEXT(" · 技能触发率 100%"),
+               FString::Printf(TEXT("剩 %.1f 秒"), Left * BattleTime::Seconds), Green);
+    if (U.Curse.Active(G.Tick))
+        Status(FString::Printf(TEXT("苦痛诅咒 · 防御 -%g%%"), U.Curse.DefenseDown * 100),
+               FString::Printf(TEXT("剩 %.1f 秒"), (U.Curse.Until - G.Tick) * BattleTime::Seconds), Red);
     if (U.Petrified(G.Tick))
     {
         const auto& Rules = G.Cards[U.Card].Spec(U.Form).Gargoyle;
@@ -2448,10 +3201,44 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
     if (Marks)
         Status(FString::Printf(TEXT("魔法印记 × %d"), Marks),
                FString::Printf(TEXT("剩 %.1f 秒"), (U.Mage.Until - G.Tick) * BattleTime::Seconds), Gold);
-    if (Aura > 0)
-        Status(TEXT("奥术光环"), FString::Printf(TEXT("攻击 +%g%%"), Aura * 100), Blue);
-    if (U.Invincible(G.Tick))
+    if (Auras.Arcane > 0)
+        Status(TEXT("奥术光环"), FString::Printf(TEXT("技能冷却 -%g%%"), Auras.Arcane * 100), Blue);
+    if (Auras.MagicAttack > 0)
+        Status(TEXT("秘法光环"), FString::Printf(TEXT("魔法攻击 +%g%%"), Auras.MagicAttack * 100), Green);
+    if (Auras.Defense > 0)
+        Status(TEXT("协同防御"), FString::Printf(TEXT("防御 +%g%%"), Auras.Defense * 100), Green);
+    if (Auras.Dark > 0)
+        Status(TEXT("黑暗光环"), FString::Printf(TEXT("攻击 +%g%%"), Auras.Dark * 100), Green);
+    if (U.Raised())
+        Status(U.ExpiresAt >= 0 ? TEXT("亡灵大军") : TEXT("黑暗降临"), U.ExpiresAt >= 0 ?
+            FString::Printf(TEXT("剩 %.1f 秒"), (U.ExpiresAt - G.Tick) * BattleTime::Seconds) : FString(TEXT("永久")), Blue);
+    if (U.Fear.Active(G.Tick))
+        Status(FString::Printf(TEXT("恐惧 · %g%% 攻击失败"), U.Fear.Chance * 100),
+            FString::Printf(TEXT("剩 %.1f 秒"), (U.Fear.Until - G.Tick) * BattleTime::Seconds), Red);
+    for (const auto& Pact : U.Knight.Pacts)
+        Status(FString::Printf(TEXT("死亡契约 · 攻击 +%g"), Pact.Attack),
+            FString::Printf(TEXT("剩 %.1f 秒"), (Pact.Until - G.Tick) * BattleTime::Seconds), Green);
+    if (U.Side == NeutralSide)
+        Status(TEXT("中立怪"), U.ExpiresAt >= 0 ?
+            FString::Printf(TEXT("%.1f 秒后消散"), (U.ExpiresAt - G.Tick) * BattleTime::Seconds) : FString(), Gold);
+    if (U.Shielded(G.Tick))
         Status(G.Buffs[116].Name, FString::Printf(TEXT("剩 %.1f 秒"), (U.ShieldUntil - G.Tick) * BattleTime::Seconds), Gold);
+    if (U.Guarding(G.Tick))
+        Status(G.Buffs[109].Name, FString::Printf(TEXT("剩 %.1f 秒"), (U.GuardUntil - G.Tick) * BattleTime::Seconds), Green);
+    if (U.BlocksHeal(G.Tick))
+        Status(TEXT("诅咒 · 无法恢复生命"), FString::Printf(TEXT("剩 %.1f 秒"), (U.NoHealUntil - G.Tick) * BattleTime::Seconds), Red);
+    if (U.Yomi.Active(G.Tick))
+        Status(FString::Printf(TEXT("%s × %d"), *G.Buffs[111].Name, U.Yomi.Stacks),
+               FString::Printf(TEXT("剩 %.1f 秒"), (U.Yomi.Until - G.Tick) * BattleTime::Seconds), Red);
+    if (U.Oni.Stacks(G.Tick))
+        Status(FString::Printf(TEXT("%s × %d"), *G.Buffs[112].Name, U.Oni.Hits),
+               FString::Printf(TEXT("剩 %.1f 秒"), (U.Oni.MaskUntil - G.Tick) * BattleTime::Seconds), Gold);
+    if (U.Oni.Clone())
+        Status(FString::Printf(TEXT("鬼分身 · 攻击 %g%%"), U.Oni.Attack * 100),
+               FString::Printf(TEXT("剩 %.1f 秒"), (U.Oni.CloneUntil - G.Tick) * BattleTime::Seconds), Blue);
+    if (U.Oni.BladeActive(G.Tick))
+        Status(G.Buffs[114].Name + TEXT(" · ") + G.MagicAttackTip.Name,
+               FString::Printf(TEXT("剩 %.1f 秒"), (U.Oni.BladeUntil - G.Tick) * BattleTime::Seconds), Gold);
     if (U.Angel.Sword(G.Tick))
         Status(G.Buffs[115].Name, FString::Printf(TEXT("剩 %.1f 秒"), (U.Angel.SwordUntil - G.Tick) * BattleTime::Seconds), Gold);
     if (U.Ward.Active(G.Tick))
@@ -2459,6 +3246,7 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
                FString::Printf(TEXT("剩 %.1f 秒"), (U.Ward.Until - G.Tick) * BattleTime::Seconds), Gold);
     for (int32 Index : {0, 2})
     {
+        if (Index && U.OnTower()) continue;
         const int32 Until = Index ? G.SlowEnd(U.Side) : G.HasteEnd(U.Side);
         if (G.Tick >= 0 && Until > G.Tick)
             Status(G.Skills[Index]->GetStringField(TEXT("name")),
@@ -2488,6 +3276,13 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
     }
     DotStatus(U.Burn, 103);
     DotStatus(U.Poison, 101);
+    if (U.SpellPoison.Active(G.Tick))
+    {
+        const auto& Source = U.SpellPoison.Owner;
+        const float Damage = G.MaxHP(U) * G.Cards[Source.Card].Spec(Source.Form).Necromancer.PoisonFraction;
+        Status(FString::Printf(TEXT("%s · -%g/秒"), *G.Buffs[104].Name, Damage),
+               FString::Printf(TEXT("剩 %.1f 秒"), (U.SpellPoison.Until - G.Tick) * BattleTime::Seconds), Red);
+    }
     if (U.Infection.Active(G.Tick))
     {
         const auto& Source = U.Infection.Owner;
@@ -2496,8 +3291,8 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
                U.Infection.AuraAt == G.Tick ? FString(TEXT("持续中")) :
                FString::Printf(TEXT("剩 %.1f 秒"), (U.Infection.Until - G.Tick) * BattleTime::Seconds), Red);
     }
-    if (const float DrainAura = G.BloodAura(U); DrainAura > 0)
-        Status(TEXT("吸血光环"), FString::Printf(TEXT("吸血 %.0f%%"), DrainAura * 100), Blue);
+    if (Auras.Blood > 0)
+        Status(TEXT("吸血光环"), FString::Printf(TEXT("吸血 %.0f%%"), Auras.Blood * 100), Blue);
     if (U.Bats.Active(G.Tick))
         Status(FString::Printf(TEXT("%s · -%g/秒"), *G.Buffs[119].Name, U.Bats.Damage),
                FString::Printf(TEXT("剩 %.1f 秒"), (U.Bats.Until - G.Tick) * BattleTime::Seconds), Red);
@@ -2511,7 +3306,7 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
                FString::Printf(TEXT("剩 %.1f 秒"), (U.DiseaseUntil - G.Tick) * BattleTime::Seconds), Red);
     const auto& Card = G.Cards[U.Card];
     const auto& Zombie = Card.Spec(U.Form).Zombie;
-    const float Regen = Zombie.Regeneration(Card.BattleStars(U.RosterSide(), U.Form), G.MaxHP(U));
+    const float Regen = Zombie.Regeneration(U.Stars(Card), G.MaxHP(U));
     if (Regen > 0)
         Status(Card.StarSkills[Zombie.RegenSlot - 1].Name, FString::Printf(TEXT("+%g/秒"), Regen), Green);
     const TCHAR* Actions[] = {TEXT("默认行动"), TEXT("攻击"), TEXT("行进"), TEXT("施法"), TEXT("等待"), TEXT("禁用技能")};
@@ -2520,6 +3315,124 @@ FPaint::FStatusLines FPaint::SoldierStatus(const FSoldier& U)
     Status(Rule, Action, Blue);
 
     return Lines;
+}
+
+void FPaint::MeasureTower(float Width)
+{
+    if (HandToken != INDEX_NONE || Inspection.Card != INDEX_NONE || !G.Tiles.IsValidIndex(H.Selected)) return;
+    const auto& T = G.Tiles[H.Selected];
+    if (T.Site != ESite::Tower || T.Garrisoned()) return;
+    const auto& Row = G.Towers[T.Tower];
+    const int32 Count = Row->GetArrayField(TEXT("abilities")).Num();
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const auto Body = TowerUI::AbilityDetail(Row, G.TowerStats[T.Tower], I);
+        const auto& Lines = TowerDetails.Skills.Add_GetRef(Wrap(Body, {}, Width - 32, FTowerDetails::FontSize));
+        TowerDetails.ContentHeight += FTowerDetails::HeadingH + Lines.Num() * FTowerDetails::LineH + FTowerDetails::Gap;
+    }
+}
+
+void FPaint::TowerInfo(const FTile& T, float X, float Y, float Width, float Height)
+{
+    using namespace TowerUI;
+    const auto& Row = G.Towers[T.Tower];
+    const auto& Stats = G.TowerStats[T.Tower];
+    const auto* Laser = Stats.Skill(3024);
+    const L Team = T.Side ? Red : Blue;
+    const float CX = X + Width / 2, Right = X + Width;
+    Text(FString::Printf(TEXT("(%d, %d)"), H.Selected % G.Cols, H.Selected / G.Cols),
+         X + 138, Y + 19, 14, Dim, 72);
+    Button(TEXT("定位地块"), Right - 158, Y + 5, 86, 30, A::Follow, H.Selected, false, 14);
+    Art(TowerIcon(Row), X + 6, Y + 41, 63, 63);
+    const float Mid = X + 70 + (Width - 80) / 2;
+    Text(FString::Printf(TEXT("%s · %s  Lv.%d"), T.Side == H.MySide() ? TEXT("我方") : TEXT("敌方"),
+                         *Row->GetStringField(TEXT("name")), T.Level), Mid, Y + 56, 18, Team, Width - 84);
+    Text(FString::Printf(TEXT("生命 %.0f / %.0f"), T.HP, T.MaxHP), X + 133, Y + 81, 14, Paper, 124);
+    Text(Row->GetStringField(TEXT("tag")), Right - 79, Y + 81, 14, Dim, Width - 212);
+    Box(X + 71, Y + 96, Width - 85, 5, Deep, 2);
+    Box(X + 71, Y + 96, (Width - 85) * FMath::Clamp(T.HP / T.MaxHP, 0.f, 1.f), 5, Team, 2);
+
+    const int32 Attack = Row->GetIntegerField(TEXT("atk"));
+    const double Speed = Row->GetNumberField(TEXT("atkSpeed"));
+    const float Col = (Width - 16) / 4;
+    auto Stat = [&](int32 Index, const FString& Label)
+    {
+        Text(Label, X + 8 + (Index + .5f) * Col, Y + 118, 14, Paper, Col - 3);
+    };
+    Stat(0, FString::Printf(TEXT("攻击 %d"), Attack));
+    Stat(1, FString::Printf(TEXT("防御 %d"), Row->GetIntegerField(TEXT("defense"))));
+    Stat(2, Laser || !Speed ? TEXT("攻速 —") : FString::Printf(TEXT("攻速 %g"), Speed));
+    Stat(3, FString::Printf(TEXT("暴击 %g%%"), Row->GetNumberField(TEXT("crit"))));
+    Text(FString::Printf(TEXT("%s · %s · %s"), Stats.Skill(3071) ? TEXT("无伤害") : AttackType(Row), AttackPattern(Row, Laser != nullptr),
+                         Row->GetIntegerField(TEXT("target")) == 1 ? TEXT("地面") : TEXT("地面/空中")),
+         X + 114, Y + 141, 14, Paper, 208);
+    Text(FString::Printf(TEXT("%s %g"), Laser ? TEXT("发射秒伤") : TEXT("秒伤"), Attack * (Laser ? Laser->Param[1] : Speed)),
+         Right - 64, Y + 141, 14, Paper, Width - 231);
+
+    const int32 Aura = G.TowerAuraRadius(T);
+    const auto Phase = G.LaserPhase(H.Selected);
+    auto ShowTarget = [&](float At)
+    {
+        const auto* Target = G.TowerTargets[T.Side].Find(Row->GetIntegerField(TEXT("kind")));
+        const FAIRef Seek = Target ? *Target : FAIRef{Row->GetIntegerField(TEXT("seek"))};
+        Text(TEXT("AI  ") + H.AIEditor.TowerLabel(G.AI, Seek), CX + 81, At, 14, Target ? Green : Dim, 151);
+    };
+    {
+        TGuardValue<bool> LegendColors(GoldNumbers, false);
+        const L RangeColor = Laser ? RGB(0xffb054) : Team;
+        Box(X + 20, Y + 163, 28, 2, RangeColor);
+        Text(Laser ? TEXT("攻击范围 整排") : FString::Printf(TEXT("攻击范围 %g 格"), Row->GetNumberField(TEXT("range"))),
+             X + 108, Y + 164, 14, RangeColor, 112);
+        if (Aura >= 0)
+        {
+            for (int32 I = 0; I < 3; ++I) Box(CX + 12 + I * 11, Y + 163, 7, 2, Gold);
+            Text(FString::Printf(TEXT("光环范围 %d 格"), Aura), CX + 102, Y + 164, 14, Gold, 112);
+        }
+        else if (Phase != ETowerPhase::Idle)
+        {
+            const int32 Left = G.LaserRemaining(H.Selected);
+            float Progress = G.LaserProgress(H.Selected);
+            if (Phase == ETowerPhase::Firing) Progress = 1 - Progress;
+            Text(FString::Printf(TEXT("%s %.1f 秒"), LaserLabel(Phase), Left * BattleTime::Step),
+                 CX + 81, Y + 162, 14, Gold);
+            Box(CX + 18, Y + 173, 126, 3, Deep);
+            Box(CX + 18, Y + 173, 126 * Progress, 3, Gold);
+        }
+        else ShowTarget(Y + 164);
+    }
+
+    const float Top = Y + FTowerDetails::Top, View = Height - FTowerDetails::Top - 6;
+    BeginList(H.UnitDetails, X + 7, Top, Width - 15, View, FTowerDetails::LineH, TowerDetails.ContentHeight);
+    float At = Top - H.UnitDetails.Offset;
+    for (int32 I = 0; I < TowerDetails.Skills.Num(); ++I)
+    {
+        Box(X + 10, At, Width - 20, 1, Edge);
+        Text(AbilityRole(Stats, I), X + 33, At + 14, 14, Dim);
+        Text(Ability(Row, I, TEXT("name")), X + 107, At + 14, 16, Gold, 106);
+        if (I == 0 && Aura >= 0) ShowTarget(At + 14);
+        if (I == 0 && Stats.Trait.Id == 3065)
+            Text(FString::Printf(TEXT("灵魂 %d / %d"), T.TowerState.Souls, int32(Stats.Trait.Param[0])),
+                 Right - 67, At + 14, 14, Blue);
+        if (I && Stats.Skills[I - 1].Cooldown > 0)
+        {
+            const int32 Left = T.TowerState.ReadyAt[I - 1] - FMath::Max(0, G.Tick);
+            Text(Left > 0 ? FString::Printf(TEXT("剩 %.1f 秒"), Left * BattleTime::Step) : TEXT("冷却完毕"),
+                 Right - 67, At + 14, 14, Left > 0 ? Blue : Green);
+        }
+        At += FTowerDetails::HeadingH;
+        for (const auto& DetailLine : TowerDetails.Skills[I])
+        {
+            float Pen = X + 14;
+            for (const auto& Run : DetailLine.Runs)
+            {
+                DrawRun(Run, {}, Pen, At, FTowerDetails::FontSize, FTowerDetails::LineH);
+                Pen += Run.Width;
+            }
+            At += FTowerDetails::LineH;
+        }
+        At += FTowerDetails::Gap;
+    }
+    EndList();
 }
 
 void FPaint::Inspector(float X, float Y, float Width, float Bottom)
@@ -2532,13 +3445,28 @@ void FPaint::Inspector(float X, float Y, float Width, float Bottom)
     }
     if (Height == 0)
         return;
+    if (HandToken != INDEX_NONE)
+    {
+        HandDetail(X, Y, Width);
+        return;
+    }
+    TGuardValue<bool> Highlight(GoldNumbers, true);
     Frame(X, Y, Width, Height, Panel, RGB(0xb39246));
     Hit(X, Y, Width, Height, A::None);
-    const TCHAR* Title = InspectedSoldier ? TEXT("士兵详情") : H.InspectingCard() ? TEXT("兵种详情") : TEXT("选中详情");
+    const bool Tower = !TowerDetails.Skills.IsEmpty();
+    const TCHAR* Title = Tower ? TEXT("防御塔详情") :
+                         Inspection.Soldier && Inspection.Soldier->OnTower() ? TEXT("箭塔详情") :
+                         Inspection.Soldier ? TEXT("士兵详情") :
+                         Inspection.Card != INDEX_NONE ? TEXT("兵种详情") : TEXT("选中详情");
     Text(Title, X + 52, Y + 19, 16, Gold);
     Button(TEXT("关闭"), X + Width - 65, Y + 5, 58, 30, A::Close, 0, false, 14);
     Box(X + 10, Y + 37, Width - 20, 1, Edge);
-    if (InspectedSoldier || H.InspectingCard())
+    if (Tower)
+    {
+        TowerInfo(G.Tiles[H.Selected], X, Y, Width, Height);
+        return;
+    }
+    if (Inspection.Card != INDEX_NONE)
     {
         SoldierInfo(X, Y, Width, Height);
         return;
@@ -2567,7 +3495,17 @@ void FPaint::Inspector(float X, float Y, float Width, float Bottom)
         }
         else if (T.Income)
             Info = FString::Printf(TEXT("每秒产出   +%d 金币"), T.Income);
-        if (T.Site == ESite::Camp)
+        if (T.TemporaryCamp())
+        {
+            const auto& Spec = G.Cards[T.Card].Spec(T.CampForm());
+            const int32 Age = G.Tick - T.BuiltTick;
+            const int32 Interval = Spec.SpawnTicks();
+            Progress = float(Age % Interval) / Interval;
+            const FString Stars = T.Level > 1 ? FString(TEXT("突破")) : FString::Printf(TEXT("%d 星"), T.CampStars);
+            Info = FString::Printf(TEXT("%s    每 %g 秒出兵    剩余 %.1f 秒"), *Stars,
+                Interval * BattleTime::Step, (T.CampEnd(Spec) - G.Tick) * BattleTime::Step);
+        }
+        else if (T.Site == ESite::Camp)
         {
             auto& C = G.Cards[T.Card];
             const int32 Num = CampCounts[H.Selected];
@@ -2588,12 +3526,6 @@ void FPaint::Inspector(float X, float Y, float Width, float Bottom)
             else if (Progress >= 1)
                 CampInfo.Add({TEXT("等待空位"), Dim});
         }
-        if (T.Site == ESite::Tower)
-        {
-            auto R = G.Towers[T.Tower];
-            Info = FString::Printf(TEXT("攻击 %d    射程 %.1f 格    %s"), R->GetIntegerField(TEXT("atk")),
-                                   R->GetNumberField(TEXT("range")), *R->GetStringField(TEXT("tag")));
-        }
         if (!CampInfo.IsEmpty())
             ColoredLine(MoveTemp(CampInfo), CX, Y + 104, 15, Inner);
         else
@@ -2607,7 +3539,8 @@ void FPaint::Inspector(float X, float Y, float Width, float Bottom)
     }
     else
     {
-        FString Desc = T.Terrain ? TerrainInfo(G, T) : FString(TEXT("请选择我方可建造标识"));
+        FString Desc = T.Terrain ? TerrainInfo(G, T) : G.HandMode ? FString(TEXT("请将手牌拖到高亮地块")) :
+                       FString(TEXT("请选择我方可建造标识"));
         Text(Desc, CX, Y + 95, 16, Dim);
     }
     Button(TEXT("定位地块"), X + 10, By, Inner, 42, A::Follow, H.Selected);
@@ -2810,8 +3743,8 @@ void FPaint::TroopList(float Y)
             continue;
         const auto& Group = Groups[I];
         const auto& Card = G.Cards[Group.Id];
-        const bool Selected = InspectedSoldier && InspectedSoldier->Side == H.MySide() && InspectedSoldier->Card == Group.Id &&
-                              Card.BattleForm(H.MySide(), InspectedSoldier->Form) == Group.Form;
+        const bool Selected = Inspection.Soldier && Inspection.Soldier->Side == H.MySide() && Inspection.Card == Group.Id &&
+                              Card.BattleForm(H.MySide(), Inspection.Form) == Group.Form;
         if (I)
             Box(Left, Top + 9, 1, Height - 18, Edge);
         if (Selected)
@@ -2821,8 +3754,9 @@ void FPaint::TroopList(float Y)
         }
         // Rarity belongs to the unit, independently of the selection highlight and star progress.
         const float CrestWidth = Mobile ? 94 : 128;
-        Art(FString::Printf(TEXT("card_hd/icons/troop_rank_%d"), Card.Rank),
-            Center - CrestWidth * .5f, Top, CrestWidth, Mobile ? 56 : 76);
+        if (G.IsPlayerCard(Group.Id))
+            Art(FString::Printf(TEXT("card_hd/icons/troop_rank_%d"), Card.Rank),
+                Center - CrestWidth * .5f, Top, CrestWidth, Mobile ? 56 : 76);
         // Use the first battlefield frame, ignoring the separate card portrait registration.
         const auto* Motion = Card.Motion(H.MySide(), Group.Form);
         const auto Path = Motion ? Motion->Poses[0][0].Key : BattleIdle(Card.Portrait(false, H.MySide(), Group.Form), 0);
@@ -2831,11 +3765,18 @@ void FPaint::TroopList(float Y)
                      {FString::Printf(TEXT("×%d"), Group.Count), Blue}},
                     Center, Top + (Mobile ? 66 : 86), Mobile ? 15 : 17, Step - 8);
         const float Row = Top + (Mobile ? 87 : 111);
-        StarRow(Card, Group.Form == EUnitForm::Advanced, Center, Row, Mobile ? 13 : 17);
+        if (G.IsPlayerCard(Group.Id))
+            StarRow(Card, Group.Form == EUnitForm::Advanced, Center, Row, Mobile ? 13 : 17);
+        else
+            Text(TEXT("中立"), Center, Row, Mobile ? 13 : 17, Grade[Card.Rank]);
         Hit(Left, Top, Step, Height, A::Troop, Group.Id, int32(Group.Form));
     }
     EndList();
 }
+
+#include "ZEquipmentUI.inl"
+#include "ZHandUI.inl"
+#include "ZWheelFX.inl"
 
 void FPaint::BattleDeck()
 {
@@ -2847,7 +3788,8 @@ void FPaint::BattleDeck()
     const float Y = (Mobile ? 625 : 830) - Height;
     Frame(X, Y, Width, Height, Panel, Gold, 8);
     const float HintX = X + 14, ButtonX = X + Width - 92, MaxWidth = ButtonX - HintX - 12;
-    const FString Hint = G.Data->GetStringField(TEXT("battleDeckHint"));
+    const FString Hint = G.HandMode ? TEXT("兵牌按局外养成抽取星级。局内合成和特殊牌效果仅本局生效。")
+                                    : G.Data->GetStringField(TEXT("battleDeckHint"));
     const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     const float HintWidth = Measure->Measure(FStringView(Hint), FontFor(20)).X / Pixels;
     Text(Hint, HintX + FMath::Min(HintWidth, MaxWidth) * .5f, Y + 26, 20, Gold, MaxWidth);
@@ -2880,43 +3822,98 @@ void FPaint::DeckBar()
         }
     float X = Mobile ? 30 : 14;
     Frame(X, Y + 10, Mobile ? 207 : 318, Height - 14, Panel);
-    Art(TEXT("card_hd/icons/coin"), X + 11, Y + 23, 31, 31);
-    Text(FString::FromInt(G.Gold[H.MySide()]), X + 84, Y + 38, Mobile ? 27 : 32, Gold, 80);
-    Text(FString::Printf(TEXT("+%d/s"), Coins), X + (Mobile ? 173 : 266), Y + 38, 18, Green, 55);
+    const bool Compact = Mobile && G.HandMode;
+    const float GoldY = Y + (Compact ? 28 : 38);
+    const float CoinSize = Compact ? 23 : 31;
+    Art(TEXT("card_hd/icons/coin"), X + 9, GoldY - CoinSize / 2, CoinSize, CoinSize);
+    Text(FString::FromInt(G.Gold[H.MySide()]), X + (Compact ? 63 : 84), GoldY,
+         Compact ? 23 : Mobile ? 27 : 32, Gold, Compact ? 59 : 80);
+    Text(FString::Printf(TEXT("+%d/s"), Coins), X + (Compact ? 118 : Mobile ? 173 : 266),
+         GoldY, Compact ? 15 : 18, Green, Compact ? 47 : 55);
     if (Mobile)
     {
-        Text(FString::Printf(TEXT("建筑 %d  击杀 %d"), Structures, G.Kills[H.MySide()]), X + 61, Y + 87, 14, Dim, 110);
-        Button(TEXT("回主城"), X + 121, Y + 68, 79, 36, A::Center, 0, false, 15);
+        if (G.HandMode)
+        {
+            const auto& Hand = G.Hands[H.MySide()];
+            const int32 Shown = Hand.Count(G.Tick);
+            const FString Time = Shown == G.HandConfig.Capacity ? FString(TEXT("手牌已满")) :
+                FString::Printf(TEXT("%d/%d  %.1f 秒"), Shown, G.HandConfig.Capacity, (G.DrawInterval(H.MySide()) - Hand.Elapsed) * BattleTime::Seconds);
+            Text(Time, X + 75, Y + 52, 15, Blue, 133);
+        }
+        else
+            Text(FString::Printf(TEXT("建筑 %d  击杀 %d"), Structures, G.Kills[H.MySide()]), X + 61, Y + 87, 14, Dim, 110);
+        Button(TEXT("回主城"), X + (Compact ? 145 : 121), Y + (Compact ? 16 : 68),
+               Compact ? 56 : 79, Compact ? 44 : 36, A::Center, 0, false, 15);
         Frame(236, 9, 177, 35, RGB(0x121122, .84));
         Text(FString::Printf(TEXT("在场 %d     金矿 ×%d"), Count, Mines), 324, 26, 16, Blue, 164);
     }
     else
     {
         Text(FString::Printf(TEXT("金矿 ×%d"), Mines), X + 180, Y + 38, 17, Dim);
-        Button(TEXT("兵营建造概率    ·    查看详情"), X + 11, Y + 62, 296, 33, A::Odds, 0, H.BattlePopup == A::Odds, 15);
-        for (int32 I = 2; I <= 4; ++I)
+        if (G.HandMode)
         {
-            float Top = Y + 111 + (I - 2) * 24;
-            Text(FString::Printf(TEXT("%d 金"), G.Prices[I]), X + 39, Top, 15, Gold);
-            float Lft = X + 79;
-            const auto Odds = G.BuildOdds(H.MySide(), I);
-            for (int32 J = 0; J < 4; ++J)
-            {
-                float Size = Odds.Percent(J) * 2.16;
-                Box(Lft, Top - 4, Size, 9, Grade[J + 1], 1);
-                Lft += Size;
-            }
+            const float Btn = G.SpecialPool.IsEmpty() ? 144 : 94;
+            Button(TEXT("我的卡组"), X + 11, Y + 67, Btn, 38, A::BattleDeck, 0, H.BattlePopup == A::BattleDeck, 16);
+            Button(TEXT("抽牌概率"), X + Btn + 18, Y + 67, Btn, 38, A::Odds, 0, H.BattlePopup == A::Odds, 16);
+            if (!G.SpecialPool.IsEmpty())
+                Button(TEXT("特殊牌池"), X + 213, Y + 67, 94, 38, A::SpecialPool, 0, H.BattlePopup == A::SpecialPool, 16);
         }
-        Frame(342, Y + 10, 1108, Height - 14);
-        Text(TEXT("当前兵力"), 406, Y + 27, 17, Gold);
-        Button(TEXT("我的卡组"), 460, Y + 14, 84, 25, A::BattleDeck, 0, H.BattlePopup == A::BattleDeck, 14);
-        Frame(1460, Y + 10, 446, Height - 14);
-        Text(TEXT("指挥官主动技能"), 1540, Y + 27, 16, Gold);
+        else
+        {
+            Button(TEXT("兵营建造概率    ·    查看详情"), X + 11, Y + 62, 296, 33, A::Odds, 0, H.BattlePopup == A::Odds, 15);
+            for (int32 I = 2; I <= 4; ++I)
+            {
+                float Top = Y + 111 + (I - 2) * 24;
+                Text(FString::Printf(TEXT("%d 金"), G.Prices[I]), X + 39, Top, 15, Gold);
+                float Lft = X + 79;
+                const auto Odds = G.BuildOdds(H.MySide(), I);
+                for (int32 J = 0; J < 4; ++J)
+                {
+                    float Size = Odds.Percent(J) * 2.16;
+                    Box(Lft, Top - 4, Size, 9, Grade[J + 1], 1);
+                    Lft += Size;
+                }
+            }
+            Frame(342, Y + 10, 1108, Height - 14);
+            Text(TEXT("当前兵力"), 406, Y + 27, 17, Gold);
+            Button(TEXT("我的卡组"), 460, Y + 14, 84, 25, A::BattleDeck, 0, H.BattlePopup == A::BattleDeck, 14);
+            Frame(1460, Y + 10, 446, Height - 14);
+            Text(TEXT("指挥官主动技能"), 1540, Y + 27, 16, Gold);
+        }
+    }
+    if (G.HandMode)
+    {
+        const int32 Side = H.MySide();
+        const auto& Rules = G.HandConfig;
+        const auto& Hand = G.Hands[Side];
+        const bool Locked = G.Tick < Rules.RecruitUnlock;
+        const int32 Wait = (Locked ? Rules.RecruitUnlock : Hand.RecruitReady) - FMath::Max(0, G.Tick);
+        const bool Full = Hand.Count() >= Rules.Capacity;
+        const bool Ready = Wait <= 0 && !Full && G.Gold[Side] >= Rules.RecruitCost && !H.Watching();
+        FString Label = FString::Printf(TEXT("紧急招募  %d金"), Rules.RecruitCost);
+        if (Wait > 0)
+            Label += FString::Printf(TEXT("  %s%d秒%s"), Locked ? TEXT("") : TEXT("冷却"),
+                                     FMath::DivideAndRoundUp(Wait, BattleTime::Hz), Locked ? TEXT("后") : TEXT(""));
+        else if (Full) Label += TEXT("  满手");
+        else Label += Mobile ? TEXT("  出兵另付") : TEXT("  随机兵牌，出兵另付费");
+        const float Left = X + (Mobile ? 6 : 11), Top = Y + (Mobile ? 65 : 116), Width = Mobile ? 195 : 296;
+        constexpr float ButtonH = 43;
+        const int32 FontSize = Mobile ? 15 : 16;
+        const A Action = H.Watching() ? A::None : A::Recruit;
+        if (Locked)
+        {
+            Frame(Left, Top, Width, ButtonH, RGB(0x303030), RGB(0x606060));
+            Text(Label, Left + Width * .5f, Top + ButtonH * .5f, FontSize, RGB(0xb5b5b5), Width - 9);
+            Hit(Left, Top, Width, ButtonH, Action);
+        }
+        else
+            Button(Label, Left, Top, Width, ButtonH, Action, 0, false, FontSize, Ready);
+        HandBar(Y);
+        if (H.BattlePopup == A::Odds) HandProbabilities(Y);
+        return;
     }
     TroopList(Y);
     const TCHAR* Keys[] = {TEXT("Q"), TEXT("W"), TEXT("E")};
-    const TCHAR* Names[] = {TEXT("号角"), TEXT("圣光"), TEXT("霜咒")};
-    const TCHAR* Notes[] = {TEXT("全军加速 8 秒"), TEXT("恢复 35% 生命"), TEXT("范围伤害并减速 5 秒")};
     const L Colors[] = {Grade[2], Green, Grade[3]};
     for (int32 I = 0; I < 3; ++I)
     {
@@ -2929,11 +3926,20 @@ void FPaint::DeckBar()
         Art(TEXT("textures/hud/") + Skill->GetStringField(TEXT("icon")), Left + (Mobile ? 18 : 8),
             Top + (Mobile ? 8 : 4), Mobile ? 47 : 33, Mobile ? 47 : 33, true, Ready ? L::White : Dim * .52);
         if (Mobile)
-            Text(Names[I], Left + 41, Top + 66, 15, Ready ? Paper : Dim);
+            Text(Skill->GetStringField(TEXT("name")), Left + 41, Top + 66, 15, Ready ? Paper : Dim, Width - 6);
         else
         {
+            FString Note = Skill->GetStringField(TEXT("tagline"));
+            for (const auto& Value : Skill->GetArrayField(TEXT("effects")))
+            {
+                const auto& Effect = Value->AsObject();
+                if (Effect->GetStringField(TEXT("kind")) == TEXT("heal"))
+                    Note += FString::Printf(TEXT(" %g%%"), Effect->GetNumberField(TEXT("value")));
+                else if (const double Seconds = Effect->GetNumberField(TEXT("seconds")); Seconds > 0)
+                    Note += FString::Printf(TEXT(" %g 秒"), Seconds);
+            }
             Text(Skill->GetStringField(TEXT("name")), Left + 90, Top + 20, 17, Paper);
-            Text(Notes[I], Left + 225, Top + 20, 15, Dim);
+            Text(Note, Left + 225, Top + 20, 15, Dim, 178);
             Text(Keys[I], Left + 402, Top + 20, 16, Gold);
         }
         if (Cool > 0)
@@ -2975,19 +3981,60 @@ FString MatchClock(int32 Tick)
     return FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60);
 }
 
+void FPaint::GMTowerList(float X, float Top, float Width, float Height)
+{
+    const TCHAR* Labels[] = {TEXT("一级"), TEXT("二级"), TEXT("三级")};
+    int32 Columns = 3;
+    for (const auto& Route : G.TowerRoutes) Columns = FMath::Max(Columns, 3 + Route.Branches.Num());
+    const float Pitch = (Width + 6) / Columns, Slot = Pitch - 6;
+    const float Header = Mobile ? 32 : 40, Step = (Height - Header) / 5;
+    for (int32 Column = 0; Column < Columns; ++Column)
+        Text(Column < 3 ? FString(Labels[Column]) : FString::Printf(TEXT("四级 · %d"), Column - 2),
+             X + Column * Pitch + Slot / 2, Top + Header / 2 - 3, Mobile ? 16 : 18, Dim);
+
+    // Keep every route together even when the table rows are reordered.
+    BeginList(H.GMList, X, Top + Header, Width, Height - Header, Step, G.TowerRoutes.Num() * Step);
+    for (int32 Row = 0; Row < G.TowerRoutes.Num(); ++Row)
+    {
+        const float Y = Top + Header + Row * Step - H.GMList.Offset, CardH = Step - 6;
+        if (Y + CardH <= Top + Header || Y >= Top + Height) continue;
+        const auto& Route = G.TowerRoutes[Row];
+        const int32 Forms[] = {Route.Base, Route.Second, Route.Third};
+        for (int32 Column = 0; Column < 3 + Route.Branches.Num(); ++Column)
+        {
+            const int32 Index = Column < 3 ? Forms[Column] : Route.Branches[Column - 3];
+            const auto& Tower = G.Towers[Index];
+            const float Left = X + Column * Pitch;
+            const bool Active = H.GMTool == A::GMTower && H.GMIndex == Index;
+            Hit(Left, Y, Slot, CardH, A::GMTower, Index);
+            const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
+            Frame(Left, Y, Slot, CardH, Active ? Raised : Panel, Active ? Gold : Hover ? Dim : Edge);
+            Art(TowerIcon(Tower), Left + 4, Y + 4, Slot - 8, CardH - (Mobile ? 31 : 39));
+            Text(Tower->GetStringField(TEXT("name")), Left + Slot / 2, Y + CardH - (Mobile ? 15 : 20),
+                 Mobile ? 16 : 17, Active ? Gold : Paper, Slot - 6);
+        }
+    }
+    EndList();
+}
+
 void FPaint::GMDeploy()
 {
     const bool Building = H.GMTab == A::GMBuildings;
+    const bool Towers = H.GMTab == A::GMTowers;
     const EUnitForm Form = H.GMTab == A::GMAdvanced ? EUnitForm::Advanced : EUnitForm::Base;
     const float Board = H.GMBoardWidth(), X = Board + 12, Width = W - X - 12, Half = (Width - 8) / 2;
     const L Team = H.GMSide ? Red : Blue;
     FString Pick;
     if (H.GMTool == A::GMCard)
-        Pick = G.Cards[H.GMIndex].BattleName(H.GMSide, Form) + (Building ? TEXT("营") : TEXT(""));
+        Pick = G.DeployUnit(H.GMIndex).BattleName(H.GMSide, Form) + (Building ? TEXT("营") : TEXT(""));
     else if (H.GMTool == A::GMMine)
         Pick = TEXT("金矿");
     else if (H.GMTool == A::GMTower)
-        Pick = G.Towers[H.GMIndex]->GetStringField(TEXT("name"));
+    {
+        const auto& Tower = G.Towers[H.GMIndex];
+        Pick = Tower->GetStringField(TEXT("name"));
+        if (Towers) Pick += FString::Printf(TEXT("  #%d"), Tower->GetIntegerField(TEXT("id")));
+    }
     else if (H.GMTool == A::GMUpgrade)
         Pick = TEXT("兵营升级");
 
@@ -3006,7 +4053,7 @@ void FPaint::GMDeploy()
     Box(352, 15, 1, 30, Edge);
     const FString Hint = Pick.IsEmpty() ? TEXT("从右侧选择，再点地图格子")
                          : Upgrade ? TEXT("点任一方的一级兵营，改产进阶兵")
-                         : Building ? TEXT("点普通地格连续建造，免费且不限领地")
+                         : Building || Towers ? TEXT("点普通地格连续建造，免费且不限领地")
                                     : TEXT("点格子连续放兵，落点受阻时自动就近放置");
     Text(Hint, (Board + 250) / 2, 30, Mobile ? 17 : 19, Paper, Board - 485);
     Button(H.Overview ? TEXT("近景") : TEXT("远景"), Board - 102, 9, 88, 42, A::Reset, 0, H.Overview);
@@ -3015,6 +4062,8 @@ void FPaint::GMDeploy()
     Box(Board, 0, 2, B, Edge);
     Hit(Board, 0, W - Board, B, A::None);
     Text(TEXT("GM 战场布置"), X + 66, 30, 21, Gold);
+    if (Towers)
+        Text(TEXT("建塔不限数量"), X + Width / 2 - 12, 30, 17, Green, Width - 310);
     Button(TEXT("返回"), X + Width - 161, 9, 73, 42, A::GMBack);
     Button(TEXT("完成"), X + Width - 80, 9, 80, 42, A::ToggleGM, 0, false, 18, true);
     for (int32 I : {0, 1})
@@ -3026,18 +4075,27 @@ void FPaint::GMDeploy()
         Text(I ? TEXT("敌方  ·  红") : TEXT("我方  ·  蓝"), Left + Half / 2, 83, 18, Selected ? Paper : Color);
         Hit(Left, 62, Half, 43, A::GMSide, I);
     }
-    const float Tab = (Width - 12) / 3;
+    const float Tab = (Width - 18) / 4;
     Button(TEXT("基础兵"), X, 115, Tab, 43, A::GMBase, 0, H.GMTab == A::GMBase);
     Button(TEXT("进阶兵"), X + Tab + 6, 115, Tab, 43, A::GMAdvanced, 0, H.GMTab == A::GMAdvanced);
     Button(TEXT("建筑"), X + (Tab + 6) * 2, 115, Tab, 43, A::GMBuildings, 0, Building);
+    Button(TEXT("防御塔"), X + (Tab + 6) * 3, 115, Tab, 43, A::GMTowers, 0, Towers);
+
+    Box(X, B - 42, Width, 1, Edge);
+    Text(G.GMUsed ? TEXT("本局已使用 GM，不计战绩") : TEXT("放置或升级后，本局不计战绩"),
+         X + Width / 2, B - 21, 16, G.GMUsed ? Gold : Dim);
 
     const float Top = 169, ListH = B - Top - 46, Step = Mobile ? 51 : 76;
+    if (Towers)
+        return GMTowerList(X, Top, Width, ListH);
     const float Extra = Building ? (Mobile ? 122 : 148) : 0;
-    BeginList(H.GMList, X, Top, Width, ListH, Step, Extra + ((G.Cards.Num() + 1) / 2) * Step);
+    const int32 Count = Building ? G.PlayerCardCount : G.DeployCount();
+    BeginList(H.GMList, X, Top, Width, ListH, Step, Extra + ((Count + 1) / 2) * Step);
     const float Start = Top - H.GMList.Offset;
     if (Building)
     {
-        const float Slot = (Width - 15) / 4, Height = Mobile ? 61 : 77;
+        const int32 Choices = G.TowerRoutes.Num() + 1;
+        const float Slot = (Width + 5) / Choices - 5, Height = Mobile ? 61 : 77;
         auto Structure = [&](int32 Column, A Action, int32 Index, const FString& Label, const FString& Icon)
         {
             const float Left = X + Column * (Slot + 5);
@@ -3058,9 +4116,9 @@ void FPaint::GMDeploy()
         Button(TEXT("兵营升一级  ·  双方可用"), X, Start + Height + 6, Width, Extra - Height - 15, A::GMUpgrade,
                0, Upgrade, 17);
     }
-    for (int32 I = 0; I < G.Cards.Num(); ++I)
+    for (int32 I = 0; I < Count; ++I)
     {
-        const auto& C = G.Cards[I];
+        const auto& C = G.DeployUnit(I);
         const float Left = X + (I % 2) * (Half + 8), Y = Start + Extra + (I / 2) * Step, Height = Step - 6;
         if (Y >= Top + ListH || Y + Height <= Top)
             continue;
@@ -3074,9 +4132,6 @@ void FPaint::GMDeploy()
         Hit(Left, Y, Half, Height, A::GMCard, I);
     }
     EndList();
-    Box(X, B - 42, Width, 1, Edge);
-    Text(G.GMUsed ? TEXT("本局已使用 GM，不计战绩") : TEXT("放置或升级后，本局不计战绩"),
-         X + Width / 2, B - 21, 16, G.GMUsed ? Gold : Dim);
 }
 
 void FPaint::GMTools()
@@ -3094,6 +4149,13 @@ void FPaint::GMTools()
         // The GM overlay owns input even over a comparison, pause or results screen.
         H.Hits.Reset();
         Hit(-W, -B, W * 3, B * 3, A::GMBack);
+        if (H.GMPanel == EZGMPanel::Hand)
+        {
+            // Leave the actual hand visible so repeated additions can be checked in place.
+            Box(-W, -B, W * 3, B + (Mobile ? 633 : 898), RGB(0x080516, .72));
+            GMHand();
+            return;
+        }
         Box(-W, -B, W * 3, B * 3, RGB(0x080516, .76));
     }
     Button(TEXT("GM"), Left, Top, 72, H.InBattle ? 38 : 41, A::ToggleGM, 0, true, 19, Open);
@@ -3111,7 +4173,8 @@ void FPaint::GMTools()
     }
     const bool Confirm = H.GMPanel == EZGMPanel::ConfirmReset;
     const bool CanPlace = H.InBattle && G.Winner == -2 && !Confirm;
-    const float CX = W * .5f, X = CX - 270, Height = Confirm ? 356 : CanPlace ? 386 : 252, Y = (B - Height) * .5f;
+    const float ToolsHeight = CanPlace ? 264 : 0;
+    const float CX = W * .5f, X = CX - 270, Height = Confirm ? 356 : 252 + ToolsHeight, Y = (B - Height) * .5f;
     Frame(X, Y, 540, Height, Panel, Gold, 12);
     Hit(X, Y, 540, Height, A::None);
     Text(Confirm ? TEXT("确认重置所有兵种星级？") : TEXT("GM 工具"), CX, Y + 35, 24, Gold);
@@ -3121,15 +4184,23 @@ void FPaint::GMTools()
         Button(TEXT("关闭"), X + 448, Y + 15, 72, 40, A::ToggleGM);
         if (CanPlace)
         {
-            Button(TEXT("直接放兵"), X + 26, Y + 82, 236, 54, A::GMBase, 0, true, 20);
-            Button(TEXT("建造建筑"), CX + 8, Y + 82, 236, 54, A::GMBuildings, 0, true, 20);
-            Text(FString::Printf(TEXT("兵种缩放  %d%%"), H.Table->UnitPercent), X + 126, Y + 174, 20, Gold, 196);
-            Button(TEXT("-"), X + 238, Y + 150, 76, 48, A::GMUnitScale, -10, false, 26);
-            Button(TEXT("+"), X + 324, Y + 150, 76, 48, A::GMUnitScale, 10, false, 26);
-            Button(TEXT("还原"), X + 410, Y + 150, 104, 48, A::GMUnitScale, 0, false, 18);
-            Box(X + 22, Y + 212, 496, 1, Edge);
+            Button(TEXT("直接放兵"), X + 26, Y + 82, 156, 54, A::GMBase, 0, true, 20);
+            Button(TEXT("建造建筑"), X + 192, Y + 82, 156, 54, A::GMBuildings, 0, true, 20);
+            Button(TEXT("指定防御塔"), X + 358, Y + 82, 156, 54, A::GMTowers, 0, true, 20);
+            Button(TEXT("双方按我的卡组出兵"), X + 26, Y + 150, G.HandMode ? 294 : 488, 54, A::GMSpawnDeck, 0, true, 20);
+            if (G.HandMode)
+                Button(TEXT("指定刷牌"), X + 334, Y + 150, 180, 54, A::GMHandTroops, 0, true, 20);
+            Art(TEXT("card_hd/icons/coin"), X + 36, Y + 226, 32, 32);
+            Text(TEXT("我方金币"), X + 124, Y + 242, 20, Paper);
+            Text(FString::FromInt(G.Gold[H.MySide()]), X + 247, Y + 242, 23, Gold, 138);
+            Button(FString::Printf(TEXT("金币 +%d"), H.GMGoldAmount), X + 334, Y + 218, 180, 48, A::GMAddGold, 0, true, 20);
+            Text(FString::Printf(TEXT("兵种缩放  %d%%"), H.Table->UnitPercent), X + 126, Y + 304, 20, Gold, 196);
+            Button(TEXT("-"), X + 238, Y + 280, 76, 48, A::GMUnitScale, -10, false, 26);
+            Button(TEXT("+"), X + 324, Y + 280, 76, 48, A::GMUnitScale, 10, false, 26);
+            Button(TEXT("还原"), X + 410, Y + 280, 104, 48, A::GMUnitScale, 0, false, 18);
+            Box(X + 22, Y + 342, 496, 1, Edge);
         }
-        const float StatsY = Y + (CanPlace ? 134 : 0);
+        const float StatsY = Y + ToolsHeight;
         const TCHAR* Labels[] = {TEXT("全部兵种"), TEXT("已升星"), TEXT("已突破")};
         const int32 Counts[] = {G.Cards.Num(), Upgraded, Advanced};
         for (int32 I = 0; I < 3; ++I)
@@ -3203,7 +4274,7 @@ void FPaint::BuildControls()
         return;
     // Only tower lots need a type. A single click on a type spends its actual Lv1 price.
     const auto Point = (H.Table->ProjectAt(H.Table->Centers[H.TowerCell]) - H.Origin) / H.Ratio;
-    const float Width = 358, Height = 76;
+    const float Width = 10 + 116 * G.TowerRoutes.Num(), Height = 76;
     // Try each side of the selected hex, avoiding neighbouring markers, roofs and fixed controls.
     const FVector2D Half(Width / 2, Height / 2);
     const FVector2D Limit(Mobile ? (H.ReportOpen ? 956 : 1326) : 1550, Mobile ? 624 : 827);
@@ -3251,6 +4322,9 @@ void FPaint::BuildControls()
 
 void FPaint::Battle()
 {
+    // Floating numbers and the report both need the inspector's height before painting.
+    const float InspectorWidth = Mobile ? 351.f : 342.f;
+    MeasureTower(InspectorWidth);
     for (auto& Side : LiveCounts)
         Side.Init(0, G.Cards.Num());
     AdvancedCounts.Init(0, G.Cards.Num());
@@ -3284,6 +4358,7 @@ void FPaint::Battle()
     const int32 Left = G.Area(0), Right = G.Area(1);
     const float Mid = Mobile ? 667 : 950, Bar = Mobile ? 356 : 396;
     Text(MatchClock(G.Tick), Mid, 21, Mobile ? 23 : 27, Gold);
+    if (G.HandMode) HandTiming(Mid);
     Text(G.Maps[H.MapIndex]->GetStringField(TEXT("name")) +
              FString::Printf(TEXT("   %d × %d"), G.Horizontal ? G.Cols : G.Rows, G.Horizontal ? G.Rows : G.Cols),
          Mid - 145, 20, 15, Dim, 175);
@@ -3314,13 +4389,15 @@ void FPaint::Battle()
         Button(H.Watching() ? TEXT("回放中") : Auto ? TEXT("自动开") : TEXT("自动关"), 1178, 7, 76, 39, H.Watching() ? A::None : A::Auto, 0, Auto, 15);
         Button(H.Online() ? TEXT("菜单") : TEXT("暂停"), 1260, 7, 64, 39, A::Pause, 0, false, 16);
         Button(TEXT("我的卡组"), 836, 64, 92, 38, A::BattleDeck, 0, H.BattlePopup == A::BattleDeck, 16);
+        if (!G.SpecialPool.IsEmpty())
+            Button(TEXT("特殊牌池"), 26, 64, 100, 38, A::SpecialPool, 0, H.BattlePopup == A::SpecialPool, 16);
         if (!H.ChoosingSite)
             Button(TEXT("俯视"), 934, 64, 72, 38, A::ViewMode, 0, H.Table->bTopDown, 16);
         Button(TEXT("战报"), 1090, 64, 72, 38, A::ToggleReport, 0, H.ReportOpen);
         Button(TEXT("概率"), 1168, 64, 72, 38, A::Odds, 0, H.BattlePopup == A::Odds);
         if (!H.ChoosingSite)
             Button(H.Overview ? TEXT("近景") : TEXT("远景"), 1246, 64, 72, 38, A::Reset, 0, H.Overview);
-        Inspector(MobilePanelX, 110, 351, 627);
+        Inspector(MobilePanelX, 110, InspectorWidth, 627);
     }
     else
     {
@@ -3335,7 +4412,8 @@ void FPaint::Battle()
         Button(TEXT("空格 回城"), 1698, 10, 99, 37, A::Center, 0, false, 16);
         Button(H.Online() ? TEXT("菜单") : TEXT("暂停"), 1803, 10, 99, 37, A::Pause);
         Frame(12, 72, 422, 34, RGB(0x141127, .9));
-        const TCHAR* Hint = H.ChoosingSite ? TEXT("点格建造  ·  点金矿或兵营升级  ·  Esc 返回战斗")
+        const TCHAR* Hint = G.HandMode ? TEXT("拖牌出兵  ·  同兵种可合成  ·  建塔后点击升级")
+                          : H.ChoosingSite ? TEXT("点格建造  ·  点金矿或兵营升级  ·  Esc 返回战斗")
                           : H.Table->bTopDown ? TEXT("拖动移屏  ·  滚轮缩放  ·  点击即建  ·  H 隐藏界面")
                                              : TEXT("拖动移屏  ·  滚轮缩放  ·  H 隐藏界面");
         Text(Hint, 223, 89, 15, H.ChoosingSite ? Gold : Paper, 404);
@@ -3380,14 +4458,32 @@ void FPaint::Battle()
         Hit(1559, 58, 361, 840, A::None);
         Box(1559, 58, 2, 840, Edge);
         MiniMap();
-        Inspector(1569, 253, 342, 887);
+        Inspector(1569, 253, InspectorWidth, 887);
     }
     DeckBar();
-    if (!H.Watching() && G.Winner == -2 && !H.Paused)
+    if (!G.HandMode && !H.Watching() && G.Winner == -2 && !H.Paused)
         BuildControls();
-    if (G.Tick < 0)
+    // On phones the opening pool would overlap the selected card's details.
+    const bool PoolAreaFree = H.BattlePopup == A::None && !(Mobile && HandToken != INDEX_NONE);
+    const bool ShowPool = !G.SpecialPool.IsEmpty() && (H.BattlePopup == A::SpecialPool || (G.Tick < 0 && PoolAreaFree));
+    if (ShowPool)
     {
-        float CX = Mobile ? 667 : 780, CY = Mobile ? 296 : 437;
+        H.SpecialPoolShownAt = H.Clock;
+        SpecialPool();
+    }
+    else if (H.SpecialPoolShownAt >= 0)
+    {
+        // Only animate a pool the player actually saw. A replacement panel cancels the exit.
+        const float Age = H.Clock - H.SpecialPoolShownAt;
+        if (Age < PoolExitDuration && PoolAreaFree && !H.Paused && G.Winner == -2 &&
+            H.GMPanel == EZGMPanel::Closed && !G.SpecialPool.IsEmpty())
+            SpecialPool(Age);
+        else
+            H.SpecialPoolShownAt = -1;
+    }
+    if (!ShowPool && G.Tick < 0)
+    {
+        float CX = Mobile ? 667 : 780, CY = Mobile ? (HandToken != INDEX_NONE ? 211 : 296) : 437;
         Frame(CX - 96, CY - 46, 192, 92, RGB(0x100c24, .88), Gold);
         Text(TEXT("准备开战"), CX, CY - 19, 18, Paper);
         Text(FString::FromInt((-G.Tick + BattleTime::Hz - 1) / BattleTime::Hz), CX, CY + 16, 30, Gold);
@@ -3415,12 +4511,62 @@ void AZBattleHUD::FrameTable()
     else if (!Table->Scenic)
     {
         const auto Bounds = BoardBounds(*this);
+        const int32 Token = ActiveToken();
+        const auto* Card = Game.Hands[MySide()].Find(Token);
+        const auto* Rule = Card && Card->IsSpecial() ? &Game.HandConfig.Specials[Card->Special] : nullptr;
+        const int32 Drop = Token >= 0 && (!Rule || Rule->TargetsCell()) ? HandDropCell() : INDEX_NONE;
+        for (const auto& Zone : Game.HandZones)
+            if (Zone.Effect == ESpecialEffect::Totem)
+            {
+                const L Tint = Zone.Side == MySide() ? Green : Red;
+                Outlines.Add({Zone.Cell, Tint, 2.4f * Ratio, .95f, ECellCue::Highlight});
+                for (int32 N : Game.Tiles[Zone.Cell].Adjacent)
+                    Outlines.Add({N, Tint.CopyWithNewOpacity(.72f), 1.5f * Ratio, .97f, ECellCue::Build});
+            }
         const bool ShowLots = CanPickSite();
         const int32 Focused = TowerCell != INDEX_NONE ? TowerCell
                             : Down && !Dragging && First.Action == A::Build ? First.Index : Hovered;
         for (int32 I = 0; I < Game.Tiles.Num(); ++I)
         {
             const auto& T = Game.Tiles[I];
+            if (Token >= 0)
+            {
+                if (Rule && Rule->TargetsUnit())
+                {
+                    if (T.Occupants.ContainsByPredicate([&](int32 Id) {
+                        return Game.CanAimUnit(MySide(), Rule->Effect, Game.Army[Id]);
+                    })) Outlines.Add({I, Green, 2.f * Ratio, .96f, ECellCue::Highlight});
+                    continue;
+                }
+                if (Rule && Rule->TargetsCell())
+                {
+                    const int32 From = FirstChoice(Token);
+                    const bool Move = Rule->Effect == ESpecialEffect::MoveSite;
+                    if (Rule->Effect == ESpecialEffect::SummonNeutral)
+                    {
+                        const bool Valid = Game.CanSummonNeutral(MySide(), *Rule, I);
+                        if (I == Drop || Valid)
+                            Outlines.Add({I, I == Drop ? (Valid ? Gold : Red) : RGB(0x77e8ba, .55f),
+                                          (I == Drop ? 3.5f : 1.35f) * Ratio, .96f, ECellCue::Highlight});
+                    }
+                    else if (Rule->TargetsArea() && Game.Tiles.IsValidIndex(Drop) && Game.Distance(I, Drop) <= 1)
+                        Outlines.Add({I, Rule->FriendlyArea() ? Green : Red,
+                                      (I == Drop ? 3.f : 1.8f) * Ratio, .96f, ECellCue::Highlight});
+                    else if (Move && (From < 0 ? Game.CanMoveSite(MySide(), I, INDEX_NONE) :
+                             (From == I || Game.CanMoveSite(MySide(), From, I))))
+                        Outlines.Add({I, I == From ? Gold : Green, 2.f * Ratio, .97f, ECellCue::Build});
+                    else if (Rule->Effect == ESpecialEffect::Decoy && I == Drop)
+                        Outlines.Add({I, T.Site == ESite::Empty && !T.Terrain && !T.Occupied() ? Green : Red,
+                                      3.f * Ratio, .96f, ECellCue::Highlight});
+                    continue;
+                }
+                const bool Allowed = Game.CanDrop(MySide(), Token, I);
+                if (I == Drop)
+                    Outlines.Add({I, Allowed ? Gold : Red, 3.5f * Ratio, .96, ECellCue::Highlight});
+                else if (Allowed)
+                    Outlines.Add({I, RGB(0x77e8ba, .55f), 1.35f * Ratio, .97, ECellCue::Build});
+                continue;
+            }
             const bool Buildable = ShowLots && HasMarker(I);
             if (I != Selected && !Buildable)
                 continue;
@@ -3443,7 +4589,14 @@ void AZBattleHUD::FrameTable()
             [this](const FZBuildMarker& M) { return M.Cell == TowerCell; }))
             TowerCell = INDEX_NONE;
     }
-    Table->Frame(Game, Accumulator, Table->Scenic ? INDEX_NONE : Selected, Outlines);
+    float AudioRate = (Paused || GMPausesMatch() || !InBattle) ? 0.f : Speed;
+#if WITH_DEV_AUTOMATION_TESTS
+    // The unsaved motion fixture advances its own timeline with simulation speed zero.
+    if (Preview && !Paused && TestStep >= 0 && (FParse::Param(FCommandLine::Get(), TEXT("ZCheckUnitMotion")) ||
+        FParse::Param(FCommandLine::Get(), TEXT("ZCheckOniFX"))))
+        AudioRate = 1.f;
+#endif
+    Table->Frame(Game, Accumulator, Table->Scenic ? INDEX_NONE : Selected, Outlines, AudioRate);
 }
 
 FVector2D UZLandscapeUI::PointerPixel(const FGeometry& Geo, const FPointerEvent& Event) const
@@ -3509,8 +4662,9 @@ FReply UZLandscapeUI::NativeOnTouchGesture(const FGeometry& Geo, const FPointerE
         return FReply::Unhandled();
     const auto Point = (PointerPixel(Geo, Event) - HUD->Origin) / HUD->Ratio;
     auto* Scroll = HUD->ScrollAt(Point);
-    if (Scroll != &HUD->Candidates && Scroll != &HUD->Troops && Scroll != &HUD->AIChain &&
-        Scroll != &HUD->AIGrid && Scroll != &HUD->AITemplates)
+    if (Scroll != &HUD->Candidates && Scroll != &HUD->RaceOptions && Scroll != &HUD->Troops && Scroll != &HUD->AIChain &&
+        Scroll != &HUD->AIGrid && Scroll != &HUD->AITemplates && Scroll != &HUD->EquipmentGrid &&
+        Scroll != &HUD->SpecialGrid)
         return FReply::Unhandled();
     // Use the trackpad's pixel delta before Slate falls back to wheel ticks.
     const float Pixels = Geo.GetAccumulatedLayoutTransform().GetScale() * LocalScale(Geo, *HUD) * HUD->Ratio;
@@ -3582,6 +4736,11 @@ int32 UZLandscapeUI::NativePaint(const FPaintArgs&, const FGeometry& Geo, const 
         return Layer;
     if (!HUD->Loaded)
         P.Text(TEXT("配置读取失败"), P.W / 2, P.B / 2, 32);
+    else if (HUD->Pane == AZBattleHUD::TitlePane)
+    {
+        P.Title();
+        return P.Z;
+    }
     else if (HUD->AIEditor.Open)
         P.Tactics();
     else if (HUD->InBattle)
@@ -3599,20 +4758,62 @@ int32 UZLandscapeUI::NativePaint(const FPaintArgs&, const FGeometry& Geo, const 
         }
         else if (!HUD->Watching() && !HUD->Online())
             P.GMTools();
+        if (HUD->RaceMenuOpen && !HUD->InBattle)
+            P.RaceMenu();
+        if (HUD->ShowCardOdds && !HUD->InBattle)
+            P.CardOddsDialog();
+        if (HUD->ChosenSlot != INDEX_NONE && !HUD->InBattle)
+            P.EquipmentDialog();
+        if (HUD->SetTip && !HUD->InBattle) P.SetDialog();
         if (HUD->InBattle && !HUD->Paused && HUD->Game.Winner == -2 && HUD->BattlePopup == A::BattleDeck)
             P.BattleDeck();
+        if (HUD->InBattle && !HUD->Paused && HUD->Game.Winner == -2 && HUD->BattlePopup == A::Chest)
+            P.ChestDialog();
     }
-    if (HUD->NoticeTime > 0)
+    if (HUD->NoticeTime > 0 && HUD->GMPanel != EZGMPanel::Hand)
     {
-        const float Y = HUD->InBattle ? 105 : P.B - 100;
+        const float Y = HUD->InBattle ? (HUD->Mobile && HUD->Game.HandMode ? 139 : 105) : P.B - 100;
         ++P.Z;
         P.Frame(P.W / 2 - 230, Y - 28, 460, 56, Deep, Gold);
-        P.Text(HUD->Notice, P.W / 2, Y, 21, Gold);
+        P.Text(HUD->Notice, P.W / 2, Y, 21, Gold, 436);
     }
     return P.Z;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZDescriptionTest, "ZGame.Landscape.Hand.Description",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZDescriptionTest::RunTest(const FString&)
+{
+    const FString Text = TEXT("补牌-0.5秒 主城减伤15% 主城+1金/秒 2格");
+    const auto Values = DescriptionSpans(Text);
+    if (!TestEqual(TEXT("Four numeric runs"), Values.Num(), 4)) return false;
+    const TCHAR* Expected[] = {TEXT("-0.5"), TEXT("15%"), TEXT("+1"), TEXT("2")};
+    for (int32 I = 0; I < Values.Num(); ++I)
+        TestEqual(TEXT("Keep units outside the value"), Text.Mid(Values[I].Start, Values[I].End - Values[I].Start),
+                  FString(Expected[I]));
+    const FCardSpan Source[] = {{0, 2, 3}, {3, 4}};
+    const auto Linked = DescriptionSpans(TEXT("冰冻 3秒，减速20％"), Source);
+    if (!TestEqual(TEXT("Link, parameter and literal"), Linked.Num(), 3)) return false;
+    TestEqual(TEXT("Preserve link index"), Linked[0].LinkIndex, 3);
+    TestEqual(TEXT("Keep full-width percent"), Linked[2].End - Linked[2].Start, 3);
+    TestTrue(TEXT("Plain description"), DescriptionSpans(TEXT("每秒产金")).IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZWheelStopTest, "ZGame.Landscape.Hand.Tactics.WheelStop",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZWheelStopTest::RunTest(const FString&)
+{
+    for (int32 I = 0; I < WheelFX::Sectors; ++I)
+    {
+        const float Angle = WheelFX::Angle(EWheelPrize(I), WheelFX::Life - .5f) + I * WheelFX::Arc;
+        TestTrue(TEXT("Winning icon rests under the fixed pointer at twelve o'clock"),
+                 WheelFX::Direction(Angle).Equals(FVector2f(0, -1), .0001f));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZReportNumberTest, "ZGame.Landscape.ReportNumber",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZReportNumberTest::RunTest(const FString&)

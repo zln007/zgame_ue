@@ -41,30 +41,14 @@ bool FBattle::TryBlizzard(FSoldier& U, int32 TargetCell)
     }
     const auto& Card = Cards[U.Card];
     const auto& S = Card.Spec(U.Form).Blizzard;
-    if (Tick < U.BlizzardReady || (U.Next >= 0 && !U.HoldEdge) || Card.BattleStars(U.RosterSide(), U.Form) < S.Slot ||
+    if (Tick < U.BlizzardReady || (U.Next >= 0 && !U.HoldEdge) || U.Stars(Card) < S.Slot ||
         U.Fireball.Cell != INDEX_NONE || MovementLocked(U))
         return false;
-    const FSoldier* Target = nullptr;
-    int32 Nearest = MAX_int32;
-    for (const auto& T : Army)
-    {
-        if (T.Side == U.Side || T.HP <= 0 || T.Invincible(Tick) ||
-            (TargetCell != INDEX_NONE && T.Cell != TargetCell))
-            continue;
-        const int32 D = Distance(U.Cell, T.Cell);
-        if (D <= S.Range && (!Target || D < Nearest || (D == Nearest && T.Serial < Target->Serial)))
-        {
-            Target = &T;
-            Nearest = D;
-        }
-    }
-    if (!Target)
-        return false;
-    U.AimCell = U.BlizzardCell = Target->Cell;
-    U.BlizzardReady = Tick + MageCooldown(U, S.Cooldown);
+    U.AimCell = U.BlizzardCell = TargetCell;
+    U.BlizzardReady = StartCooldown(U, S.Slot, S.Cooldown);
     U.PlaySkill(S.Slot, Tick);
     const int32 Release = Tick + S.ReleaseTicks;
-    Blizzards.Add(FBlizzard{U.Serial, Target->Cell, Release, Release + BattleTime::Hz * S.Waves});
+    Blizzards.Add(FBlizzard{U.Serial, TargetCell, Release, Release + BattleTime::Hz * S.Waves});
     return true;
 }
 
@@ -85,6 +69,13 @@ void FBattle::TickBlizzards()
                 AddMageMark(*U);
             if (Age > 0)
             {
+                if (Age % BattleTime::Hz == 0 && Cards[U->Card].Spec(U->Form).CanDamageBuildings(S.Slot))
+                {
+                    const FMageSource Owner{U->Serial, U->Side, U->Card, U->Cell, U->Form};
+                    StrikeSkillBuilding(Owner, S.Slot, B.Cell, S.Damage, EDamageKind::NonPhysical);
+                    for (int32 N : Tiles[B.Cell].Adjacent)
+                        StrikeSkillBuilding(Owner, S.Slot, N, S.Damage, EDamageKind::NonPhysical);
+                }
                 // Recheck even between waves so a brief exit breaks the freeze streak.
                 for (int32 I = 0; I < Army.Num(); ++I)
                 {

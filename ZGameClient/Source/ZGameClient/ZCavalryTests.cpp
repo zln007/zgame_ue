@@ -5,6 +5,104 @@
 
 using namespace ZGame;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZHumanPassivesTest, "ZGame.Landscape.HumanPassives",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZHumanPassivesTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    for (int32 Id : {1001, 1002, 1003})
+    {
+        const int32 Index = G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; });
+        if (Index < 0) return false;
+        const auto& Card = G.Cards[Index];
+        const auto& Row = G.Data->GetArrayField(TEXT("units"))[Index]->AsObject();
+        for (bool Advanced : {false, true})
+        {
+            const auto& Spec = Card.Spec(Advanced ? EUnitForm::Advanced : EUnitForm::Base);
+            const auto& Levels = (Advanced ? Row->GetObjectField(TEXT("advStats")) : Row)->GetArrayField(TEXT("starStats"));
+            for (int32 Stars = 0; Stars <= 4; ++Stars)
+            {
+                const auto& Level = Levels[Stars]->AsObject();
+                const float Attack = Spec.Attack * Level->GetNumberField(TEXT("atk"));
+                const int32 Job = Level->GetIntegerField(TEXT("targetJob"));
+                TestEqual(TEXT("Passive health"), Spec.MaxHP(Stars), float(Spec.HP * Level->GetNumberField(TEXT("hp"))), .001f);
+                TestEqual(TEXT("Passive defense"), Spec.Armor(Stars), float(Spec.Defense * Level->GetNumberField(TEXT("def"))), .001f);
+                TestEqual(TEXT("Passive move"), Spec.MoveScale(Stars), float(Level->GetNumberField(TEXT("speed"))), .001f);
+                TestEqual(TEXT("No job bonus against buildings"), Spec.AttackPower(Stars), Attack, .001f);
+                TestEqual(TEXT("Only the selected job gets the multiplier"), Spec.AttackPower(Stars, false, Job),
+                          float(Attack * Level->GetNumberField(TEXT("jobMul"))), .001f);
+                TestEqual(TEXT("Crit adds percentage points"), Spec.CritChance(Stars),
+                          float(Spec.Crit + Level->GetNumberField(TEXT("critBonus"))), .001f);
+                TestEqual(TEXT("Attack reach includes range skill"), Spec.AttackRange(Stars),
+                          float(Spec.Range + Level->GetNumberField(TEXT("rangeBonus"))), .001f);
+            }
+        }
+    }
+
+    // Exercise both heavy forms against an ordinary attacker, independently of charge immunity.
+    const int32 Guard = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    for (int32 Id : {1001, 1002})
+    {
+        const int32 Target = G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; });
+        G.Start(G.MapFor(false), 312);
+        G.Tick = 0;
+        G.Auto = G.RedAuto = false;
+        G.Programs[0].Add(1001, FAIProgram{}); // Make a normal strike instead of raising the shield.
+        G.Programs[1].Add(Id, FAIProgram{});
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = 0;
+        G.Cards[Guard].Crit = 0;
+        if (!G.GMSpawn(0, Cell, Guard, false).IsEmpty() || !G.GMSpawn(1, Cell, Target, true).IsEmpty()) return false;
+        G.Army[1].Cooldown = 30;
+        const float Before = G.Army[1].HP;
+        const float Raw = G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1]);
+        const float Taken = G.Cards[Target].AdvancedSpec.Multipliers(4).PhysicalTaken;
+        G.Step();
+        TestEqual(TEXT("Physical mitigation applies after armor"), Before - G.Army[1].HP, FMath::Max(1.f, Raw * Taken), .001f);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZTowerPassivesTest, "ZGame.Landscape.TowerPassives",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZTowerPassivesTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    for (int32 Kind : {1, 3})
+        for (bool Bonus : {false, true})
+        {
+            G.Start(G.MapFor(false), 312);
+            G.Tick = 0;
+            G.Auto = G.RedAuto = false;
+            for (auto& Tile : G.Tiles) Tile.Terrain = 0;
+            const int32 Cell = G.Cols / 2 - 1;
+            const int32 Tower = G.TowerRoot(Kind);
+            const auto& Row = G.Towers[Tower];
+            const int32 Id = Kind == 1 && Bonus ? 2004 : 1001;
+            const int32 Victim = G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; });
+            if (Victim < 0 || !G.GMBuild(0, Cell, ESite::Tower, Tower).IsEmpty() ||
+                !G.GMSpawn(1, Cell + 1, Victim, false).IsEmpty()) return false;
+            auto& U = G.Army[0];
+            U.HandStars = 0;
+            U.Cooldown = 30;
+            if (Kind == 3)
+                G.Cards[Victim].Defense = Bonus ? 5.f : 2.f;
+            G.Tiles[Cell].Cooldown = 0;
+            const float Power = Row->GetNumberField(TEXT("atk")) * (Kind == 1 && Bonus ? Row->GetNumberField(TEXT("bonusMul")) : 1.);
+            const float Defense = G.Armor(U) * (Kind == 3 ? .8f : 1.f);
+            const float Before = U.HP;
+            G.Step();
+            if (G.Impacts.IsEmpty()) return false;
+            const float Hit = FMath::Max(1.f, Power * (G.Impacts[0].Critical ? 1.5f : 1.f) - Defense);
+            TestEqual(TEXT("Only arrows retain the job multiplier. Insight no longer increases damage against armor."),
+                      Before - G.Army[0].HP, Hit, .001f);
+        }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCavalryTest, "ZGame.Landscape.Cavalry",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -119,7 +217,8 @@ bool FZCavalryTest::RunTest(const FString&)
         G.Step();
         TestTrue(TEXT("1030 spends the charge without a finisher or either bonus"),
                  G.Army[0].ChargeTicks == INDEX_NONE && !G.Army[0].ChargeFinish &&
-                 Near(1000 - G.Army[1].HP, (32.2f - G.Cards[Pike].AdvancedSpec.Armor(4)) * .8f));
+                 Near(1000 - G.Army[1].HP, (Card.AttackPower(4) - G.Cards[Pike].AdvancedSpec.Armor(4)) *
+                      G.Cards[Pike].AdvancedSpec.Multipliers(4).PhysicalTaken));
 
         Reset(4);
         if (!G.GMBuild(1, Cell + 1, ESite::Mine).IsEmpty() || !G.GMSpawn(0, Cell, Rider, Royal).IsEmpty())

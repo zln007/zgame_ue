@@ -1,0 +1,46 @@
+#pragma once
+
+#include "ZBoardSurface.h"
+
+namespace ZGame
+{
+// Only the guard and his rifle move. Coordinates refer to the unmirrored 256px sprite.
+struct FSniperPose
+{
+    static constexpr auto TowerPath = TEXT("buildings/abbey/tower_142");
+    static constexpr auto GunnerKey = TEXT("sniper_gunner");
+    static constexpr int32 Left = 72, Width = 152, Height = 68, DurationMs = 520;
+    inline static const FVector2D Muzzle{217, 41};
+    int32 Age = INDEX_NONE, Skill = 0;
+    float Kick = 0, Angle = 0;
+
+    static void Split(FColor* Layer, int32 Stride, bool Gunner);
+    static FSniperPose Sample(TConstArrayView<FTowerCue> Cues, int32 Cell, const FTile& Site, int32 NowMs);
+    FVector2D Transform(FVector2D Pixel) const;
+};
+
+// The battle supplies release times and stable soldier serials. All phases use battle time,
+// including the laser charge, so a pause or replay seek does not advance a particle system.
+struct FTowerPaint
+{
+    FSurface& Ink;
+    FSurface& Glow;
+    FVector X, Y;
+    bool Mobile;
+    FSurface* Wake = nullptr;
+
+    static FVector Socket(int32 TowerId, int32 Side, FVector Foot, FVector Right, FVector Up, double Height);
+    void Sniper(const FSniperPose& Pose, FSurface& Layer, const FAtlasRect& Gunner, FVector Head,
+                FVector Look, float Size, bool Flip, FLinearColor Hue) const;
+    void Shot(const FTowerCue& Cue, int32 NowMs, FVector Start, FVector Target, int32 Ray) const;
+    void ManaSeal(FVector Center, const FVector (&Corners)[6], int32 AgeMs) const;
+    void MortarGround(const FMortarFire& Fire, FVector Center, double Step, int32 NowMs) const;
+    void Laser(FVector Start, FVector End, ETowerPhase Phase, float Progress, int32 NowMs) const;
+    void Contact(FVector Point, int32 Seed, int32 NowMs) const;
+    void Roots(FVector Foot, int32 Serial, int32 AgeMs, int32 RemainingMs) const;
+    void Conditions(FVector Foot, const FSoldier& Unit, int32 Tick, int32 NowMs, bool MortarBurn = false,
+                    bool Gravity = false) const;
+    void Battlefield(const FBattle& G, const AZTable& Table, const TMap<int32, FUnitPicture>& Pictures,
+                     FVector Look, FVector Eye, float ColumnStep, int32 NowMs) const;
+};
+}

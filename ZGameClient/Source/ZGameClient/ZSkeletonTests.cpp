@@ -9,6 +9,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZSkeletonTest, "ZGame.Landscape.Skeleton",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZSkeletonTest::RunTest(const FString&)
 {
+    FUnitDeath Death{};
+    Death.RecordedTick = 5;
+    const int32 StartMs = Death.RecordedTick * BattleTime::Ms;
+    Death.ContactMs = StartMs + 350;
+    TestEqual(TEXT("Advance until impact"), Death.PendingMs(StartMs + 180), 180);
+    TestEqual(TEXT("Shatter keeps the impact pose"), Death.PendingMs(StartMs + 420), 350);
     FBattle G;
     if (!TestTrue(TEXT("Load skeleton passives"), G.Load()))
         return false;

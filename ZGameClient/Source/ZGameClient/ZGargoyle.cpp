@@ -24,6 +24,6 @@ bool FBattle::CanLand(const FSoldier& U) const
 {
     const auto& Tile = Tiles[U.Cell];
     return U.HP > 0 && !U.Petrified(Tick) && !U.Frost.Frozen(Tick) &&
-        Tile.Site == ESite::Empty && Tile.Terrain != 102;
+        (U.OnTower() || Tile.Site == ESite::Empty) && Tile.Terrain != 102;
 }
 }

@@ -28,6 +28,7 @@ bool FZCadenceTest::RunTest(const FString&)
     if (!G.GMSpawn(0, At, Id, false).IsEmpty() || !G.GMSpawn(1, At, Id, false).IsEmpty())
         return false;
     G.Army[0].Cooldown = .1f;
+    G.Programs[0].Add(1001); // Cache a basic attack, not a first-tick self cast.
     G.Army[1].Cooldown = 100.f;
     const float HP = G.Army[1].HP;
     const int32 Gold = G.Gold[0];
@@ -158,9 +159,15 @@ bool FZMatchLinkTest::RunTest(const FString&)
 {
     FBattle Blue, Red;
     if (!Blue.Load(false) || !Red.Load(false)) return false;
+    Blue.TowerSets[0] = {{3, 0, 2}};
+    Red.TowerSets[0] = {{1, 2, 0}};
+    Blue.TowerTargets[0].Add(2, FAIRef{6, 50});
+    Red.TowerTargets[0].Add(2, FAIRef{18});
     FMatchSession Host, Guest;
     FMatchLink A, B;
-    if (!TestTrue(TEXT("Two TCP peers"), A.Listen(0, 102, 813, false, true) && A.Port() > 0 &&
+    // The guest opens with a mine. Both draw a chest from a pool with a camp kit and an open arrow tower.
+    const int32 Seed = HandRules::Enabled ? 45194 : 314;
+    if (!TestTrue(TEXT("Two TCP peers"), A.Listen(0, 102, Seed, false, true) && A.Port() > 0 &&
         B.Join(TEXT("127.0.0.1"), A.Port()))) return false;
     auto Pump = [&](double Dt)
     {
@@ -175,12 +182,56 @@ bool FZMatchLinkTest::RunTest(const FString&)
     }
     if (!TestTrue(TEXT("Version, config and handshake"), A.Ready() && B.Ready() &&
         Blue.StateHash() == Red.StateHash() && !Blue.RedAuto && !Red.Auto)) return false;
+    TestTrue(TEXT("Both peers and tapes agree on independent tower goals"),
+        Red.TowerTargets[0].FindRef(2) == FAIRef{6, 50} && Blue.TowerTargets[1].FindRef(2) == FAIRef{18} &&
+        Host.Tape.Setup.TowerTargets[1].FindRef(2) == FAIRef{18} &&
+        Guest.Tape.Setup.TowerTargets[0].FindRef(2) == FAIRef{6, 50});
+    if (Blue.HandMode)
+        TestTrue(TEXT("Each peer keeps its selected towers"), Blue.TowerSets[1].Find(3) < 0 &&
+            Red.TowerSets[0].Find(1) < 0 && Host.Tape.Setup.TowerSets[1].Find(2) == 1 &&
+            Guest.Tape.Setup.TowerSets[0].Find(3) == 0);
     for (int32 I = 0; I < 36; ++I)
         if (!Pump(.1)) return false;
-    const int32 Mine = Red.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Side == 1 && T.Marker == 0; });
-    TestTrue(TEXT("Guest requests mine and spell"), B.Input(Red, Guest, {EMatchOp::Build, Mine}) &&
-        B.Input(Red, Guest, {EMatchOp::Cast, 1}));
+    const int32 Mine = Red.Tiles.IndexOfByPredicate([&](const FTile& T)
+        { return T.Side == 1 && (Red.HandMode ? !T.Terrain && T.Site == ESite::Empty : T.Marker == 0); });
+    if (Red.HandMode && !TestTrue(TEXT("Guest received an opening mine"), Red.Hands[1].Mines() > 0)) return false;
+    const auto Purchase = Red.HandMode ? FMatchInput{EMatchOp::PlayCard, Red.Hands[1].MineCards[0].Token, Mine}
+                                       : FMatchInput{EMatchOp::Build, Mine};
+    TestTrue(TEXT("Guest requests mine and spell"), B.Input(Red, Guest, Purchase) &&
+        B.Input(Red, Guest, {EMatchOp::Cast, Red.HandMode ? 0 : 1}));
     TestTrue(TEXT("Guest cannot advance on elapsed time"), B.Pump(Red, Guest, .8) && Red.Tick <= Blue.Tick);
+    if (Blue.HandMode)
+    {
+        for (int32 I = 0; I < 55; ++I)
+            if (!Pump(.1)) return false;
+        const int32 Chest = Blue.Hands[0].Slots[Blue.HandConfig.Opening].Token;
+        const auto Left = Blue.ChestOptions(0, Chest), Right = Red.ChestOptions(1, Chest);
+        if (!TestTrue(TEXT("Chests dealt to both peers"), Left.Num() == 3 && Right.Num() == 3)) return false;
+        TestTrue(TEXT("Each peer sends only its own token and choice"),
+            A.Input(Blue, Host, {EMatchOp::ChooseChest, Chest, 2}) && B.Input(Red, Guest, {EMatchOp::ChooseChest, Chest, 0}));
+        for (int32 I = 0; I < 10; ++I)
+            if (!Pump(.1)) return false;
+        const auto* L = Blue.Hands[0].Find(Chest + 1);
+        const auto* R = Red.Hands[1].Find(Chest + 1);
+        TestTrue(TEXT("Each player gets their previewed reward"), L && R &&
+            L->Card == Left[2].Card && L->Special == Left[2].Special && L->Level == Left[2].Level &&
+            R->Card == Right[0].Card && R->Special == Right[0].Special && R->Level == Right[0].Level);
+        for (int32 I = 0; I < 1800 && Red.Tick < Red.HandConfig.RecruitUnlock; ++I)
+            if (!Pump(.1)) return false;
+        // Regular draws now fill all twelve slots before recruitment unlocks. Free a slot over TCP.
+        const int32 Soldier = Red.Hands[1].Slots[0].Token;
+        const int32 Drop = Red.Tiles.IndexOfByPredicate([&](const FTile& T)
+            { return T.Side == 1 && !T.Terrain && T.Site == ESite::Empty; });
+        if (!TestTrue(TEXT("Guest deploys before recruiting"), Red.CanDrop(1, Soldier, Drop) &&
+            B.Input(Red, Guest, {EMatchOp::PlayCard, Soldier, Drop}))) return false;
+        TestTrue(TEXT("Guest requests a troop through the normal command channel"),
+            B.Input(Red, Guest, {EMatchOp::Recruit}));
+        for (int32 I = 0; I < 10; ++I)
+            if (!Pump(.1)) return false;
+        TestTrue(TEXT("Recruitment and cooldown reached both peers"),
+            !Red.Hands[1].Find(Soldier) && Red.Hands[1].RecruitReady > Red.Tick &&
+            Blue.Hands[1].RecruitReady == Red.Hands[1].RecruitReady);
+    }
     TestTrue(TEXT("Two-sided orders"), A.Input(Blue, Host, {EMatchOp::Auto, 1}) &&
         B.Input(Red, Guest, {EMatchOp::Auto, 1}));
     for (int32 I = 0; I < 2300 && Red.Winner == -2; ++I)
@@ -188,11 +239,25 @@ bool FZMatchLinkTest::RunTest(const FString&)
         if (!Pump(.1)) return false;
         if (!(I % 16)) FPlatformProcess::Sleep(.001f);
     }
-    TestTrue(TEXT("Host sealed guest intents"), Host.Tape.Inputs.Num() == 4 &&
-        Blue.RedUses[1] == 1 && Red.Uses[1] == 2 && Blue.RedAuto && Red.Auto);
+    TestTrue(TEXT("Host sealed guest intents"), Host.Tape.Inputs.Num() == (Blue.HandMode ? 8 : 4) &&
+        (Blue.HandMode ? Blue.RedUses[0] == 2 && Red.Uses[0] == 3 :
+                         Blue.RedUses[1] == 1 && Red.Uses[1] == 2) && Blue.RedAuto && Red.Auto);
     TestTrue(TEXT("Peers match through final frame"), Red.Winner != -2 && Red.Winner == Blue.Winner &&
         Guest.Tape.Hashes == Host.Tape.Hashes && Blue.StateHash() == Red.StateHash());
     TestFalse(TEXT("Duplicate frame rejected"), Guest.Receive(Red, Red.Tick, {}, 0));
+    if (Blue.HandMode)
+    {
+        const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("Chest-"), TEXT(".zrp"));
+        FMatchSession Replay;
+        FMatchTape Tape;
+        const uint32 Final = Blue.StateHash();
+        const bool Loaded = Host.Tape.Save(Path) && Tape.Load(Path, Blue);
+        IFileManager::Get().Delete(*Path);
+        if (!Loaded || !Replay.Replay(Blue, MoveTemp(Tape))) return false;
+        while (Blue.Winner == -2 && Replay.Step(Blue)) {}
+        TestTrue(TEXT("Two chest choices replay through the final frame"),
+            Replay.Error.IsEmpty() && Final == Blue.StateHash());
+    }
     return true;
 }
 

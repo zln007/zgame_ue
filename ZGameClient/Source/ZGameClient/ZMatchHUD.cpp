@@ -13,7 +13,7 @@ void AZBattleHUD::OpenMatchClock()
     Match->OnFrame = [this](const FBattle& State, TConstArrayView<FMatchCommand>, uint32)
     {
         if (InBattle && Match->Running && IsValid(Table))
-            Table->March.Advance(State, Table->Centers);
+            Table->AdvanceMarch(State);
     };
     Match->OnResult = [this](const FMatchCommand& C, const FString& Result) { OrderResult(C, Result); };
 
@@ -85,10 +85,14 @@ void AZBattleHUD::LeaveMatch()
         LobbyState.Reset();
         MapIndex = LobbyMap;
     }
+    Game.ClearNeutralUnits();
     InBattle = Paused = false;
-    ResetSelection();
+    ResetSelection(BattleLobby);
     if (IsValid(Table))
+    {
+        Table->UnitAudio.Stop();
         Table->SetActorHiddenInGame(true);
+    }
     PlayerOwner->SetViewTarget(PlayerOwner);
 }
 
@@ -107,7 +111,7 @@ void AZBattleHUD::ObserveMatch(float Seconds)
     // Screenshot fixtures deliberately override the timeline and may advance or reset Tick by hand.
     if (Match->Manual && InBattle)
     {
-        Match->Rate = Paused || GMPanel == EZGMPanel::ConfirmReset ? 0 : Speed;
+        Match->Rate = Paused || GMPausesMatch() ? 0 : Speed;
         Match->SetTestTime(Accumulator);
         Match->Pump(Seconds);
     }

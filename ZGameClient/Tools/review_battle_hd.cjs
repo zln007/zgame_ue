@@ -102,7 +102,7 @@ async function verify(unit, act, times) {
     variants.push({dir, name:'尸王（腐化外观）',clips:Object.fromEntries(Object.entries(motion.actions).map(([k,v])=>[k,v.durationMs]))});
   }
   for (const unit of variants) {
-    const folder = unit.dir === 'death_knight/registered' ? 'hd' : 'hd3';
+    const folder = 'hd3';
     const root = path.join(B, 'battleunits', unit.dir, folder);
     if (!all && !Object.keys(unit.clips).some(a=>fs.existsSync(path.join(root,a)))) continue;
     units++;
@@ -121,7 +121,7 @@ async function verify(unit, act, times) {
     path.join(out, 'index.html'),
     '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>战场动作核对</title><style>body{margin:4vw;background:#141929;color:#ecf2ff;font:16px system-ui}h1,h2{color:#ffcf83}section{margin:36px 0}div{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}figure{margin:0;padding:10px;background:#374157;display:flex;flex-direction:column;align-items:center;justify-content:end;border-radius:7px}figcaption{font-size:13px;padding-top:6px}img{display:block}</style><h1>战场高清动作核对</h1><p>' +
       total +
-      '</p><p>左侧为循环 GIF，时间取整至 10 毫秒。点单帧查看透明 PNG。死亡骑士只有待机原片。' +
+      '</p><p>左侧为循环 GIF，时间取整至 10 毫秒。点单帧查看透明 PNG。' +
       (all ? '尸王的原版与战场使用的腐化外观单列。自爆兵与死士的最后一帧为透明淡出。' : '') + '</p>' +
       (all && fs.existsSync(path.join(out,'UE-BattleMotion.mp4')) ? '<p><a style="color:#ffcf83" href="UE-BattleMotion.mp4">查看 UE 战场联播 · 13 套外观 · 待机、移动、普攻和技能</a></p>' : '') +
       '<style>nav{position:sticky;top:0;background:#141929;padding:1em 0}input,select{padding:9px 12px;margin-right:10px;border-radius:6px;color:inherit;border:1px solid #59647e;background:#293349}section{scroll-margin:6em}</style><nav><input placeholder="输入兵种名" type="search"><select><option value="">全部动作</option><option value="idle">待机</option><option value="run">跑动</option><option value="attack">普攻</option><option value="skill">技能</option></select><span></span></nav>' +

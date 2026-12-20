@@ -34,8 +34,8 @@ if(UI.Help)
     FString Tip=TEXT("从上到下检查规则，只执行第一条命中的规则。找不到目标或所有行为都无法执行时，继续检查下一条。点选积木可替换指令，点击浅色参数框可修改数值。");
     if(UI.HelpTopic==-1)
     {
-        Heading=TEXT("保存和试跑");
-        Tip=TEXT("沙盘模拟使用当前草稿。保存为模板后，可以在载入模板中复用。保存并应用会更新当前兵种的 AI。");
+        Heading=TEXT("保存 AI");
+        Tip=TEXT("保存为模板后，可以在载入模板中复用。保存并应用会更新当前兵种的 AI。");
     }
     else if(UI.HelpTopic>0 && UI.HelpTopic<=5)
     {

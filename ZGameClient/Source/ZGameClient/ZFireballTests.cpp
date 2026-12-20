@@ -98,7 +98,7 @@ bool FZFireballTest::RunTest(const FString&)
         const int32 Release = 1 + Rules.ReleaseTicks, Landing = Release + Rules.FlightTicks;
         Until(Release - 1);
         if (!TestTrue(TEXT("Casting stays put without firing early"), G.Fireballs.IsEmpty() &&
-            G.Army[0].Fireball.Cell == G.Army[1].Cell && G.Army[0].Fireball.ReadyAt == 1 + Rules.Cooldown &&
+            G.Army[0].Fireball.Cell == G.Army[1].Cell && G.Army[0].Fireball.ReadyAt == 1 + G.SkillCooldown(G.Army[0], Rules.Cooldown) &&
             G.Army[0].SkillSlot == 5 && G.MovementLocked(G.Army[0]) && G.Impacts.IsEmpty()))
             return false;
         G.Step();

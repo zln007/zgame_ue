@@ -6,9 +6,21 @@ bool FMatchInput::Valid(const FBattle& Game, int32 TileCount) const
 {
     switch (Op)
     {
+    case EMatchOp::PlayCard:
+        return B >= 0 && B < TileCount && (HandRules::Drawn(A) ||
+            Game.TowerRoot(HandRules::TowerKind(A)) != INDEX_NONE);
+    case EMatchOp::MergeCards: return HandRules::Drawn(A) && HandRules::Drawn(B) && A != B;
+    case EMatchOp::UseSpecial: return HandRules::Drawn(A) && (!B || (HandRules::Drawn(B) && A != B));
+    case EMatchOp::AimSpecial: return HandRules::Drawn(A) && B >= 0;
+    case EMatchOp::PairSpecial: return HandRules::Drawn(A) && FirstTarget() != SecondTarget();
+    case EMatchOp::DiscardSpecial: return HandRules::Drawn(A) && B == 0;
+    case EMatchOp::Recruit: return A == 0 && B == 0;
+    case EMatchOp::ChooseChest: return HandRules::Drawn(A) && B >= 0 && B < HandRules::ChestChoices;
     case EMatchOp::Build: return A >= 0 && A < TileCount && Game.Towers.IsValidIndex(B);
-    case EMatchOp::Upgrade: return A >= 0 && A < TileCount && B >= 0 && B <= 2;
-    case EMatchOp::Cast: return Game.Skills.IsValidIndex(A) && !B;
+    case EMatchOp::Upgrade:
+        return A >= 0 && A < TileCount && B >= 0 && (B == 0 || Game.TowerRoutes.ContainsByPredicate(
+            [this](const FTowerRoute& Route) { return B <= Route.Branches.Num(); }));
+    case EMatchOp::Cast: return Game.Skills.IsValidIndex(A) && (!B || (!A && B > 0 && B <= TileCount));
     case EMatchOp::Auto: return (A == 0 || A == 1) && !B;
     default: return false;
     }
@@ -17,24 +29,31 @@ bool FMatchInput::Valid(const FBattle& Game, int32 TileCount) const
 void FMatchSetup::Capture(const FBattle& Game, int32 SeedValue)
 {
     *this = {};
-    Config = Game.ConfigHash;
+    HandMode = Game.HandMode;
+    Config = Game.MatchHash(HandMode);
     MapId = Game.MapId;
     Seed = SeedValue;
     for (int32 Side : {0, 1})
     {
         Auto[Side] = Game.Automatic(Side);
+        if (HandMode)
+        {
+            Loadouts[Side] = Game.Loadouts[Side];
+            TowerSets[Side] = Game.TowerSets[Side];
+        }
         for (int32 Id : Game.Deck[Side])
             Deck[Side].Add(Game.Cards[Id].Id);
         Programs[Side] = Game.Programs[Side];
+        TowerTargets[Side] = Game.TowerTargets[Side];
     }
-    for (const auto& C : Game.Cards)
+    for (const auto& C : MakeConstArrayView(Game.Cards).Left(Game.PlayerCardCount))
         Levels.Add({C.Id, C.Stars, C.Advanced});
 }
 
 bool FMatchSetup::Apply(FBattle& Game) const
 {
     const int32 Index = Game.Maps.IndexOfByPredicate([&](const FRow& R) { return R->GetIntegerField(TEXT("id")) == MapId; });
-    if (Config != Game.ConfigHash || Index < 0 || Levels.Num() != Game.Cards.Num())
+    if (Config != Game.MatchHash(HandMode) || Index < 0 || Levels.Num() != Game.PlayerCardCount)
         return false;
     TArray<int32> Slots[2];
     TMap<int32, FAIProgram> Verified[2];
@@ -42,7 +61,8 @@ bool FMatchSetup::Apply(FBattle& Game) const
     {
         for (int32 Id : Deck[Side])
             Slots[Side].Add(Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; }));
-        if (!Game.ValidDeck(Slots[Side]))
+        if (!Game.ValidDeck(Slots[Side]) || !Game.ValidTowerTargets(TowerTargets[Side]) ||
+            (HandMode && (!Loadouts[Side].Valid() || !Game.ValidTowers(TowerSets[Side]))))
             return false;
         Verified[Side] = Programs[Side];
         for (auto& Entry : Verified[Side])
@@ -63,9 +83,12 @@ bool FMatchSetup::Apply(FBattle& Game) const
     for (int32 Side : {0, 1})
     {
         Game.Deck[Side] = MoveTemp(Slots[Side]);
+        Game.Loadouts[Side] = Loadouts[Side];
+        Game.TowerSets[Side] = TowerSets[Side];
         Game.Programs[Side] = MoveTemp(Verified[Side]);
+        Game.TowerTargets[Side] = TowerTargets[Side];
     }
-    Game.Start(Index, Seed);
+    Game.Start(Index, Seed, HandMode);
     Game.Auto = Auto[0];
     Game.RedAuto = Auto[1];
     return true;
@@ -94,6 +117,7 @@ bool FMatchSession::Replay(FBattle& Game, FMatchTape&& Source)
 bool FMatchSession::Submit(const FBattle& Game, int32 Side, FMatchInput Input)
 {
     if (Playback || !Error.IsEmpty() || Game.Winner != -2 || (Side != 0 && Side != 1) ||
+        !Input.AllowedInMode(Game.HandMode) ||
         Counts[Side] >= CommandsPerSide || !Input.Valid(Game, Game.Tiles.Num()))
         return false;
     ++Counts[Side];
@@ -110,9 +134,19 @@ void FMatchSession::Flush(FBattle& Game)
         FString Result;
         switch (C.Input.Op)
         {
+        case EMatchOp::PlayCard: Result = Game.PlayCard(C.Side, A, B); break;
+        case EMatchOp::MergeCards: Result = Game.MergeCards(C.Side, A, B); break;
+        case EMatchOp::UseSpecial: Result = Game.UseSpecial(C.Side, A, B, C.Tick); break;
+        case EMatchOp::AimSpecial: Result = Game.AimSpecial(C.Side, A, B, INDEX_NONE, C.Tick); break;
+        case EMatchOp::PairSpecial:
+            Result = Game.AimSpecial(C.Side, A, C.Input.FirstTarget(), C.Input.SecondTarget(), C.Tick);
+            break;
+        case EMatchOp::DiscardSpecial: Result = Game.DiscardSpecial(C.Side, A); break;
+        case EMatchOp::Recruit: Result = Game.Recruit(C.Side); break;
+        case EMatchOp::ChooseChest: Result = Game.ChooseChest(C.Side, A, B); break;
         case EMatchOp::Build: Result = Game.Build(C.Side, A, B); break;
         case EMatchOp::Upgrade: Result = Game.Upgrade(C.Side, A, B); break;
-        case EMatchOp::Cast: Result = Game.Cast(A, C.Side); break;
+        case EMatchOp::Cast: Result = Game.Cast(A, C.Side, B - 1); break;
         case EMatchOp::Auto: (C.Side ? Game.RedAuto : Game.Auto) = A != 0; break;
         }
         if (OnResult && !Playback)

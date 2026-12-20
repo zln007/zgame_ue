@@ -126,7 +126,7 @@ bool FZMonkTest::RunTest(const FString&)
         TestTrue(TEXT("Only star three can cleanse a full-health ally, without healing text"),
                  Ally.Poison.Active(G.Tick) == (Stars < 3) && Ally.Burn.Active(G.Tick) == (Stars < 3) &&
                  Ally.Frost.Frozen(G.Tick) == (Stars < 3) && Ally.Frost.Chilled(G.Tick) == (Stars < 3) &&
-                 Ally.SpellBurns.IsEmpty() == (Stars >= 3) && Ally.Healed == 0 && Ally.HP == 160);
+                 Ally.SpellBurns.IsEmpty() == (Stars >= 3) && Ally.Healed == 0 && Ally.HP == G.MaxHP(Ally));
     }
     for (int32 Scenario : {0, 1, 2})
     {
@@ -174,7 +174,7 @@ bool FZMonkTest::RunTest(const FString&)
     Protected.Ward = {50, 50, 100};
     Protected.Burn = {1, 10};
     G.Step();
-    TestTrue(TEXT("Terrain damage spends ward too"), Protected.HP == 160 && Protected.Ward.Amount == 30);
+    TestTrue(TEXT("Terrain damage spends ward too"), Protected.HP == G.MaxHP(Protected) && Protected.Ward.Amount == 30);
 
     Reset(4);
     Add(1004, 0, 0, true).Monk.Ready(4) = 100;
@@ -347,7 +347,7 @@ void AZBattleHUD::CheckMonkFX()
     SamplePreview(Frame);
     if (Frame == 120)
     {
-        if (Game.Army.Num() != 2 || Game.Kills[0] != 2 || Game.Army[1].HP != 160 ||
+        if (Game.Army.Num() != 2 || Game.Kills[0] != 2 || Game.Army[1].HP != Game.MaxHP(Game.Army[1]) ||
             Game.Army[1].Healed != 28 || Game.Army[1].Ward.Amount != 128)
         {
             UE_LOG(LogTemp, Error, TEXT("Monk cast sequence failed"));
@@ -368,7 +368,7 @@ void AZBattleHUD::CheckMonkFX()
         if (Frame == 129 || Frame == 159 || Frame == 189)
             Ally.Ward.Absorb(Frame == 129 ? 64 : 32, Game.Tick);
         const float Expected = Frame < 129 ? 128 : Frame < 159 ? 64 : Frame < 189 ? 32 : 0;
-        if (Ally.HP != 160 || Ally.ShowHealth(Game.Tick) || Ally.Ward.Amount != Expected)
+        if (Ally.HP != Game.MaxHP(Ally) || Ally.ShowHealth(Game.Tick) || Ally.Ward.Amount != Expected)
         {
             UE_LOG(LogTemp, Error, TEXT("Ward drain failed at frame %d"), Frame);
             TestStep = INDEX_NONE;
@@ -376,7 +376,7 @@ void AZBattleHUD::CheckMonkFX()
         }
         if (Frame == 210)
         {
-            UE_LOG(LogTemp, Display, TEXT("Ward drain OK: 128, 64, 32, 0 with HP fixed at 160"));
+            UE_LOG(LogTemp, Display, TEXT("Ward drain OK at full health"));
             TestStep = INDEX_NONE;
             return;
         }

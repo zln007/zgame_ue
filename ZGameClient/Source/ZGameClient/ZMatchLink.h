@@ -31,7 +31,9 @@ class FMatchLink
     double LastPacketTime = 0, ClientAge = 0;
     TArray<uint8> Out, In;
     TArray<FMatchCommand> Commands;
-    enum class EPacket : int32 { Welcome = 1, Ack, Intent, Command, Seal, Confirm };
+    TMap<int32, FAIRef> PeerTargets;
+    enum class EPacket : int32 { Welcome = 1, Ack, Intent, Command, Seal, Confirm, TowerTarget };
+    void SendTargets(const TMap<int32, FAIRef>& Targets);
     void Send(EPacket Type, int32 A, int32 B, int32 C = 0, int32 D = 0, int32 E = 0);
     bool Handle(FBattle& Game, FMatchSession& Match, const int32* Packet);
     bool Setup(FBattle& Game, FMatchSession& Match);

@@ -131,6 +131,97 @@ bool FZGhostVisualTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZBasicAttackTest, "ZGame.Landscape.BasicAttack",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZBasicAttackTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load())
+        return false;
+    auto Find = [&](int32 Id) { return G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; }); };
+    const int32 Ghost = Find(2003), Angel = Find(1008), Bird = Find(2004);
+    if (Ghost < 0 || Angel < 0 || Bird < 0)
+        return false;
+    const auto& Sonic = G.Cards[Bird].StarSkills[3];
+    TestTrue(TEXT("Attack tip and sonic link share the play rule"), Sonic.Links.Num() == 1 &&
+             Sonic.Links[0].Title == G.MagicAttackTip.Name && Sonic.Links[0].Body == G.MagicAttackTip.Detail);
+    G.Tick = 1;
+    const FSoldier Target{1, Ghost, 0, INDEX_NONE, 100};
+    for (const auto Form : {EUnitForm::Base, EUnitForm::Advanced})
+    {
+        for (int32 Id : {1001, 1004, 1005, 1007, 1008, 2003, 2006})
+        {
+            const int32 Card = Find(Id);
+            if (Card < 0) return false;
+            FSoldier Unit{0, Card, 0, INDEX_NONE, 100};
+            Unit.Form = Form;
+            const auto Expected = Id == 1005 ? EDamageKind::Siege :
+                Id == 1001 || Id == 1008 ? EDamageKind::Physical : EDamageKind::Magic;
+            TestTrue(TEXT("Both forms inherit the table attack"), G.AttackKind(Unit) == Expected);
+            TestEqual(TEXT("Typed targeting follows the attack"), G.CanAttack(Unit, Target), Expected != EDamageKind::Physical);
+        }
+        FSoldier Unit{0, Bird, 0, INDEX_NONE, 100};
+        Unit.Form = Form;
+        G.Cards[Bird].Stars = 4;
+        for (int32 Stars : {0, 3, 4})
+        {
+            Unit.HandStars = Stars;
+            TestEqual(TEXT("Only a four-star hand unlocks sonic"), G.CanAttack(Unit, Target), Stars == 4);
+        }
+    }
+    FSoldier Seraph{0, Angel, 0, INDEX_NONE, 100};
+    Seraph.Form = EUnitForm::Advanced;
+    Seraph.Angel.SwordUntil = 2;
+    TestTrue(TEXT("Active sword can hit ghosts"), G.CanAttack(Seraph, Target));
+    G.Tick = Seraph.Angel.SwordUntil;
+    TestFalse(TEXT("Sword expires on its end tick"), G.CanAttack(Seraph, Target));
+    G.Cards[Angel].AdvancedSpec.AttackType = EDamageKind::Magic;
+    TestTrue(TEXT("Expiry restores the configured type"), G.CanAttack(Seraph, Target));
+
+    // Isolate type from the unit's skills. The current siege unit uses a blast instead of a swing.
+    const int32 Guard = Find(1001);
+    if (Guard < 0) return false;
+    for (const auto Kind : {EDamageKind::Physical, EDamageKind::Magic, EDamageKind::Siege})
+    {
+        auto& C = G.Cards[Guard];
+        C.AttackType = Kind;
+        C.Crit = 0;
+        C.Defense = 5;
+        C.Attack = 40;
+        for (bool Building : {false, true})
+        {
+            G.Start(G.MapFor(false), 312);
+            G.Tick = 0;
+            G.RedAuto = false;
+            for (int32 Side : {0, 1})
+            {
+                G.Programs[Side].Add(1001, FAIProgram{});
+                G.Tiles[G.Castle[Side]].Cooldown = 30;
+            }
+            const int32 Keep = G.Castle[1], Cell = G.Tiles[Keep].Adjacent[0];
+            G.Tiles[Cell].Terrain = 0;
+            if (!G.GMSpawn(0, Cell, Guard, false).IsEmpty()) return false;
+            G.Army[0].HandStars = 0;
+            if (!Building)
+            {
+                if (!G.GMSpawn(1, Cell, Guard, false).IsEmpty()) return false;
+                G.Army[1].HandStars = 0;
+                G.Army[1].Cooldown = 30;
+            }
+            const float Power = G.EffectiveAttack(G.Army[0]);
+            const float Before = Building ? G.Tiles[Keep].HP : G.Army[1].HP;
+            const float Damage = Building
+                ? Power * (Kind == EDamageKind::Siege ? 2.f : Kind == EDamageKind::Magic ? .5f : 1.f)
+                : Kind == EDamageKind::Siege ? Power * .5f : Power - (Kind == EDamageKind::Magic ? 4.f : 5.f);
+            G.Step();
+            TestEqual(TEXT("Basic hit applies the target multiplier once"),
+                      Before - (Building ? G.Tiles[Keep].HP : G.Army[1].HP), Damage, .001f);
+            TestEqual(TEXT("Damage report agrees with HP loss"), G.Reports[0][Guard].Damage, Damage, .001f);
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGhostSkillsTest, "ZGame.Landscape.Ghost.Skills",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZGhostSkillsTest::RunTest(const FString&)
@@ -139,8 +230,8 @@ bool FZGhostSkillsTest::RunTest(const FString&)
     if (!G.Load())
         return false;
     auto Find = [&](int32 Id) { return G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; }); };
-    const int32 Spirit = Find(2003), Guard = Find(1001), Priest = Find(1004), Mage = Find(1007), Bomb = Find(1005);
-    if (Spirit < 0 || Guard < 0 || Priest < 0 || Mage < 0 || Bomb < 0)
+    const int32 Spirit = Find(2003), Guard = Find(1001), Priest = Find(1004), Mage = Find(1007), Bomb = Find(1005), Oni = Find(2010);
+    if (Spirit < 0 || Guard < 0 || Priest < 0 || Mage < 0 || Bomb < 0 || Oni < 0)
         return false;
     int32 At;
     auto Reset = [&](int32 Stars)
@@ -177,6 +268,27 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         while (G.Tick < Next && G.Winner == -2)
             G.Step();
     };
+    for (bool Advanced : {false, true})
+    {
+        Reset(1);
+        G.Programs[0].Add(2010); // No cast instruction.
+        G.Programs[1].Add(2003);
+        Add(Oni, 0, 0, Advanced).Cooldown = 0;
+        Add(Spirit, 1);
+        G.Step();
+        TestTrue(TEXT("An uncast blade cannot hit a ghost"), !G.Army[0].Oni.BladeActive(G.Tick) && G.Impacts.IsEmpty());
+        G.Programs[0].Reset();
+        G.Army[0].SealUntil = G.Tick + 2 * BattleTime::DecisionPeriod;
+        NextDecision();
+        TestFalse(TEXT("Seal blocks the blade cast"), G.Army[0].Oni.BladeActive(G.Tick));
+        NextDecision();
+        TestTrue(TEXT("Default AI casts 3045 once"), G.Army[0].Oni.BladeActive(G.Tick) && G.Army[0].AI.Last == EAIIntent::Cast);
+        // Isolate the blade from the general's separate awakening and split orders.
+        G.Programs[0].Add(2010).Rules.Add({1, {2}, {}, {}, {}, {{1, 5}, {3}}});
+        NextDecision();
+        TestTrue(TEXT("Buff 114 converts the next attack and does not consume another turn"),
+                 G.Impacts.Num() == 1 && G.Impacts[0].Amount == 2 * G.Cards[Oni].Spec(G.Army[0].Form).Attack);
+    }
     constexpr int32 SealEnd = 1 + 6 * BattleTime::Hz, Ready = 1 + 10 * BattleTime::Hz;
     for (int32 Stars = 1; Stars <= 4; ++Stars)
     {
@@ -197,8 +309,8 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         const auto& E = G.Impacts.Last();
         TestTrue(TEXT("Basic hand releases at 195 ms"), E.Projectile == EAttackProjectile::GhostFire &&
                  E.LaunchMs() == E.Tick * BattleTime::Ms + 195 && !E.InFlight(E.ContactMs()));
-        TestEqual(TEXT("Second star improves base attack"), E.Amount,
-                  (Stars >= 2 ? 17.6f : 16.f) - G.Cards[Guard].Armor(4), .001f);
+        TestEqual(TEXT("Second star improves magic attack before 80% armor"), E.Amount,
+                  (Stars >= 2 ? 17.6f : 16.f) - .8f * G.Cards[Guard].Armor(4), .001f);
         TestTrue(TEXT("Drain only after unlock"), E.SoulDrain == (Stars == 4) &&
                  G.Army[0].SealReady == (Stars == 4 ? Ready - BattleTime::Hz : Stars == 3 ? Ready : 0));
     }
@@ -240,7 +352,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
     TestTrue(TEXT("Seal blocks the spell but permits a magical basic attack"), G.Army[1].Sealed(1) &&
              G.Army[1].BlizzardCell < 0 && G.Impacts.Num() == 1 && G.Impacts[0].Projectile == EAttackProjectile::MageOrb);
     TestEqual(TEXT("Typed nonphysical damage doubled"), G.Army[0].HP,
-              110 - 2 * G.Cards[Mage].Attack * (1 + G.ArcaneAura(G.Army[1])), .001f);
+              110 - 2 * G.Cards[Mage].Attack, .001f);
     G.Army[1].SealUntil = 1 + BattleTime::DecisionPeriod;
     G.Army[1].Recovery = 0;
     NextDecision();
@@ -260,6 +372,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
     Reset(1);
     Add(Spirit, 0).Ward = {20,20,100};
     Add(Guard, 0);
+    G.Programs[1].Add(1001).Rules.Add({1004, {2}, {}, {}, {9}, {{3}}});
     Add(Guard, 1).Cooldown = 0;
     G.Step();
     TestTrue(TEXT("Physical AI retargets past an immune enemy"), G.Army[0].Ward.Amount == 20 &&

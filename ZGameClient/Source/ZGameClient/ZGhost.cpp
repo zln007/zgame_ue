@@ -24,25 +24,32 @@ bool FGhostRules::Load(const FRow& Row, bool Advanced)
 
 EDamageKind FBattle::AttackKind(const FSoldier& U) const
 {
-    const auto& C = Cards[U.Card];
-    const auto& Spec = C.Spec(U.Form);
-    // Projectile art alone does not override a career's configured basic damage.
-    if (C.JobId == 4 || C.JobId == 5 || C.JobId == 9 || C.Id == 2008 || Spec.Bomber.Enabled() ||
-        Spec.Sonic(C.BattleStars(U.RosterSide(), U.Form)))
+    // Active weapon effects override the passive / career type only while applied.
+    if (U.Angel.Sword(Tick) || U.Oni.BladeActive(Tick))
         return EDamageKind::Magic;
-    return EDamageKind::Physical;
+    const auto& C = Cards[U.Card];
+    return C.Spec(U.Form).BasicAttackKind(U.Stars(C));
 }
 
 bool FBattle::CanAttack(const FSoldier& U, const FSoldier& Target) const
 {
-    return U.Side != Target.Side && Target.HP > 0 && !Target.Invincible(Tick) &&
-        (!Cards[Target.Card].Spec(Target.Form).Ghost.ImmunePhysical || AttackKind(U) != EDamageKind::Physical);
+    if (U.Side == Target.Side || Target.HP <= 0 || Target.Invincible(Tick))
+        return false;
+    // Both initial selection and the next step of a cached pursuit use occupied cells.
+    const auto& Card = Cards[U.Card];
+    if (Card.ReapSoul && Distance(U.Cell, Target.Cell) > Card.ReapRadius)
+        return false;
+    if (!Cards[Target.Card].Spec(Target.Form).Ghost.ImmunePhysical)
+        return true;
+    // Bombers approach to detonate the skill instead of swinging.
+    const auto& Bomber = Card.Spec(U.Form).Bomber;
+    return (Bomber.Enabled() ? Bomber.Kind : AttackKind(U)) != EDamageKind::Physical;
 }
 
 bool FBattle::SealTarget(const FSoldier& U, const FSoldier& Target) const
 {
     return U.Side != Target.Side && Target.HP > 0 && !Target.Invincible(Tick) &&
-        Distance(U.Cell, Target.Cell) <= Cards[U.Card].Spec(U.Form).Range;
+        Distance(U.Cell, Target.Cell) <= AttackRange(U);
 }
 
 bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
@@ -51,7 +58,7 @@ bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
     const auto& Spec = Card.Spec(U.Form);
     const auto& Rules = Spec.Ghost;
     if (U.Sealed(Tick) || U.SealReady > Tick || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U) ||
-        !Spec.AllowsCast(Rules.SealSlot, Card.BattleStars(U.RosterSide(), U.Form), Order))
+        !Spec.AllowsCast(Rules.SealSlot, U.Stars(Card), Order))
         return false;
     FSoldier* Best = nullptr;
     for (auto& T : Army)
@@ -68,7 +75,7 @@ bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
     if (!Best)
         return false;
     Best->SealUntil = FMath::Max(Best->SealUntil, Tick + Rules.Duration);
-    U.SealReady = Tick + Rules.Cooldown;
+    U.SealReady = StartCooldown(U, Rules.SealSlot, Rules.Cooldown);
     U.AimCell = Best->Cell;
     SpiritLinks.Add({Tick * BattleTime::Ms, U.Serial, Best->Serial, U.Cell, Best->Cell, false});
     return true;
@@ -81,7 +88,7 @@ void FBattle::Possess(const FSoldier& Ghost)
     int32 Nearest = MAX_int32;
     for (auto& T : Army)
     {
-        if (T.HP <= 0 || T.Side == Ghost.Side || T.PossessedAt >= 0 || Cards[T.Card].Rank > MaxRank)
+        if (T.OnTower() || T.HP <= 0 || T.Side == Ghost.Side || T.PossessedAt >= 0 || Cards[T.Card].Rank > MaxRank)
             continue;
         const int32 D = Distance(Ghost.Cell, T.Cell);
         if (!Best || D < Nearest || (D == Nearest && T.Serial < Best->Serial))
@@ -98,7 +105,9 @@ void FBattle::Possess(const FSoldier& Ghost)
 
     // Preserve the living unit, effects and cooldowns. Release only uncommitted orders and reservations.
     T.Side = Ghost.Side;
+    T.HP = FMath::Min(T.HP, MaxHP(T)); // Losing the previous side's equipment may lower the cap.
     T.PossessedAt = Tick;
+    T.LeavingCamp = false;
     T.Next = T.Home = T.AimCell = INDEX_NONE;
     T.HoldEdge = false;
     T.Progress = 0;
@@ -108,6 +117,9 @@ void FBattle::Possess(const FSoldier& Ghost)
     T.Bomber.BlastAt = T.Fireball.Cell = T.BlizzardCell = INDEX_NONE;
     T.Mage.Cell = T.Mage.Target = T.Angel.Cell = T.Angel.Target = INDEX_NONE;
     T.CastingUntil = 0;
+    T.Necromancer.Cell = INDEX_NONE;
+    T.Knight.Cell = T.Knight.Victim = INDEX_NONE;
+    PendingArmies.RemoveAll([&](const FRaisedArmy& S) { return S.Caster == T.Serial; });
     T.Angel.Slot = T.Mage.Slot = T.Monk.Slot = T.SkillSlot = T.Recovery = 0;
     T.Monk.Targets.Reset();
     T.AttackAge = 10;
@@ -118,6 +130,7 @@ void FBattle::Possess(const FSoldier& Ghost)
         if (F.ReservedBy == T.Serial)
             F.ReservedBy = INDEX_NONE;
     PendingRevives.Remove(T.Serial);
+    PendingSummons.RemoveAll([&](const FSummon& S) { return S.Caster == T.Serial; });
     T.RevealHealth(Tick);
 }
 }

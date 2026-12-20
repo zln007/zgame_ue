@@ -1,4 +1,5 @@
 #include "ZBattleHUD.h"
+#include "ZEquipment.h"
 #include "ZLandscapeUI.h"
 #include "ZTable.h"
 #include "Engine/Texture2D.h"
@@ -76,6 +77,11 @@ bool IsConstructionTarget(const FBattle& Game, int32 Cell, int32 Side)
     return T.Side == Side && (T.Site == ESite::Mine || T.Site == ESite::Camp);
 }
 
+bool UsesOnTap(const FSpecialCard& Rule)
+{
+    return !Rule.SelectsTroop() && !Rule.TargetsCell() && !Rule.TargetsUnit();
+}
+
 } // namespace
 
 void AZBattleHUD::BeginPlay()
@@ -110,6 +116,10 @@ void AZBattleHUD::BeginPlay()
     Mobile = PLATFORM_IOS || PLATFORM_ANDROID;
 #if !UE_BUILD_SHIPPING
     Mobile |= FParse::Param(FCommandLine::Get(), TEXT("ZMobile"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleAbyss")))
+        TitleArt = EZTitleArt::Abyss;
+    else if (FParse::Param(FCommandLine::Get(), TEXT("ZTitleDusk")))
+        TitleArt = EZTitleArt::Dusk;
     Preview = FParse::Param(FCommandLine::Get(), TEXT("ZAutoBattle"));
 #endif
     if (Loaded)
@@ -118,6 +128,11 @@ void AZBattleHUD::BeginPlay()
             if (Tower->GetIntegerField(TEXT("level")) == 1)
                 MinTowerPrice = FMath::Min(MinTowerPrice, Tower->GetIntegerField(TEXT("price")));
         MapIndex = Game.MapFor(Mobile);
+        // Use the complete enabled roster so a rank filter never hides a race.
+        for (const auto& Card : Game.Cards)
+            if (Card.RaceId > 0)
+                CandidateRaces.FindOrAdd(Card.RaceId, Card.Race);
+        CandidateRaces.KeySort(TLess<int32>());
         for (auto& Deck : Decks)
             Deck = Game.Deck[0];
         Decks[1] = Game.Deck[1];
@@ -127,7 +142,7 @@ void AZBattleHUD::BeginPlay()
             Restore();
             RestoreAI();
         }
-        ResetSelection();
+        ResetSelection(BattleLobby);
     }
     Interface = CreateWidget<UZLandscapeUI>(PlayerOwner, UZLandscapeUI::StaticClass());
     Interface->HUD = this;
@@ -137,7 +152,16 @@ void AZBattleHUD::BeginPlay()
     Interface->ForceVolatile(true);
     Configure();
     if (Loaded)
+    {
         OpenMatchClock();
+        // A replay or direct connection owns the screen, including its error notice.
+        if (!Preview && !Online() && !InBattle && NoticeTime <= 0)
+            Pane = TitlePane;
+#if WITH_DEV_AUTOMATION_TESTS
+        if (Pane == TitlePane && FParse::Param(FCommandLine::Get(), TEXT("ZCheckTitle")))
+            TestStep = 0;
+#endif
+    }
     if (Loaded && Preview && !Online() && !Watching())
     {
 #if !UE_BUILD_SHIPPING
@@ -245,55 +269,88 @@ void AZBattleHUD::DecodeProfile(const FString& Text)
 {
     TArray<FString> Parts;
     Text.ParseIntoArrayWS(Parts);
-    if (Parts.Num() < 11)
-        return;
+    constexpr int32 LegacySize = 8;
+    if (Parts.Num() < 3 + LegacySize) return;
+    const bool SingleDeck = Parts.Num() == 3 + LegacySize;
+    const bool NewDecks = !SingleDeck && Parts[4] == TEXT("decks-v2");
+    const int32 FirstDeck = NewDecks ? 5 : 4;
+    const int32 SavedSize = NewDecks ? DeckSize : LegacySize;
+    const int32 CardsAt = FirstDeck + UE_ARRAY_COUNT(Decks) * SavedSize;
+    if (!SingleDeck && Parts.Num() < CardsAt) return;
+    for (auto& Set : TowerPresets) Set = {};
+    const int32 TowersAt = Parts.IndexOfByKey(TEXT("towers-v1"));
+    if (TowersAt > CardsAt)
+    {
+        int32 P = TowersAt + 1;
+        for (auto& Set : TowerPresets)
+        {
+            FTowerLoadout Saved;
+            bool Complete = true;
+            for (int32& Kind : Saved.Kinds)
+            {
+                Complete &= Parts.IsValidIndex(P) && LexTryParseString(Kind, *Parts[P]);
+                ++P;
+            }
+            if (Complete && Game.ValidTowers(Saved)) Set = Saved;
+        }
+        Parts.SetNum(TowersAt);
+    }
+    for (auto& Set : EquipmentSets) Set = {};
+    int32 EquipmentAt = Parts.IndexOfByKey(TEXT("equipment-v2"));
+    const bool LegacySlots = EquipmentAt == INDEX_NONE;
+    if (LegacySlots) EquipmentAt = Parts.IndexOfByKey(TEXT("equipment-v1"));
+    if (EquipmentAt > CardsAt)
+    {
+        int32 P = EquipmentAt + 1;
+        for (auto& Set : EquipmentSets)
+        {
+            Equipment::FLoadout Saved;
+            bool Complete = true;
+            for (int32 I = 0; I < (LegacySlots ? 3 : Equipment::EquippedCount); ++I)
+            {
+                Complete &= Parts.IsValidIndex(P) && LexTryParseString(Saved.Ids[I], *Parts[P]);
+                if (Saved.Ids[I] == int32(Equipment::EEffect::Retired)) Saved.Ids[I] = INDEX_NONE;
+                ++P;
+            }
+            if (Complete && Saved.Valid()) Set = Saved;
+        }
+        Parts.SetNum(EquipmentAt);
+    }
     auto Read = [&](int32 I) { return FCString::Atoi(*Parts[I]); };
     Wins = Read(0);
     Games = Read(1);
     auto DeckAt = [&](int32 K)
     {
         TArray<int32> Out;
-        for (int32 I = 0; I < 8; ++I)
+        for (int32 I = 0; I < SavedSize; ++I)
         {
             const int32 Id = Read(K + I);
             Out.Add(Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; }));
         }
-        // Older saves allowed more legendaries. Keep the first two and all unaffected slots.
-        int32 Legendaries = 0;
-        for (int32& Card : Out)
-            if (Game.Cards.IsValidIndex(Card) && Game.Cards[Card].Rank == LegendaryRank &&
-                ++Legendaries > MaxLegendaries)
-            {
-                for (int32 I = 0; I < Game.Cards.Num(); ++I)
-                    if (Game.Cards[I].Rank != LegendaryRank && !Out.Contains(I))
-                    {
-                        Card = I;
-                        break;
-                    }
-            }
+        Game.CompleteDeck(Out);
         return Out;
     };
-    if (Parts.Num() == 11)
+    if (SingleDeck)
     {
         auto Old = DeckAt(3);
         if (Game.ValidDeck(Old))
             Decks[0] = Old;
     }
-    else if (Parts.Num() >= 28)
+    else
     {
-        if (Game.CanSelectMap(Read(2), Mobile))
+        if (Game.Maps.IsValidIndex(Read(2)))
             MapIndex = Read(2);
         ActivePreset = FMath::Clamp(Read(3), 0, 2);
         for (int32 I = 0; I < 3; ++I)
         {
-            auto Saved = DeckAt(4 + I * 8);
+            auto Saved = DeckAt(FirstDeck + I * SavedSize);
             if (Game.ValidDeck(Saved))
                 Decks[I] = Saved;
         }
         // Old profiles contain only id/stars/shards. Keep the demo material balance on migration.
-        const bool HasProgress = Parts.IsValidIndex(28) && Parts[28] == TEXT("cards-v2");
+        const bool HasProgress = Parts.IsValidIndex(CardsAt) && Parts[CardsAt] == TEXT("cards-v2");
         const int32 Stride = HasProgress ? 5 : 3;
-        for (int32 I = HasProgress ? 29 : 28; I + Stride <= Parts.Num(); I += Stride)
+        for (int32 I = CardsAt + int32(HasProgress); I + Stride <= Parts.Num(); I += Stride)
             for (auto& Card : Game.Cards)
                 if (Card.Id == Read(I))
                 {
@@ -307,6 +364,7 @@ void AZBattleHUD::DecodeProfile(const FString& Text)
     }
     Preset = ActivePreset;
     Game.Deck[0] = Decks[ActivePreset];
+    Game.TowerSets[0] = TowerPresets[ActivePreset];
 }
 
 bool AZBattleHUD::Save()
@@ -346,26 +404,46 @@ void AZBattleHUD::ResetAllStars()
 
 FString AZBattleHUD::EncodeProfile() const
 {
-    FString Text = FString::Printf(TEXT("%d %d %d %d"), Wins, Games, MapIndex, ActivePreset);
+    FString Text = FString::Printf(TEXT("%d %d %d %d decks-v2"), Wins, Games, MapIndex, ActivePreset);
     for (const auto& D : Decks)
         for (int32 I : D)
             Text += FString::Printf(TEXT(" %d"), Game.Cards[I].Id);
     Text += TEXT(" cards-v2");
-    for (const auto& C : Game.Cards)
+    for (const auto& C : MakeConstArrayView(Game.Cards).Left(Game.PlayerCardCount))
         Text += FString::Printf(TEXT(" %d %d %d %d %d"), C.Id, C.Stars, C.Shards, C.AdvMats, int32(C.Advanced));
+    Text += TEXT(" equipment-v2");
+    for (const auto& Set : EquipmentSets)
+        for (int32 Id : Set.Ids)
+            Text += FString::Printf(TEXT(" %d"), Id);
+    Text += TEXT(" towers-v1");
+    for (const auto& Set : TowerPresets)
+        for (int32 Kind : Set.Kinds)
+            Text += FString::Printf(TEXT(" %d"), Kind);
     return Text;
 }
 
 void AZBattleHUD::Start(bool bAutoBattle)
 {
     Match->Running = false;
-    Game.Deck[0] = Decks[ActivePreset];
     int32 Seed = Preview ? 456 : FMath::Rand();
 #if !UE_BUILD_SHIPPING
     if (Preview)
         FParse::Value(FCommandLine::Get(), TEXT("ZSeed="), Seed);
 #endif
-    Game.Start(MapIndex, Seed);
+    bool UseHand = HandRules::Enabled;
+#if WITH_DEV_AUTOMATION_TESTS
+    // Historic art and UI fixtures set up construction lots, even in a card build.
+    if (Preview && FParse::Param(FCommandLine::Get(), TEXT("ZCheckUI")))
+        UseHand = FParse::Param(FCommandLine::Get(), TEXT("ZCheckHand")) ||
+                  FParse::Param(FCommandLine::Get(), TEXT("ZInfectionTurn"));
+#endif
+    Game.Deck[0] = Decks[ActivePreset];
+    // Solo only. Start deals both opening hands before the replay records the decks.
+    if (UseHand)
+        Game.Deck[1] = Game.Deck[0];
+    Game.Loadouts[0] = EquipmentSets[ActivePreset];
+    Game.TowerSets[0] = TowerPresets[ActivePreset];
+    Game.Start(MapIndex, Seed, UseHand);
     // Release the lobby preview before the table loads the mipmapped skyline.
     Images.Remove(TEXT("textures/sunken_pass/vista"));
     Game.Auto = bAutoBattle;
@@ -415,6 +493,8 @@ void AZBattleHUD::ShowBattle()
 #endif
     Paused = Overview = false;
     BattlePopup = EZAction::None;
+    SpecialPoolShownAt = -1;
+    PairSource = PairTarget = INDEX_NONE;
     GMPanel = EZGMPanel::Closed;
     GMSide = 0;
     ChoosingSite = false;
@@ -427,6 +507,7 @@ void AZBattleHUD::ShowBattle()
     SelectedSoldier = INDEX_NONE;
     Selected = -1;
     DragCard = -1;
+    PickedToken = INDEX_NONE;
     Report = 0;
     Preset = ActivePreset;
     ResetSelection();
@@ -469,6 +550,8 @@ UTexture2D* AZBattleHUD::Image(const FString& Path, bool Grayscale)
     if (FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("B") / (Path + TEXT(".png")))))
     {
         const bool Mipmapped = Path.StartsWith(TEXT("card_hd/")) || Path.StartsWith(TEXT("tower/")) ||
+                               Path.StartsWith(TEXT("common/title/")) ||
+                               (Path.StartsWith(TEXT("cardsbg/")) && Path.EndsWith(TEXT("-hd"))) ||
                                Path.StartsWith(TEXT("buildings/abbey/")) ||
                                Path.StartsWith(TEXT("common/buttons/")) || Path.StartsWith(TEXT("common/cards/card-frame-"));
         Tex = Mipmapped || Grayscale ? ZGame::BoardTexture(Bytes, false, false, Grayscale)
@@ -526,6 +609,28 @@ void AZBattleHUD::ClearTip()
     TipPath.Reset();
 }
 
+FZUnitInspection AZBattleHUD::UnitInspection() const
+{
+    if (!InBattle) return {};
+    const int32 Side = MySide();
+    // Each deal has its own stars, even if another soldier of this type is already on the field.
+    if (const int32 Token = DraggingHand() ? INDEX_NONE : ActiveToken(); Token != INDEX_NONE)
+    {
+        if (const auto* Item = Game.Hands[Side].Find(Token); Item && (Item->IsTroop() || Item->IsBuilding()))
+            return {Item->Card, Item->Advanced() ? EUnitForm::Advanced : EUnitForm::Base,
+                    FMath::Min(4, Item->Level), nullptr, Item};
+        return {};
+    }
+    const auto* U = Game.Soldier(SelectedSoldier);
+    if (!U && Game.Tiles.IsValidIndex(Selected))
+        U = Game.TowerGuard(Game.Tiles[Selected]);
+    if (U)
+        return {U->Card, U->Form, U->Stars(Game.Cards[U->Card]), U};
+    if (InspectingCard())
+        return {Inspect, InspectForm, Game.Cards[Inspect].BattleStars(Side, InspectForm)};
+    return {};
+}
+
 void AZBattleHUD::RefreshSoldierSelection()
 {
     // The report groups all forms. A troop selection follows only the displayed form.
@@ -545,12 +650,57 @@ void AZBattleHUD::RefreshSoldierSelection()
     SelectedSoldier = Unit ? Unit->Serial : INDEX_NONE;
 }
 
+void AZBattleHUD::FocusEquipment(int32 Id)
+{
+    EquipmentFocus = Id;
+    EquipmentRank = 1;
+    RevealEquipment = true;
+}
+
+bool AZBattleHUD::SelectFirstEquipment()
+{
+    for (int32 Id = 0; Id < Equipment::CardCount; ++Id)
+        if (MatchesEquipment(Id))
+        {
+            FocusEquipment(Id);
+            return true;
+        }
+    return false;
+}
+
 void AZBattleHUD::ResetSelection(int32 NewPane)
 {
+    if (Pane == TitlePane && NewPane != TitlePane)
+    {
+        // The title only appears once. Release its large textures before loading the decks.
+        for (auto It = Images.CreateIterator(); It; ++It)
+            if (It.Key().StartsWith(TEXT("common/title/")))
+                It.RemoveCurrent();
+        Hits.Reset();
+    }
+    RaceMenuOpen = false;
+    if (NewPane == SpecialPane && Pane != SpecialPane)
+    {
+        SpecialFocus = 0;
+        SpecialGrid = {};
+    }
+    ChosenSlot = INDEX_NONE;
+    if (NewPane == EquipmentPane && Pane != EquipmentPane)
+    {
+        EquipmentGrid = {};
+        EquipmentFilter = 0;
+        SelectFirstEquipment();
+    }
+    ShowCardOdds = false;
+    SetTip = 0;
+    AimDeathBook = false;
     PromoteTime = SwapTime = 0;
     ClearTip();
     Pane = NewPane;
+    TowerPage = 0;
+    ChosenTowerSlot = TowerForm = INDEX_NONE;
     Comparing = false;
+    SwapCandidate = INDEX_NONE;
     Inspect = EditingDeck()[Slot];
     InspectForm = EUnitForm::Standard;
 }
@@ -559,9 +709,9 @@ TArray<int32> AZBattleHUD::CandidateCards() const
 {
     // Browsing keeps the configured order across presets. Replacement lists put unused cards first.
     TArray<int32> Ordered;
-    Ordered.Reserve(Game.Cards.Num());
-    TArray<int32, TInlineAllocator<8>> InGroup;
-    for (int32 I = 0; I < Game.Cards.Num(); ++I)
+    Ordered.Reserve(Game.PlayerCardCount);
+    TArray<int32, TInlineAllocator<DeckSize>> InGroup;
+    for (int32 I = 0; I < Game.PlayerCardCount; ++I)
     {
         const auto& C = Game.Cards[I];
         if ((FilterRace && C.RaceId != FilterRace) || (FilterRank && C.Rank != FilterRank))
@@ -580,9 +730,10 @@ void AZBattleHUD::ResetCandidates()
     Candidates.Offset = 0;
     if (Pane != AllCardsPane)
         return;
-    // Keep the inspected card if visible in the first two rows after a preset or filter change.
+    // Keep the inspected card if visible on the first page after a preset or filter change.
     const auto Cards = CandidateCards();
-    if (!Cards.IsEmpty() && !MakeConstArrayView(Cards).Left(MobileCardColumns * 2).Contains(Inspect))
+    const auto Page = CandidatePageSize();
+    if (!Cards.IsEmpty() && !MakeConstArrayView(Cards).Left(Page.X * Page.Y).Contains(Inspect))
         Activate(EZAction::Choose, Cards[0]);
 }
 
@@ -608,9 +759,11 @@ TArray<int32> AZBattleHUD::ProposedDeck(int32 To, int32 Card) const
     return Deck;
 }
 
-FString AZBattleHUD::LegendaryLimitText()
+FString AZBattleHUD::DeckLimitText(int32 Rank)
 {
-    return FString::Printf(TEXT("传说卡最多上阵 %d 张"), MaxLegendaries);
+    if (Rank == LegendaryRank) return FString::Printf(TEXT("传说卡最多上阵 %d 张"), MaxLegendaries);
+    if (Rank == EpicRank) return FString::Printf(TEXT("史诗卡最多上阵 %d 张"), MaxEpics);
+    return FString::Printf(TEXT("每组 %d 张，传说最多 %d 张，史诗最多 %d 张"), DeckSize, MaxLegendaries, MaxEpics);
 }
 
 void AZBattleHUD::ApplySwap(int32 To, int32 Card)
@@ -620,7 +773,7 @@ void AZBattleHUD::ApplySwap(int32 To, int32 Card)
     auto Proposed = ProposedDeck(To, Card);
     if (!Game.ValidDeck(Proposed))
     {
-        Message(LegendaryLimitText());
+        Message(DeckLimitText(Game.Cards[Card].Rank));
         return;
     }
     Decks[Preset] = MoveTemp(Proposed);
@@ -667,6 +820,56 @@ void AZBattleHUD::PlaceGM(int32 Cell)
     Message(MoveTemp(Error));
 }
 
+void AZBattleHUD::GMSpawnDeck()
+{
+    if (!InBattle || Watching() || Online())
+    {
+        Message(TEXT("请在单机战场使用"));
+        return;
+    }
+    if (GMPausesMatch())
+        return;
+    FString Error = Game.GMSpawnDeck();
+    if (!Error.IsEmpty())
+    {
+        Message(MoveTemp(Error));
+        return;
+    }
+    if (GMPanel == EZGMPanel::Menu)
+        HandleGM(EZAction::ToggleGM, 0);
+    Message(FString::Printf(TEXT("双方各出兵 %d 名，本局不计战绩"), Game.Deck[0].Num()));
+}
+
+TArray<FHandCard> AZBattleHUD::GMHandOptions() const
+{
+    using A = EZAction;
+    TArray<FHandCard> Options;
+    if (GMTab == A::GMHandTroops)
+    {
+        for (int32 Card = 0; Card < Game.PlayerCardCount; ++Card)
+            Options.Add({INDEX_NONE, Card, GMHandLevel});
+        return Options;
+    }
+    for (int32 I = 0; I < Game.HandConfig.Specials.Num(); ++I)
+    {
+        const FHandCard Special{INDEX_NONE, INDEX_NONE, 0, INDEX_NONE, false, I};
+        if (GMTab == A::GMHandSpecials)
+            Options.Add(Special);
+        else if (Game.HandConfig.Specials[I].Effect == ESpecialEffect::Camp)
+        {
+            for (int32 Card = 0; Card < Game.PlayerCardCount; ++Card)
+            {
+                if (!Game.CanMakeBuilding(Special, {INDEX_NONE, Card, GMHandLevel})) continue;
+                // Overlapping kits can produce identical ready-made camps.
+                if (Options.ContainsByPredicate([Card](const FHandCard& C) { return C.Card == Card; }))
+                    continue;
+                Options.Add({INDEX_NONE, Card, GMHandLevel, INDEX_NONE, false, I});
+            }
+        }
+    }
+    return Options;
+}
+
 void AZBattleHUD::HandleGM(EZAction Action, int32 I)
 {
     using A = EZAction;
@@ -679,6 +882,44 @@ void AZBattleHUD::HandleGM(EZAction Action, int32 I)
         NoticeTime = 0;
         return;
     }
+    if (InBattle && Game.HandMode && Game.Winner == -2 && !Online() && !Watching() &&
+        (GMPanel == EZGMPanel::Hand || (GMPanel == EZGMPanel::Menu && Action == A::GMHandTroops)))
+    {
+        if (Action == A::GMHandTroops || Action == A::GMHandSpecials || Action == A::GMHandCamps)
+        {
+            GMPanel = EZGMPanel::Hand;
+            GMTab = Action;
+            GMHandPage = 0;
+            NoticeTime = 0;
+        }
+        else if (Action == A::GMHandLevel && I >= 0 && I <= HandRules::Breakthrough)
+            GMHandLevel = I;
+        else if (Action == A::GMHandPage && I >= 0 && I < FMath::DivideAndRoundUp(GMHandOptions().Num(), GMHandPageSize))
+            GMHandPage = I;
+        else if (Action == A::GMHandMine)
+        {
+            const FString Error = Game.GMAddHandCard({INDEX_NONE, FHandCard::MineId});
+            Message(Error.IsEmpty() ? FString::Printf(TEXT("已加入金矿，现有 %d 张"), Game.Hands[0].Mines(Game.Tick)) : Error);
+        }
+        else if (Action == A::GMHandAdd)
+        {
+            const auto Options = GMHandOptions();
+            if (!Options.IsValidIndex(I)) return;
+            const auto& Choice = Options[I];
+            const FString Error = Game.GMAddHandCard(Choice);
+            if (!Error.IsEmpty()) return Message(Error);
+            FString Label;
+            if (Choice.IsSpecial()) Label = Game.HandConfig.Specials[Choice.Special].Name;
+            else
+            {
+                Label = Game.Cards[Choice.Card].BattleName(0, Choice.Advanced() ? EUnitForm::Advanced : EUnitForm::Base);
+                if (Choice.IsBuilding()) Label += TEXT("营");
+                Label += Choice.Advanced() ? TEXT("  ·  突破") : FString::Printf(TEXT("  ·  %d 星"), Choice.Level);
+            }
+            Message(TEXT("已加入  ") + Label);
+        }
+        return;
+    }
     if (Action == A::GMResetStars && GMPanel == EZGMPanel::Menu &&
         Game.Cards.ContainsByPredicate([](const FCard& C) { return C.Stars > 1 || C.Advanced; }))
         GMPanel = EZGMPanel::ConfirmReset;
@@ -686,12 +927,26 @@ void AZBattleHUD::HandleGM(EZAction Action, int32 I)
         ResetAllStars();
     else if (InBattle && Game.Winner == -2 && (GMPanel == EZGMPanel::Menu || Deploying()))
     {
+        if (Action == A::GMAddGold && GMPanel == EZGMPanel::Menu && !Online() && !Watching())
+        {
+            int32& Balance = Game.Gold[MySide()];
+            if (Balance > MAX_int32 - GMGoldAmount) return Message(TEXT("金币已达上限"));
+            // A GM grant must reach the player in full even with an outstanding war loan.
+            Balance += GMGoldAmount;
+            Game.GMUsed = true;
+            return;
+        }
+        if (Action == A::GMSpawnDeck && GMPanel == EZGMPanel::Menu)
+        {
+            GMSpawnDeck();
+            return;
+        }
         if (Action == A::GMUnitScale && GMPanel == EZGMPanel::Menu)
         {
             Table->UnitPercent = I == 0 ? 100 : FMath::Clamp(Table->UnitPercent + I, 50, 150);
             return;
         }
-        if (Action == A::GMBase || Action == A::GMAdvanced || Action == A::GMBuildings)
+        if (Action == A::GMBase || Action == A::GMAdvanced || Action == A::GMBuildings || Action == A::GMTowers)
         {
             if (Deploying() && GMTab == Action)
                 return;
@@ -719,9 +974,10 @@ void AZBattleHUD::HandleGM(EZAction Action, int32 I)
             Overview = !Overview;
             Table->ResetView(Overview);
         }
-        else if ((Action == A::GMCard && Game.Cards.IsValidIndex(I)) ||
-                 (GMTab == A::GMBuildings && (Action == A::GMMine || Action == A::GMUpgrade ||
-                  (Action == A::GMTower && Game.Towers.IsValidIndex(I) && Game.Towers[I]->GetIntegerField(TEXT("level")) == 1))))
+        else if ((Action == A::GMCard && GMTab != A::GMTowers && I >= 0 &&
+                  I < (GMTab == A::GMBuildings ? Game.PlayerCardCount : Game.DeployCount())) ||
+                 (GMTab == A::GMBuildings && (Action == A::GMMine || Action == A::GMUpgrade)) ||
+                 (Action == A::GMTower && (GMTab == A::GMTowers || GMTab == A::GMBuildings) && Game.Towers.IsValidIndex(I)))
         {
             GMTool = GMTool == Action && GMIndex == I ? A::None : Action;
             GMIndex = I;
@@ -741,7 +997,7 @@ bool AZBattleHUD::HasMarker(int32 Cell) const
 
 bool AZBattleHUD::CanPickSite() const
 {
-    return InBattle && !Watching() && !Table->Scenic && !Deploying() &&
+    return InBattle && !Game.HandMode && !Watching() && !Table->Scenic && !Deploying() &&
            (Table->bTopDown || (ChoosingSite && Table->BuildBlend >= 1.f));
 }
 
@@ -859,6 +1115,42 @@ void AZBattleHUD::OrderResult(const FMatchCommand& Order, const FString& Result)
     if (Order.Side != MySide())
         return;
     Message(Result);
+    if (Order.Input.Op == EMatchOp::Recruit && Result.IsEmpty())
+    {
+        const auto& Hand = Game.Hands[MySide()];
+        if (const auto* C = Hand.Find(Hand.NextToken - 1))
+            Message(FString::Printf(TEXT("招募成功  %s    出兵 %d 金"), *Game.Cards[C->Card].BattleName(MySide(),
+                C->Advanced() ? EUnitForm::Advanced : EUnitForm::Base), Game.HandCost(MySide(), C->Token)));
+    }
+    if (Order.Input.Op == EMatchOp::MergeCards && Result.IsEmpty())
+    {
+        const auto& Hand = Game.Hands[MySide()];
+        if (const auto* C = Hand.Find(Hand.NextToken - 1))
+        {
+            if (Game.IsArrowTower(*C))
+            {
+                const auto Form = C->Advanced() ? EUnitForm::Advanced : EUnitForm::Base;
+                Message(FString::Printf(TEXT("%s箭塔  ·  射程+%d  ·  免疫异常状态"),
+                    *Game.Cards[C->Card].BattleName(MySide(), Form), Game.HandConfig.Specials[C->Special].Params[0]));
+            }
+            else if (C->IsBuilding())
+            {
+                const auto& Card = Game.Cards[C->Card];
+                const auto Form = C->Advanced() ? EUnitForm::Advanced : EUnitForm::Base;
+                const auto& Spec = Card.Spec(Form);
+                const FString Level = C->Advanced() ? FString(TEXT("突破")) : FString::Printf(TEXT("%d 星"), C->Level);
+                Message(FString::Printf(TEXT("%s营  %s  ·  %g秒内每%g秒出兵"),
+                    *Card.BattleName(MySide(), Form), *Level, Spec.CampDuration * BattleTime::Step,
+                    Spec.SpawnTicks() * BattleTime::Step));
+            }
+            else
+                Message(Game.Cards[C->Card].Name + (C->Advanced() ? FString(TEXT("  ·  突破成功"))
+                        : FString::Printf(TEXT("  ·  合成 %d 星"), C->Level)));
+            if (C->RefundGold > 0)
+                Notice += FString::Printf(TEXT("  ·  返还 %d 金"), C->RefundGold);
+            NoticeTime = C->IsBuilding() || C->RefundGold > 0 ? 1.6f : .85f;
+        }
+    }
     if (Order.Input.Op != EMatchOp::Build)
         return;
     const int32 Cell = Order.Input.A;
@@ -879,10 +1171,93 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         return;
     if (Online() && !InBattle && Action != A::Home)
         return;
+    if (InBattle && BattlePopup == A::Chest)
+    {
+        const auto* Held = Game.Hands[MySide()].Find(ChestToken);
+        const bool Market = Held && Held->IsSpecial() &&
+            Game.HandConfig.Specials[Held->Special].Effect == ESpecialEffect::Market;
+        if (Market && Action == A::ChooseChest && I >= 0 && I < HandRules::ChestChoices)
+        {
+            const int32 Mask = MarketMask ^ (1 << I);
+            if (Mask != 7) MarketMask = Mask;
+            return;
+        }
+        if (Market && Action == A::ConfirmMarket && FMath::CountBits(uint32(MarketMask)) == 2)
+            SendOrder({EMatchOp::ChooseChest, ChestToken, int32(FMath::CountTrailingZeros(uint32(7 ^ MarketMask)))});
+        else if (!Market && Action == A::ChooseChest)
+            SendOrder({EMatchOp::ChooseChest, ChestToken, I});
+        else if (Action != A::Chest) return;
+        BattlePopup = A::None;
+        return;
+    }
+    if (SetTip || Action == A::SetLink)
+    {
+        if (Action == A::SetLink && !InBattle)
+            SetTip = !SetTip && Game.EquipmentBuffs.Contains(I) ? I : 0;
+        else if (SetTip && Action == A::InspectEquipment && Game.EquipmentBuffs[SetTip].Members.Contains(I))
+        {
+            // Always follow a set link in the read-only catalog, even from the replacement dialog.
+            ResetSelection(EquipmentPane);
+            if (!MatchesEquipment(I)) EquipmentFilter = 0;
+            FocusEquipment(I);
+        }
+        return;
+    }
+    if (!InBattle && (Pane == EquipmentPane || ChosenSlot != INDEX_NONE))
+    {
+        if (Action == A::FilterEquipment)
+        {
+            if (I < 0 || I > SetFilter || I == EquipmentFilter) return;
+            if (ChosenSlot != INDEX_NONE && I != 0 && I != SetFilter) return;
+            EquipmentFilter = I;
+            EquipmentGrid.Offset = 0;
+            if (!MatchesEquipment(EquipmentFocus) && !SelectFirstEquipment()) EquipmentFocus = INDEX_NONE;
+            RevealEquipment = true;
+            return;
+        }
+        if (Action == A::PreviewRank)
+        {
+            if (I >= 1 && I <= Equipment::RankCount) EquipmentRank = I;
+            return;
+        }
+        if (Action == A::InspectEquipment)
+        {
+            if (MatchesEquipment(I)) FocusEquipment(I);
+            return;
+        }
+    }
+    if (ChosenSlot != INDEX_NONE)
+    {
+        if (Action == A::CloseEquipment)
+            ChosenSlot = INDEX_NONE;
+        else if (Action == A::Equip && !InBattle && Pane == BattleLobby &&
+                 I == EquipmentFocus && MatchesEquipment(I))
+        {
+            auto& Set = EquipmentSets[Preset];
+            const auto Old = Set;
+            if (!Set.Equip(ChosenSlot, I)) return;
+            if (Set.Valid() && Save()) ChosenSlot = INDEX_NONE;
+            else Set = Old;
+        }
+        return;
+    }
+    if (Action == A::CardOdds)
+    {
+        if (!InBattle && !Comparing && GMPanel == EZGMPanel::Closed && Game.Cards.IsValidIndex(Inspect))
+        {
+            ClearTip();
+            ShowCardOdds = !ShowCardOdds;
+        }
+        return;
+    }
+    if (ShowCardOdds) return;
+    const bool TipAction = Action == A::Tip || Action == A::TipLink || Action == A::TipBack;
+    if (Action != A::HandCard && Action != A::None && !TipAction)
+        PickedToken = INDEX_NONE;
     if ((Watching() || Online()) && (Action == A::ToggleGM || Action == A::Play))
         return;
     if (Watching() && (Action == A::BuildMode || Action == A::Build || Action == A::TowerChoice ||
-        Action == A::Cast || Action == A::Improve || Action == A::Auto))
+        Action == A::Cast || Action == A::Improve || Action == A::Auto || Action == A::Recruit))
         return;
     if (AIEditor.Open || Action == A::EditAI)
     {
@@ -899,16 +1274,27 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
             CloseConstruction(true);
         }
         HandleGM(Action, I);
-        Match->Rate = Paused || GMPanel == EZGMPanel::ConfirmReset ? 0 : Speed;
+        Match->Rate = Paused || GMPausesMatch() ? 0 : Speed;
         return;
     }
-    const bool TipAction = Action == A::Tip || Action == A::TipLink || Action == A::TipBack;
     if (Comparing && !TipAction && Action != A::ConfirmSwap && Action != A::CancelSwap)
         return;
     if (!TipAction)
         ClearTip();
     if (InBattle && (Paused || Game.Winner != -2) && Action != A::Home && Action != A::Play && Action != A::Pause)
         return;
+    if (AimDeathBook && Action != A::Cast)
+    {
+        AimDeathBook = false;
+        if (Action == A::Select || Action == A::Soldier)
+        {
+            const auto* Target = Action == A::Soldier ? Game.Soldier(I) : nullptr;
+            const int32 Cell = Target ? Target->Cell : Action == A::Select ? I : INDEX_NONE;
+            if (Game.Tiles.IsValidIndex(Cell)) SendOrder({EMatchOp::Cast, 0, Cell + 1});
+            NoticeTime = 0;
+            return;
+        }
+    }
     if (InBattle && Action != A::TowerChoice && Action != A::Build)
         TowerCell = INDEX_NONE;
     switch (Action)
@@ -950,36 +1336,56 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
             RefreshSoldierSelection();
             break;
         }
-        if (!EditingDeck().Contains(Inspect))
-        {
-            CompareCard(I, Inspect);
-            break;
-        }
         if (Inspect != EditingDeck()[I])
             InspectForm = EUnitForm::Standard;
         Slot = I;
         Inspect = EditingDeck()[I];
-        Pane = 0;
+        if (SwapCandidate == Inspect)
+            SwapCandidate = INDEX_NONE;
+        if (SwapCandidate == INDEX_NONE)
+            Pane = 0;
         Selected = INDEX_NONE;
         break;
     case A::Choose:
-        if (Pane == 1 && EditingDeck()[Slot] != I)
-            CompareCard(Slot, I);
-        else
-        {
-            if (Inspect != I)
-                InspectForm = EUnitForm::Standard;
-            Inspect = I;
-            if (EditingDeck().Contains(I))
-                Slot = EditingDeck().Find(I);
-        }
+        if (Inspect != I)
+            InspectForm = EUnitForm::Standard;
+        Inspect = I;
+        // In the replacement list, another deck card is a candidate for a slot swap.
+        if (const int32 From = EditingDeck().Find(I); Pane != 1 && From != INDEX_NONE)
+            Slot = From;
+        SwapCandidate = I != EditingDeck()[Slot] ? I : INDEX_NONE;
         break;
     case A::Roster:
         ResetSelection(I);
         FilterRace = FilterRank = 0;
         ResetCandidates();
         break;
+    case A::InspectSpecial:
+        if (!InBattle && Pane == SpecialPane && Game.HandConfig.Specials.IsValidIndex(I))
+            SpecialFocus = I;
+        break;
+    case A::EquipmentSlot:
+        if (HandRules::Enabled && !InBattle && Pane == BattleLobby && I >= 0 && I < Equipment::EquippedCount)
+        {
+            ChosenSlot = I;
+            EquipmentFilter = 0;
+            EquipmentGrid = {};
+            if (!SelectFirstEquipment())
+            {
+                ChosenSlot = INDEX_NONE;
+                Message(TEXT("没有可选装备"));
+            }
+        }
+        break;
+    case A::RaceMenu:
+        RaceMenuOpen = !RaceMenuOpen;
+        if (RaceMenuOpen)
+            RaceOptions = {};
+        break;
     case A::Race:
+        if (!RaceMenuOpen || (I && !CandidateRaces.Contains(I)))
+            break;
+        RaceMenuOpen = false;
         FilterRace = I;
         ResetCandidates();
         break;
@@ -999,8 +1405,8 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         }
         break;
     case A::Detail:
-        if (Inspect != EditingDeck()[Slot])
-            CompareCard(Slot, Inspect);
+        if (SwapCandidate != INDEX_NONE)
+            CompareCard(Slot, SwapCandidate);
         else if (Pane == 1)
             ResetSelection();
         else
@@ -1009,7 +1415,10 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
     case A::CancelSwap:
         Comparing = false;
         if (Pane != AllCardsPane)
+        {
+            SwapCandidate = INDEX_NONE;
             Inspect = EditingDeck()[Slot];
+        }
         break;
     case A::ConfirmSwap:
         if (Comparing)
@@ -1036,14 +1445,74 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         else
             TipPath.Pop();
         break;
+    case A::TowerPage:
+        if (!InBattle && Pane == 2 && I >= 0 && I < Game.TowerRoutes.Num())
+        {
+            TowerPage = I;
+            TowerForm = INDEX_NONE;
+        }
+        break;
+    case A::LobbyTowerSlot:
+        if (!InBattle && Pane == BattleLobby && HandRules::Enabled && I >= 0 && I < HandRules::MaxTowerSlots)
+        {
+            Activate(A::Roster, 2);
+            ChosenTowerSlot = I;
+            const int32 Kind = TowerPresets[Preset].Kinds[I];
+            const int32 Route = Game.TowerRoutes.IndexOfByPredicate([&](const FTowerRoute& R) { return R.Kind == Kind; });
+            if (Route >= 0) Activate(A::TowerPage, Route);
+        }
+        break;
+    case A::InspectTower:
+        if (!InBattle && Pane == 2 && Game.TowerRoutes.IsValidIndex(TowerPage) && Game.Towers.IsValidIndex(I) &&
+            Game.Towers[I]->GetIntegerField(TEXT("kind")) == Game.TowerRoutes[TowerPage].Kind)
+        {
+            TowerForm = I;
+            NoticeTime = 0;
+        }
+        break;
+    case A::TowerSlot:
+        if (!InBattle && Pane == 2 && HandRules::Enabled && I >= 0 && I < HandRules::MaxTowerSlots)
+            ChosenTowerSlot = ChosenTowerSlot == I ? INDEX_NONE : I;
+        break;
+    case A::RemoveTower:
+    case A::ApplyTower:
+    {
+        if (InBattle || Pane != 2 || !HandRules::Enabled || !Game.TowerRoutes.IsValidIndex(TowerPage) ||
+            I != Game.TowerRoutes[TowerPage].Kind) break;
+        auto& Set = TowerPresets[Preset];
+        const int32 At = Set.Find(I);
+        const int32 Destination = ChosenTowerSlot == INDEX_NONE ? Set.Find(0) : ChosenTowerSlot;
+        if (Destination < 0 || Destination >= HandRules::MaxTowerSlots) break;
+        const auto Previous = Set;
+        if (Action == A::RemoveTower)
+        {
+            if (At != ChosenTowerSlot || At != Destination) break;
+            Set.Kinds[Destination] = 0;
+        }
+        else if (At == INDEX_NONE)
+            Set.Kinds[Destination] = I;
+        else if (ChosenTowerSlot != INDEX_NONE && At != Destination)
+            Swap(Set.Kinds[Destination], Set.Kinds[At]);
+        else
+            break;
+        // Replace in one write. A failed save keeps both the old lineup and the pending choice.
+        if (!Save()) Set = Previous;
+        else
+        {
+            if (Preset == ActivePreset) Game.TowerSets[0] = Set;
+            ChosenTowerSlot = INDEX_NONE;
+        }
+        break;
+    }
     case A::Preset:
         Preset = I;
-        ResetSelection(Pane == AllCardsPane ? AllCardsPane : 0);
+        ResetSelection(Pane == BattleLobby || Pane == AllCardsPane || Pane == EquipmentPane || Pane == SpecialPane || Pane == 2 ? Pane : 0);
         ResetCandidates();
         break;
     case A::SetActive:
         ActivePreset = Preset;
         Game.Deck[0] = EditingDeck();
+        Game.TowerSets[0] = TowerPresets[ActivePreset];
         Message(FString::Printf(TEXT("已设卡组 %d 出战"), ActivePreset + 1));
         Save();
         break;
@@ -1086,10 +1555,10 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         break;
     }
     case A::SelectMap:
-        if (!Game.CanSelectMap(I, Mobile))
+        if (!Game.Maps.IsValidIndex(I))
             break;
         MapIndex = I;
-        Pane = 0;
+        Pane = BattleLobby;
         Save();
         break;
     case A::TowerList:
@@ -1162,7 +1631,14 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         break;
     case A::Odds:
     case A::BattleDeck:
+    case A::SpecialPool:
         BattlePopup = BattlePopup == Action ? A::None : Action;
+        break;
+    case A::DiscardSpecial:
+        SendOrder({EMatchOp::DiscardSpecial, I});
+        break;
+    case A::Recruit:
+        if (InBattle && Game.HandMode) SendOrder({EMatchOp::Recruit});
         break;
     case A::ToggleReport:
         ReportOpen = !ReportOpen;
@@ -1193,6 +1669,7 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         break;
     case A::Select:
         SelectedSoldier = INDEX_NONE;
+        UnitDetails.Offset = 0;
         Selected = Game.Tiles.IsValidIndex(I) && (Game.Tiles[I].Site != ESite::Empty || Game.Tiles[I].Terrain)
                        ? I : INDEX_NONE;
         if (ChoosingSite && Selected != INDEX_NONE)
@@ -1200,6 +1677,7 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         Pane = 0;
         break;
     case A::BuildMode:
+        if (Game.HandMode) break;
         if (ChoosingSite)
             CloseConstruction();
         else
@@ -1225,6 +1703,16 @@ void AZBattleHUD::Activate(EZAction Action, int32 I, int32 InlineLink)
         SendOrder({EMatchOp::Upgrade, Selected, I});
         break;
     case A::Cast:
+        if (Game.HandMode && I == 0 && Game.Loadouts[MySide()].Active() == Equipment::EEffect::DeathBook)
+        {
+            if (Game.Tick < 0 || Game.Tick < (MySide() ? Game.RedReady : Game.Ready)[0])
+                return Message(Game.Tick < 0 ? TEXT("尚未开战") : TEXT("冷却中"));
+            BattlePopup = A::None;
+            AimDeathBook = !AimDeathBook;
+            if (AimDeathBook) Message(TEXT("选择目标格，攻击该格和六个邻格"));
+            else NoticeTime = 0;
+            break;
+        }
         SendOrder({EMatchOp::Cast, I});
         break;
     case A::Close:
@@ -1290,8 +1778,14 @@ FZHit AZBattleHUD::HitAt(FVector2D P) const
 
 FZScroll* AZBattleHUD::ScrollAt(FVector2D Point)
 {
+    if (RaceMenuOpen)
+        return RaceOptions.Bounds.Contains(Point) ? &RaceOptions : nullptr;
+    if (ShowCardOdds || SetTip || BattlePopup == EZAction::Chest) return nullptr;
+    if (ChosenSlot != INDEX_NONE)
+        return EquipmentGrid.Bounds.Contains(Point) ? &EquipmentGrid : nullptr;
     if (AIEditor.Open)
     {
+        if (AIEditor.TowerKind) return nullptr;
         if ((AIEditor.Panel == EAIPanel::Library || AIEditor.Panel == EAIPanel::Save) &&
             AITemplates.Bounds.Contains(Point))
             return &AITemplates;
@@ -1304,7 +1798,7 @@ FZScroll* AZBattleHUD::ScrollAt(FVector2D Point)
     if (Deploying() && GMList.MaxOffset > 0 && GMList.Bounds.Contains(Point))
         return &GMList;
     if (!InBattle && GMPanel == EZGMPanel::Closed && !Comparing && !Tip)
-        for (auto* List : {&Abilities, &Candidates})
+        for (auto* List : {&Abilities, &Candidates, &EquipmentGrid, &SpecialGrid})
             if (List->MaxOffset > 0 && List->Bounds.Contains(Point))
                 return List;
     if (GMPanel == EZGMPanel::Closed && InBattle && !Paused && !Table->Scenic && Game.Winner == -2)
@@ -1328,12 +1822,187 @@ void AZBattleHUD::ZoomAt(int32 Steps, FVector2D Pixel)
 
 void AZBattleHUD::Wheel(float Direction)
 {
+    if (BattlePopup == EZAction::Chest) return;
     if (GMPanel != EZGMPanel::Closed && !Deploying())
         return;
     if (auto* List = ScrollAt(Pointer))
-        List->Move((List == &Candidates || AIEditor.Open ? Direction : FMath::Sign(Direction)) * List->Step);
+        List->Move((List == &Candidates || List == &RaceOptions || List == &EquipmentGrid || List == &SpecialGrid ||
+                    AIEditor.Open
+                        ? Direction : FMath::Sign(Direction)) * List->Step);
     else if (Deploying() ? HitAt(Pointer).Action == EZAction::GMPlace : InBattle && !Paused && Game.Winner == -2)
         ZoomAt(Direction < 0 ? 1 : -1, Origin + Pointer * Ratio);
+}
+
+int32 AZBattleHUD::ActiveToken() const
+{
+    if (!InBattle || !Game.HandMode || Paused || Watching() || Game.Winner != -2 ||
+        GMPanel != EZGMPanel::Closed || BattlePopup != EZAction::None || Table->Scenic)
+        return INDEX_NONE;
+    // Instant effects have no targeting step. Hold to read, release to dismiss, tap to play.
+    if (Down && !Dragging && !IgnoreClick && First.Action == EZAction::HandCard && Clock - PressTime >= .4f)
+    {
+        const auto* Held = Game.Hands[MySide()].Find(First.Index);
+        if (Held && Held->IsSpecial() && UsesOnTap(Game.HandConfig.Specials[Held->Special]))
+            return First.Index;
+    }
+    const int32 Token = DraggingHand() ? First.Index : PickedToken;
+    return Token >= 0 && Game.HandCost(MySide(), Token) >= 0 ? Token : INDEX_NONE;
+}
+
+int32 AZBattleHUD::HandDropCell() const
+{
+    const auto Target = HitAt(Pointer);
+    if (Target.Action != EZAction::Select && Target.Action != EZAction::Soldier) return INDEX_NONE;
+    if (Pointer.X < 0 || Pointer.X >= (Mobile ? 1334 : 1559) || Pointer.Y < (Mobile ? 53 : 58) ||
+        Pointer.Y >= (Mobile ? 633 : 898)) return INDEX_NONE;
+    return Table->Pick(Origin + Pointer * Ratio);
+}
+
+void AZBattleHUD::DropHand(int32 Token, const FZHit& Target)
+{
+    PickedToken = INDEX_NONE;
+    if (Paused || Watching() || Game.Winner != -2 || GMPanel != EZGMPanel::Closed ||
+        BattlePopup != EZAction::None || Table->Scenic) return;
+    if (Game.Tick < 0)
+        return Message(TEXT("尚未开战"));
+    const auto& Hand = Game.Hands[MySide()];
+    const auto* Card = Hand.Find(Token);
+    const auto* ActiveRule = Card && Card->IsSpecial() ? &Game.HandConfig.Specials[Card->Special] : nullptr;
+    // A summon dragged onto a kit is a merge. Only a drop on the board should aim the summon.
+    const auto* Other = Target.Action == EZAction::HandCard ? Hand.Find(Target.Index) : nullptr;
+    if (Card && Other && Game.CanMakeBuilding(*Card, *Other))
+    {
+        SendOrder({EMatchOp::MergeCards, Token, Target.Index});
+        return;
+    }
+    if (ActiveRule && ActiveRule->IsChoice())
+    {
+        if ((Target.Action == EZAction::HandCard && Target.Index == Token) ||
+            Target.Action == EZAction::Select || Target.Action == EZAction::Soldier)
+        {
+            ChestToken = Token;
+            MarketMask = 0;
+            BattlePopup = EZAction::Chest;
+            NoticeTime = 0;
+        }
+        return;
+    }
+    if (ActiveRule && (ActiveRule->TargetsCell() || ActiveRule->TargetsUnit()))
+    {
+        if (Target.Action == EZAction::HandCard && Target.Index == Token)
+        {
+            PairSource = PairTarget = INDEX_NONE;
+            PickedToken = Token;
+            NoticeTime = 0;
+            return;
+        }
+        if (Target.Action != EZAction::Select && Target.Action != EZAction::Soldier) return;
+        PickedToken = Token;
+        const auto* HitUnit = Target.Action == EZAction::Soldier ? Game.Soldier(Target.Index) : nullptr;
+        const int32 Cell = HitUnit ? HitUnit->Cell : Target.Action == EZAction::Select ? Target.Index : HandDropCell();
+        if (!Game.Tiles.IsValidIndex(Cell)) return;
+        if (ActiveRule->TargetsUnit())
+        {
+            if (!HitUnit && Target.Action == EZAction::Select)
+                for (const auto& U : Game.Army)
+                    if (U.Cell == Cell && Game.CanAimUnit(MySide(), ActiveRule->Effect, U))
+                    {
+                        if (HitUnit) return Message(TEXT("请点选具体士兵"));
+                        HitUnit = &U;
+                    }
+            if (!HitUnit || !Game.CanAimUnit(MySide(), ActiveRule->Effect, *HitUnit))
+                return Message(ActiveRule->Effect == ESpecialEffect::Learn ? TEXT("请选择敌方士兵") : TEXT("请选择己方士兵"));
+            SendOrder({EMatchOp::AimSpecial, Token, HitUnit->Serial});
+        }
+        else if (ActiveRule->Effect == ESpecialEffect::MoveSite)
+        {
+            const int32 From = FirstChoice(Token);
+            if (From < 0 || Game.CanMoveSite(MySide(), Cell, INDEX_NONE))
+            {
+                if (!Game.CanMoveSite(MySide(), Cell, INDEX_NONE)) return Message(TEXT("请选择己方非主城建筑"));
+                PairSource = Token;
+                PairTarget = Cell;
+                NoticeTime = 0;
+                return;
+            }
+            if (!Game.CanMoveSite(MySide(), From, Cell)) return Message(TEXT("请选择高亮空地"));
+            SendOrder(FMatchInput::Pair(Token, From, Cell));
+        }
+        else
+        {
+            if (ActiveRule->Effect == ESpecialEffect::SummonNeutral && !Game.CanSummonNeutral(MySide(), *ActiveRule, Cell))
+                return Message(TEXT("请选择高亮的无建筑地块"));
+            SendOrder({EMatchOp::AimSpecial, Token, Cell});
+        }
+        PairSource = PickedToken = INDEX_NONE;
+        return;
+    }
+    if (Target.Action == EZAction::HandCard)
+    {
+        if (Target.Index == Token)
+        {
+            if (Card && Card->IsSpecial() && !Game.HandConfig.Specials[Card->Special].SelectsTroop())
+                SendOrder({EMatchOp::UseSpecial, Token});
+            return;
+        }
+        // Normalize both drag directions. Building merges still use the destination slot.
+        const bool Reverse = Card && Card->IsTroop() && Other && Other->IsSpecial();
+        const auto* Special = Reverse ? Other : Card;
+        const auto* Troop = Reverse ? Card : Other;
+        if (Special && Special->IsSpecial() && !Game.IsBuildingKit(*Special))
+        {
+            const auto& Rule = Game.HandConfig.Specials[Special->Special];
+            if (!Rule.SelectsTroop()) return;
+            if (!Troop || !Game.CanTargetTroop(Rule, *Troop))
+            {
+                PickedToken = Special->Token;
+                return Message(Rule.CanTargetAdvanced() ? TEXT("请选择符合品阶的兵牌") : TEXT("请选择符合品阶的未突破兵牌"));
+            }
+            if (Rule.Effect == ESpecialEffect::Swap)
+            {
+                const int32 Prev = FirstChoice(Special->Token);
+                if (!Hand.Find(Prev) || Prev == Troop->Token)
+                {
+                    PickedToken = PairSource = Special->Token;
+                    PairTarget = Prev == Troop->Token ? INDEX_NONE : Troop->Token;
+                    NoticeTime = 0;
+                }
+                else
+                {
+                    SendOrder(FMatchInput::Pair(Special->Token, Prev, Troop->Token));
+                    PairSource = INDEX_NONE;
+                }
+                return;
+            }
+            SendOrder({EMatchOp::UseSpecial, Special->Token, Troop->Token});
+            return;
+        }
+        if (HandRules::TowerKind(Token) || HandRules::TowerKind(Target.Index))
+            return Message(TEXT("防御塔建成后才能升级"));
+        if ((Other && Other->IsMine()) || (Card && Card->IsMine()))
+            return Message(TEXT("金矿不参与合成"));
+        SendOrder({EMatchOp::MergeCards, Token, Target.Index});
+        return;
+    }
+    if (Card && Card->IsSpecial())
+    {
+        if (Target.Action != EZAction::Select && Target.Action != EZAction::Soldier) return;
+        const auto& Rule = Game.HandConfig.Specials[Card->Special];
+        if (Rule.SelectsTroop())
+        {
+            for (const auto& C : Hand.Slots)
+                if (Game.CanTargetTroop(Rule, C))
+                {
+                    PickedToken = Token;
+                    return Message(TEXT("请选择高亮兵牌"));
+                }
+        }
+        SendOrder({EMatchOp::UseSpecial, Token});
+        return;
+    }
+    const int32 Cell = HandDropCell();
+    if (Cell < 0) return;
+    SendOrder({EMatchOp::PlayCard, Token, Cell});
 }
 
 void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
@@ -1342,14 +2011,34 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
     if (Press && !Down)
     {
         First = HitAt(Pointer);
+        if (RightMouse && BattlePopup == A::Chest) BattlePopup = A::None;
+        if (First.Action == A::HandCard)
+        {
+            BattlePopup = A::None;
+            ClearTip();
+        }
+        if (RightMouse || First.Action == A::HandCard) AimDeathBook = false;
+        if (RightMouse) PickedToken = INDEX_NONE;
         DragList = ScrollAt(Pointer);
         PressTime = Clock;
         StartPoint = Last = Pointer;
         Dragging = false;
         IgnoreClick = RightMouse;
+        if (!IgnoreClick && First.Action == A::HandCard && Game.Tick >= 0)
+        {
+            const int32 Kind = HandRules::TowerKind(First.Index);
+            if (Kind && !Game.TowerStatus(MySide()).CanBuild())
+            {
+                PickedToken = INDEX_NONE;
+                IgnoreClick = true;
+                Message(Game.TowerLimitMessage(MySide()));
+            }
+        }
         Panning = InBattle && (First.Action == A::Select || First.Action == A::Build || First.Action == A::Soldier ||
                                First.Action == A::GMPlace);
     }
+    // The collection has no deck slots to drop onto. Its cards only support browsing.
+    const bool CanDragCandidate = First.Action == A::Choose && !Mobile && Pane != AllCardsPane;
     // A quick swipe may deliver its final (or only) displacement on release.
     if (Press || (Down && (DragList || (!InBattle && First.Action == A::Slot))))
     {
@@ -1358,7 +2047,7 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
         {
             Dragging = true;
             // Commit once. A vertical swipe must never turn into a drop after crossing the deck.
-            if (DragList == &Candidates && First.Action == A::Choose && !Mobile && !IgnoreClick &&
+            if (DragList == &Candidates && CanDragCandidate && !IgnoreClick &&
                 (FMath::Abs(Delta.X) > FMath::Abs(Delta.Y) || Clock - PressTime >= .25f))
                 DragList = nullptr;
             if (First.Action == A::EditAI && (First.Index == int32(EAIEdit::Grip) ||
@@ -1372,8 +2061,7 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
             const auto To = Origin + Pointer * Ratio;
             Table->Focus(Table->Pan + Table->GroundAt(To + Delta * Ratio) - Table->GroundAt(To));
         }
-        if (Dragging && !DragList && !IgnoreClick && !InBattle &&
-            (First.Action == A::Slot || (!Mobile && First.Action == A::Choose)))
+        if (Dragging && !DragList && !IgnoreClick && !InBattle && (First.Action == A::Slot || CanDragCandidate))
             DragCard = First.Action == A::Slot ? EditingDeck()[First.Index] : First.Index;
         if (First.Action == A::Minimap && !Paused)
         {
@@ -1394,7 +2082,51 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
         if ((Pointer - StartPoint).Size() > 8)
             Dragging = true;
         const auto Target = HitAt(Pointer);
-        if (Dragging && !IgnoreClick && !DragList && First.Action == A::EditAI && Target.Action == A::EditAI)
+        if (!IgnoreClick && InBattle && Game.HandMode && First.Action == A::HandCard)
+        {
+            if (Dragging)
+                DropHand(First.Index, Target);
+            else if (Target.Action == A::HandCard && Target.Index == First.Index)
+            {
+                const auto* Card = Game.Hands[MySide()].Find(First.Index);
+                const int32 Active = ActiveToken();
+                const auto* From = Game.Hands[MySide()].Find(Active);
+                const bool Unit = Card && (Card->IsTroop() || Card->IsBuilding());
+                const auto* Rule = Card && Card->IsSpecial() ? &Game.HandConfig.Specials[Card->Special] : nullptr;
+                const auto* HeldRule = From && From->IsSpecial() ? &Game.HandConfig.Specials[From->Special] : nullptr;
+                if (Active == First.Index) CancelPointer();
+                else if (Rule && UsesOnTap(*Rule))
+                    DropHand(First.Index, Target);
+                // Only pair cards that interact. Tapping another tower, mine or special switches the preview.
+                else if ((From && Card && Game.CanMakeBuilding(*From, *Card)) ||
+                         (HeldRule && HeldRule->SelectsTroop() && Card && Card->IsTroop()) ||
+                         (Rule && Rule->SelectsTroop() && From && Game.CanTargetTroop(*Rule, *From)) ||
+                         (Game.Tick >= 0 && Unit && From && From->CanMerge(*Card)))
+                    DropHand(PickedToken, Target);
+                else if (Game.Tick < 0 && !Unit) Message(TEXT("尚未开战"));
+                else
+                {
+                    PickedToken = First.Index;
+                    PairSource = PairTarget = INDEX_NONE;
+                    Selected = SelectedSoldier = TowerCell = INDEX_NONE;
+                    UnitDetails.Offset = 0;
+                    Pane = 0;
+                    NoticeTime = 0;
+                }
+            }
+        }
+        else if (!Dragging && !IgnoreClick && ActiveToken() >= 0 &&
+                 (First.Action == A::Select || First.Action == A::Soldier))
+        {
+            if (Tip) Activate(A::TipBack);
+            else
+            {
+                const auto* Held = Game.Hands[MySide()].Find(PickedToken);
+                const bool UnitTarget = Held && Held->IsSpecial() && Game.HandConfig.Specials[Held->Special].TargetsUnit();
+                DropHand(PickedToken, UnitTarget && First.Action == A::Soldier ? First : Target);
+            }
+        }
+        else if (Dragging && !IgnoreClick && !DragList && First.Action == A::EditAI && Target.Action == A::EditAI)
         {
             if (First.Index == int32(EAIEdit::Install))
             {
@@ -1434,14 +2166,17 @@ void AZBattleHUD::PointerInput(bool Press, bool RightMouse)
 void AZBattleHUD::CancelPointer()
 {
     PinchTarget = 0;
+    AimDeathBook = false;
     Down = Dragging = Panning = false;
+    PickedToken = INDEX_NONE;
     DragList = nullptr;
     DragCard = INDEX_NONE;
 }
 
 void AZBattleHUD::Pinch(FVector2D From, FVector2D To, FVector2D Other)
 {
-    if (!InBattle || Game.Winner != -2 || (!Deploying() && (GMPanel != EZGMPanel::Closed || Paused)))
+    if (!InBattle || BattlePopup == EZAction::Chest || Game.Winner != -2 ||
+        (!Deploying() && (GMPanel != EZGMPanel::Closed || Paused)))
         return;
     const double Distance = FMath::Max(1., (From - Other).Size());
     // Accumulate small touch deltas and use a dead band to avoid switching
@@ -1464,6 +2199,24 @@ void AZBattleHUD::HandleInput(float Dt)
     const bool Mouse = !Mobile && !Down && PC->GetMousePosition(X, Y);
     if (Mouse)
         Pointer = (FVector2D(X, Y) - Origin) / Ratio;
+    if (Pane == TitlePane)
+    {
+#if !UE_BUILD_SHIPPING
+        if (!Down && PC->WasInputKeyJustPressed(EKeys::Tab))
+        {
+            TitleArt = EZTitleArt((int32(TitleArt) + 1) % int32(EZTitleArt::Count));
+            Hits.Reset();
+        }
+#endif
+        if (!Down && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)))
+            Activate(A::Roster, BattleLobby);
+        return;
+    }
+    if (InBattle && BattlePopup == A::Chest)
+    {
+        if (PC->WasInputKeyJustPressed(EKeys::Escape)) BattlePopup = A::None;
+        return;
+    }
     if (AIEditor.Open)
     {
         if (PC->WasInputKeyJustPressed(EKeys::Escape))
@@ -1510,12 +2263,22 @@ void AZBattleHUD::HandleInput(float Dt)
     }
     if (!InBattle && PC->WasInputKeyJustPressed(EKeys::Escape))
     {
-        if (Tip)
+        if (ChosenTowerSlot != INDEX_NONE)
+            ChosenTowerSlot = INDEX_NONE;
+        else if (SetTip)
+            SetTip = 0;
+        else if (RaceMenuOpen)
+            RaceMenuOpen = false;
+        else if (ChosenSlot != INDEX_NONE)
+            ChosenSlot = INDEX_NONE;
+        else if (ShowCardOdds)
+            ShowCardOdds = false;
+        else if (Tip)
             Activate(A::TipBack);
         else if (Comparing)
             Activate(A::CancelSwap);
         else
-            ResetSelection();
+            ResetSelection(Pane == 1 ? 0 : BattleLobby);
     }
     if (!InBattle || Game.Winner != -2)
         return;
@@ -1528,6 +2291,8 @@ void AZBattleHUD::HandleInput(float Dt)
     }
     if (Tip && PC->WasInputKeyJustPressed(EKeys::Escape))
         Activate(A::TipBack);
+    else if ((AimDeathBook || ActiveToken() >= 0) && PC->WasInputKeyJustPressed(EKeys::Escape))
+        CancelPointer();
     else if (BattlePopup != A::None && PC->WasInputKeyJustPressed(EKeys::Escape))
         Activate(BattlePopup);
     else if (PC->WasInputKeyJustPressed(EKeys::Escape) && (ChoosingSite || TowerCell != INDEX_NONE))
@@ -1549,9 +2314,9 @@ void AZBattleHUD::HandleInput(float Dt)
         Activate(A::ViewMode);
     if (PC->WasInputKeyJustPressed(EKeys::Q))
         Activate(A::Cast, 0);
-    if (PC->WasInputKeyJustPressed(EKeys::W))
+    if (!Game.HandMode && PC->WasInputKeyJustPressed(EKeys::W))
         Activate(A::Cast, 1);
-    if (PC->WasInputKeyJustPressed(EKeys::E))
+    if (!Game.HandMode && PC->WasInputKeyJustPressed(EKeys::E))
         Activate(A::Cast, 2);
     FVector2D Delta(PC->IsInputKeyDown(EKeys::Left) - PC->IsInputKeyDown(EKeys::Right),
                     PC->IsInputKeyDown(EKeys::Up) - PC->IsInputKeyDown(EKeys::Down));
@@ -1597,6 +2362,16 @@ void AZBattleHUD::Tick(float DeltaSeconds)
     ObserveMatch(DeltaSeconds);
     if (InBattle)
     {
+        // Auto-play or a replacement deal can remove the inspected card without a local pointer event.
+        if (HandRules::Drawn(PickedToken) && !Game.Hands[MySide()].Find(PickedToken))
+        {
+            PickedToken = INDEX_NONE;
+            ClearTip();
+        }
+        if (PairSource != PickedToken) PairSource = PairTarget = INDEX_NONE;
+        // Automatic play may spend the chest while its local preview is open.
+        if (BattlePopup == EZAction::Chest && (Game.Winner != -2 || !Game.Hands[MySide()].Find(ChestToken)))
+            BattlePopup = EZAction::None;
         if (SelectedSoldier != INDEX_NONE || InspectingCard())
             RefreshSoldierSelection();
         if (Paused || Game.Winner != -2)

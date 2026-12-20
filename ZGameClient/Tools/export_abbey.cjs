@@ -10,13 +10,36 @@ const content = path.join(__dirname, '../Content/B');
 const surfaces = {cloister:[2048,682], paving:[1024,1024], ice:[512,512], water:[512,512],
                   lava:[512,512], marsh:[512,512], column:[192,576], rubble:[512,170],
                   marsh_skull:[36,32], marsh_skull_sunk:[36,32]};
-const buildings = ['keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','crypt_lv2','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
+const buildings = ['tower_343','guard_tower','keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','crypt_lv2','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
+                   'necromancer','necromancer_lv2','grim_reaper',
                    'sanctum_lv2','stables','stables_lv2','archery','archery_lv2','belfry','bastion','orb','lantern','ossuary','ossuary_lv2','roost','roost_lv2','blood_manor','blood_manor_lv2',
-                   'nighthall','pagoda','cathedral','cathedral_lv2','belfry_ghost_graveyard','belfry_ghost_graveyard_lv2'];
+                   'nighthall','nighthall_lv2','pagoda','pagoda_lv2','cathedral','cathedral_lv2','belfry_ghost_graveyard','belfry_ghost_graveyard_lv2'];
+const masters = {
+  tower_141: 'thorn_vine_141_v1/masters/tower_141.png',
+  tower_142: 'sniper_tower_142_v2/masters/tower_142.png',
+  tower_343: 'black_hole_tower_v1/tower_343.png',
+  guard_tower: 'guard_tower_v1/guard_tower.png',
+  grim_reaper: 'grim_reaper_lv1_v3/grim_reaper.png',
+  pagoda: 'pagoda_lv1_v4/pagoda_source.png',
+  pagoda_lv2: 'pagoda_lv2_v2/pagoda_lv2_source.png',
+  necromancer: 'necromancer_lv1_v1/necromancer_source.png',
+  necromancer_lv2: 'necromancer_lv2_v1/necromancer_lv2_source.png',
+  blood_manor: '../vampire_manor_v1/master.png',
+  blood_manor_lv2: '../vampire_manor_v1/advanced/master_lv2.png',
+  nighthall: 'nighthall_lv1_v2/nighthall_source.png',
+  nighthall_lv2: 'nighthall_lv2_v1/nighthall_lv2_source.png',
+};
+for (const kind of [1, 2, 3, 4, 5]) {
+  for (const suffix of [10, 20, 30, 41, 42]) {
+    const directory = kind === 1 ? 'archer_towers_v5/masters'
+      : kind === 2 && suffix !== 10 ? 'cannon_towers_v2/masters' : 'towers_p0';
+    const key = 'tower_' + (kind * 100 + suffix);
+    buildings.push(key);
+    masters[key] ??= directory + '/' + key + '.png';
+  }
+}
 async function exportTexture(name, check) {
-  const source = name === 'blood_manor' ? path.join(originals, '../vampire_manor_v1/master.png') :
-                 name === 'blood_manor_lv2' ? path.join(originals, '../vampire_manor_v1/advanced/master_lv2.png') :
-                 path.join(originals, name + '.png');
+  const source = path.join(originals, masters[name] || name + '.png');
   const spec = surfaces[name];
   const dir = path.join(content, spec ? 'textures/abbey' : 'buildings/abbey');
   if (!check) fs.mkdirSync(dir, {recursive:true});
@@ -24,10 +47,11 @@ async function exportTexture(name, check) {
   const meta = await sharp(source).metadata();
   const [width,height] = spec || [256,256];
   assert(meta.width >= width && meta.height >= height, name + ' master too small');
-  if (name === 'marsh_skull' || name === 'marsh_skull_sunk') {
-    // The small props are painted at native size, including their waterline.
+  if (name === 'marsh_skull' || name === 'marsh_skull_sunk' || name === 'grim_reaper') {
+    // These sprites are already registered at native size, including their waterline or foundation.
     assert(meta.hasAlpha && meta.width === width && meta.height === height, name);
-    fs.copyFileSync(source, dst);
+    if (check) assert(fs.readFileSync(source).equals(fs.readFileSync(dst)), name + ' does not match its master');
+    else fs.copyFileSync(source, dst);
   } else if (spec) {
     await sharp(source).resize(width, height, {fit:'fill'}).png().toFile(dst);
   } else {

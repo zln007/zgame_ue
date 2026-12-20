@@ -19,6 +19,7 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     const int32 Flyer = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1008; });
     if (Ground < 0 || Flyer < 0)
         return false;
+    G.Programs[0].Add(1001); // Isolate terrain icons and movement multipliers.
     auto Reset = [&]()
     {
         G.Start(G.MapFor(false), 312);
@@ -37,7 +38,7 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     };
     auto Advance = [&](int32 End) { while (G.Tick < End && G.Winner == -2) G.Step(); };
     const int32 First = G.Tick + BattleTime::Hz;
-    const float HP = G.Cards[Ground].HP;
+    const float HP = G.MaxHP(G.Army[0]);
     TestTrue(TEXT("Burn icon before the first damage tick or health bar"), Has(101) && !G.Army[0].ShowHealth(G.Tick));
     G.Army[0].Next = Lava + 1;
     G.Army[0].Progress = .99f;

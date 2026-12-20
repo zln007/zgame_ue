@@ -32,29 +32,13 @@ bool FVampireRules::Load(const FRow& Row, bool Advanced)
            Duration > 0 && Cooldown > 0 && DamageMul > 0 && SwarmHeal > 0 && CastTicks > 0;
 }
 
-float FBattle::BloodAura(const FSoldier& U) const
-{
-    float Rate = 0;
-    for (int32 Index : Tiles[U.Cell].Occupants)
-    {
-        const auto& Source = Army[Index];
-        if (Source.Side != U.Side || Source.HP <= 0)
-            continue;
-        const auto& Card = Cards[Source.Card];
-        const auto& Rules = Card.Spec(Source.Form).Vampire;
-        if (Rules.AuraSlot && Card.BattleStars(Source.RosterSide(), Source.Form) >= Rules.AuraSlot)
-            Rate = FMath::Max(Rate, Rules.Aura);
-    }
-    return Rate;
-}
-
 bool FBattle::TrySwarm(FSoldier& U)
 {
     const auto& Card = Cards[U.Card];
     const auto& Body = Card.Spec(U.Form);
     const auto& Rules = Body.Vampire;
     if (U.SwarmReady > Tick || U.Sealed(Tick) || MovementLocked(U) || (U.Next >= 0 && !U.HoldEdge) ||
-        Card.BattleStars(U.RosterSide(), U.Form) < Rules.Slot)
+        U.Stars(Card) < Rules.Slot)
         return false;
     int32 Cell = INDEX_NONE, Best = Rules.Range + 1;
     for (const auto& T : Army)
@@ -73,7 +57,7 @@ bool FBattle::TrySwarm(FSoldier& U)
     U.AimCell = Cell;
     U.PlaySkill(Rules.Slot, Tick);
     U.CastingUntil = Tick + Rules.CastTicks;
-    U.SwarmReady = Tick + Rules.Cooldown;
+    U.SwarmReady = StartCooldown(U, Rules.Slot, Rules.Cooldown);
     for (int32 I : Tiles[Cell].Occupants)
     {
         auto& T = Army[I];
@@ -118,18 +102,26 @@ bool FBattle::TryImmortal(FSoldier& U, int32 ContactMs)
     const auto& Rules = Cards[U.Card].Spec(U.Form).Vampire;
     if (Rules.Revive <= 0 || Tick < U.ReviveReady)
         return false;
-    U.ReviveReady = Tick + Rules.ReviveCooldown;
     U.RevivedMs = ContactMs;
+    U.TowerDebuffs = {};
     U.HP = FMath::Max(1.f, MaxHP(U) * Rules.Revive);
+    U.ReviveReady = StartCooldown(U, 6, Rules.ReviveCooldown);
     U.Bats = {};
     U.Ward = {};
     U.Infection = {};
+    U.Curse = {};
+    U.Fear = {};
+    U.Yomi = {};
+    U.NoHealUntil = 0;
+    U.BeforeOniHit = {};
     U.Frost = {};
     U.Poison = U.Burn = {};
+    U.SpellPoison = {};
     U.SpellBurns.Reset();
     U.DiseaseUntil = INDEX_NONE;
     U.DiseaseMul = 1;
-    U.ShieldUntil = U.SealUntil = U.CastingUntil = U.SkillSlot = U.Recovery = 0;
+    U.ClearSeal();
+    U.ShieldUntil = U.CastingUntil = U.SkillSlot = U.Recovery = 0;
     U.AttackAge = 10;
     U.AI = {};
     U.AI.Revived = true;

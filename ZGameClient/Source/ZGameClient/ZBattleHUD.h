@@ -8,11 +8,20 @@
 class AZTable;
 class UZLandscapeUI;
 
+enum class EZTitleArt : uint8
+{
+    Classic,
+    Dusk,
+    Abyss,
+    Count
+};
+
 enum class EZGMPanel : uint8
 {
     Closed,
     Menu,
     Deploy,
+    Hand,
     ConfirmReset
 };
 
@@ -27,12 +36,22 @@ enum class EZAction : uint8
     GMBase,
     GMAdvanced,
     GMBuildings,
+    GMTowers,
     GMSide,
     GMCard,
     GMMine,
     GMTower,
     GMUpgrade,
     GMPlace,
+    GMSpawnDeck,
+    GMAddGold,
+    GMHandTroops,
+    GMHandSpecials,
+    GMHandCamps,
+    GMHandLevel,
+    GMHandPage,
+    GMHandMine,
+    GMHandAdd,
     Play,
     Replay,
     Home,
@@ -40,6 +59,7 @@ enum class EZAction : uint8
     Troop,
     Choose,
     Roster,
+    RaceMenu,
     Race,
     Rank,
     More,
@@ -80,7 +100,29 @@ enum class EZAction : uint8
     ViewMode,
     ToggleCardForm,
     EditAI,
-    BattleDeck
+    BattleDeck,
+    SpecialPool,
+    Recruit,
+    Chest,
+    ChooseChest,
+    ConfirmMarket,
+    DiscardSpecial,
+    HandCard,
+    TowerSlot,
+    ApplyTower,
+    RemoveTower,
+    InspectTower,
+    LobbyTowerSlot,
+    TowerPage,
+    CardOdds,
+    CloseEquipment,
+    EquipmentSlot,
+    PreviewRank,
+    SetLink,
+    InspectEquipment,
+    FilterEquipment,
+    Equip,
+    InspectSpecial
 };
 struct FZHit
 {
@@ -89,6 +131,16 @@ struct FZHit
     int32 Index = 0;
     int32 InlineLink = INDEX_NONE;
     bool Contains(FVector2D P) const { return P.X >= Min.X && P.Y >= Min.Y && P.X < Max.X && P.Y < Max.Y; }
+};
+
+// Resolved for the current frame. Never keep pointers across hand or army updates.
+struct FZUnitInspection
+{
+    int32 Card = INDEX_NONE;
+    ZGame::EUnitForm Form = ZGame::EUnitForm::Standard;
+    int32 Stars = INDEX_NONE;
+    const ZGame::FSoldier* Soldier = nullptr;
+    const ZGame::FHandCard* HandCard = nullptr;
 };
 
 struct FZBuildMarker
@@ -136,6 +188,46 @@ class AZBattleHUD : public AHUD
     bool Online() const { return Match && Match->Link.IsValid(); }
     bool Watching() const { return Match && Match->Playback; }
     int32 MySide() const { return Online() ? Match->Link->Side() : 0; }
+    int32 PickedToken = INDEX_NONE;
+    ZGame::FTowerLoadout TowerPresets[3];
+    int32 TowerPage = 0;
+    // Reading a form's skills must not change the pending loadout destination.
+    int32 ChosenTowerSlot = INDEX_NONE, TowerForm = INDEX_NONE;
+    static constexpr int32 SpecialPane = 8, TitlePane = 9;
+    bool PressingTitleButton() const
+    {
+        return Down && !Dragging && !IgnoreClick && First.Action == EZAction::Roster && First.Contains(Pointer);
+    }
+    int32 SpecialFocus = 0;
+    FZScroll SpecialGrid;
+    bool ShowCardOdds = false;
+    EZTitleArt TitleArt = EZTitleArt::Classic;
+    static constexpr int32 BattleLobby = 4, EquipmentPane = 7;
+    static constexpr int32 DualFilter = 3, SetFilter = 4;
+    int32 EquipmentRank = 1, SetTip = 0;
+    bool AimDeathBook = false;
+    // The catalog only previews. Only a slot click in BattleLobby opens the picker.
+    int32 EquipmentFocus = 0, EquipmentFilter = 0, ChosenSlot = INDEX_NONE;
+    FZScroll EquipmentGrid;
+    bool RevealEquipment = false;
+    ZGame::Equipment::FLoadout EquipmentSets[3];
+    bool MatchesEquipment(int32 Id) const
+    {
+        using namespace ZGame;
+        if (!Equipment::IsCard(Id)) return false;
+        const auto& Card = Equipment::Cards[Id];
+        if (ChosenSlot != INDEX_NONE && (!Card.Allows(ChosenSlot) || EquipmentSets[Preset].SlotOf(Id) != INDEX_NONE))
+            return false;
+        if (EquipmentFilter == DualFilter) return Card.Active() && Card.Passive;
+        if (EquipmentFilter == SetFilter) return Game.HandConfig.EquipmentRules[Id].Set != 0;
+        return !EquipmentFilter || Card.Allows(EquipmentFilter - 1);
+    }
+    bool DraggingHand() const
+    {
+        return Down && Dragging && !IgnoreClick && First.Action == EZAction::HandCard;
+    }
+    int32 ActiveToken() const;
+    int32 HandDropCell() const;
     bool HasReplay = false;
     ZGame::FAIEditor AIEditor;
     const FZHit* AIDragSource() const
@@ -146,11 +238,20 @@ class AZBattleHUD : public AHUD
     TArray<FZHit> Hits;
     TArray<FZBuildMarker> BuildMarkers;
     EZGMPanel GMPanel = EZGMPanel::Closed;
+    static constexpr int32 GMGoldAmount = 999;
     EZAction GMTab = EZAction::GMBase, GMTool = EZAction::None;
     int32 GMSide = 0, GMIndex = INDEX_NONE, GMLastCell = INDEX_NONE;
     FZScroll GMList;
     bool Deploying() const { return GMPanel == EZGMPanel::Deploy; }
-    float GMBoardWidth() const { return Mobile ? 974.f : 1559.f; }
+    bool GMPausesMatch() const { return GMPanel == EZGMPanel::ConfirmReset || GMPanel == EZGMPanel::Hand; }
+    int32 GMHandLevel = 1, GMHandPage = 0;
+    static constexpr int32 GMHandColumns = 8, GMHandPageSize = 2 * GMHandColumns;
+    TArray<ZGame::FHandCard> GMHandOptions() const;
+    float GMBoardWidth() const
+    {
+        if (GMTab == EZAction::GMTowers) return Mobile ? 840.f : 1360.f;
+        return Mobile ? 974.f : 1559.f;
+    }
     FZScroll UnitDetails, Ranks[2], Abilities, Candidates, Troops, AIChain, AIGrid, AITemplates;
     int32 AbilityCard = INDEX_NONE;
     bool RevealUnlock = false;
@@ -159,13 +260,22 @@ class AZBattleHUD : public AHUD
     int32 SelectedSoldier = INDEX_NONE;
     ZGame::EUnitForm InspectForm = ZGame::EUnitForm::Standard;
     bool InspectingCard() const { return InBattle && Pane == 5; }
+    FZUnitInspection UnitInspection() const;
     bool ReportOpen = false;
+    float SpecialPoolShownAt = -1;
+    int32 ChestToken = INDEX_NONE, MarketMask = 0;
+    int32 PairSource = INDEX_NONE, PairTarget = INDEX_NONE;
+    int32 FirstChoice(int32 Token) const { return Token == PairSource ? PairTarget : INDEX_NONE; }
     FVector2D Screen, Origin, Pointer, StartPoint, Last;
     float Ratio = 1, Speed = 1, Accumulator = 0, NoticeTime = 0, Clock = 0;
     int32 MapIndex = 0, Hovered = -1, Selected = -1, Slot = 0, Inspect = 0, Wins = 0, Games = 0;
     static constexpr int32 AllCardsPane = 6;
-    static constexpr int32 MobileCardColumns = 4;
+    TMap<int32, FString> CandidateRaces;
+    FZScroll RaceOptions;
+    bool RaceMenuOpen = false;
     int32 Preset = 0, ActivePreset = 0, FilterRace = 0, FilterRank = 0, Pane = 0, Report = 0, DragCard = -1;
+    // Retain the lower selection when Inspect follows a click on a deck slot.
+    int32 SwapCandidate = INDEX_NONE;
     int32 Tip = 0, TipInlineLink = INDEX_NONE, PromotedCard = -1;
     TArray<int32> TipPath;
     static constexpr float PromoteDuration = 2.2f, BreakDuration = 3.35f, SwapDuration = .7f;
@@ -173,8 +283,12 @@ class AZBattleHUD : public AHUD
     float PromoteTime = 0, SwapTime = 0;
     int32 SwapSlot = INDEX_NONE;
     bool Comparing = false;
-    static FString LegendaryLimitText();
+    static FString DeckLimitText(int32 Rank = 0);
     const TArray<int32>& EditingDeck() const { return Decks[Preset]; }
+    FIntPoint CandidatePageSize() const
+    {
+        return Mobile ? FIntPoint(4, 2) : FIntPoint(6, Pane == AllCardsPane ? 3 : 2);
+    }
     TArray<int32> CandidateCards() const;
     TArray<int32> ProposedDeck() const { return ProposedDeck(Slot, Inspect); }
     bool Mobile = false, InBattle = false, Paused = false;
@@ -186,6 +300,8 @@ class AZBattleHUD : public AHUD
     void ClearTip();
     void Start(bool bAutoBattle = false);
     void Message(FString Value);
+    UFUNCTION(Exec)
+    void GMSpawnDeck();
 
   private:
     UPROPERTY(Transient) TMap<FString, TObjectPtr<UTexture2D>> Images;
@@ -203,6 +319,7 @@ class AZBattleHUD : public AHUD
     FZScroll* DragList = nullptr;
     FZScroll* ScrollAt(FVector2D Point);
     void PointerInput(bool Press, bool RightMouse);
+    void DropHand(int32 Token, const FZHit& Target);
     void Wheel(float Direction);
     bool Save();
     FVector2D SavedPan = FVector2D::ZeroVector, BuildPan = FVector2D::ZeroVector;
@@ -236,11 +353,14 @@ class AZBattleHUD : public AHUD
     TSharedPtr<SWidget> AINameOverlay;
     void CloseAINameInput();
     void EditAI(ZGame::EAIEdit Op, int32 Index);
+    bool SaveAI(ZGame::FAILibrary&& Copy);
     FString EncodeProfile() const;
     void DecodeProfile(const FString& Text);
     void CompareCard(int32 To, int32 Card);
     TArray<int32> ProposedDeck(int32 To, int32 Card) const;
     void ApplySwap(int32 To, int32 Card);
+    void FocusEquipment(int32 Id);
+    bool SelectFirstEquipment();
     void ResetSelection(int32 NewPane = 0);
     void ResetCandidates();
     void RefreshSoldierSelection();
@@ -257,14 +377,19 @@ class AZBattleHUD : public AHUD
     void CheckFireballFX();
     void CheckMageFX();
     void CheckCombatFX();
+    void CheckTowerFX();
     void CheckBlizzardFX();
     void CheckMonkFX();
     void CheckAngelFX();
+    void CheckOniFX();
     void CheckIceFX();
     void CheckTerrainFX();
     void CheckInfectionFX();
     void CheckVampireFX();
+    void CheckDeathKnightFX();
+    void CheckNecromancerFX();
     void CheckGhostFX();
+    void CheckReapedSoul();
     void CheckGargoyleFX();
 #endif
     void Configure();

@@ -13,7 +13,8 @@ const sharp = require(require.resolve('sharp', {paths:[__dirname,path.join(__dir
 const project = path.resolve(__dirname, '..'), root = path.join(project,'Content/B/battleunits');
 const review = path.join(project,'Saved/Review/Battle137');
 const read = f => JSON.parse(fs.readFileSync(f,'utf8'));
-const roster = read(path.join(project,'Content/B/config/Landscape.json')).units;
+const {units,neutralUnits=[]} = read(path.join(project,'Content/B/config/Landscape.json'));
+const roster = [...units,...neutralUnits];
 const check = process.argv.includes('--check'), stage = process.argv.includes('--stage');
 const destination = stage ? path.join(review,'staging') : root;
 const select = process.argv.slice(2).filter(s=>!s.startsWith('--'));
@@ -33,7 +34,7 @@ const all = roster.flatMap(u=>u.advPortrait ? [u,{...u.advPortrait,name:u.advNam
 }
 const jobs = select.length ? all.filter(u=>select.includes(u.dir)) : all;
 assert(jobs.length && select.every(name=>jobs.some(u=>u.dir===name)),'Unknown battle appearance');
-const titles={idle:'待机',run:'移动',attack:'普攻','skill/skill5_1':'冲锋收尾'};
+const titles={idle:'待机',run:'移动',attack:'普攻',attack2:'普攻（未附魔）','skill/skill5_1':'冲锋收尾'};
 const safe=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const slug=s=>s.replaceAll('/','-');
 const exists=fs.existsSync;
@@ -67,16 +68,16 @@ function trackSource(unit,act,times){
   else if(exists(path.join(base,'animation.json'))) clip=read(path.join(base,'animation.json')).actions[act];
   if(clip) assert.deepEqual(clip.durationMs,times,unit.dir+'/'+act);
   const files=times.map((_,i)=>(i+1)+'.png');
-  // Both angel forms are already registered at final density. Never resample
-  // the fallback crops or substitute the superseded flying masters.
-  if(unit.dir==='angel' || unit.dir==='angel_v2'){
-    const name=unit.dir==='angel'?'天使':'炽天使';
+  // These takes are registered directly from video at the final density.
+  const name={grim_reaper:'死神',death_knight:'死亡骑士',death_knight_v2:'黑暗统领',angel:'天使',angel_v2:'炽天使',
+    necromancer:'死灵法师',necromancer_v2:'死灵教主',oni_samurai:'鬼武者',oni_samurai_v2:'黄泉将军'}[unit.dir];
+  if(name){
     const take=path.resolve(project,'../../../SrcTexture/character2',name,'animation_source_registered');
     const spec=read(path.join(take,'source.json'));
     assert.equal(spec.unit,unit.dir);
     const track=spec.actions[act]??spec.skillActions[act];
     assert.deepEqual(spec.pivot,foot);
-    assert.equal(track.flipped,act==='run');
+    assert.equal(track.flipped,act==='run' && unit.dir.startsWith('angel'));
     assert.equal(track.loop,clip.loop);
     for(const k of ['hitFrame','hitTimeMs','releaseFrame','releaseTimeMs'])assert.equal(track[k],clip[k]);
     assert.deepEqual(track.frames.map(f=>f.durationMs),times);
@@ -125,16 +126,12 @@ async function render(unit,act,i,source) {
     assert.deepEqual([w,h],[source.raster,source.raster],f);
     [px,py]=foot.map(v=>v*density);
   } else if(unit.skin) [px,py]=clip.frames[i].pivot;
-  else if(clip){
+  else {
+    assert(clip,f);
     const [l,t,r,b]=clip.frameCropBoxes?.[i]||clip.cropBox;
     assert.equal(w,(r-l)*density,f);assert.equal(h,(b-t)*density,f);
     const [ox,oy]=clip.canvasOrigin||[0,0];
     px=(38-l-ox)*density;py=(76-t-oy)*density;
-  } else {
-    // The legacy necromancer frames have no manifest. Their boot line is
-    // two pixels above the lower edge even when the spell changes the crop.
-    assert(['necromancer','death_knight/registered'].includes(unit.dir),f);
-    px=w/2;py=unit.dir==='necromancer'?h-2:h/2+52*density;
   }
   const {sourceSide:side,raster}=source;
   const x=Math.round((foot[0]-origin[0])*side/size-px);
@@ -258,7 +255,7 @@ async function inspect(unit,out){
       .flatten({background:'#46556a'}).png().toBuffer(),false);
     if(act==='idle')entry.idleHeight=Number((sum(heights)/heights.length/density).toFixed(2));
     entry.clips.push({act,id,times,dims,raster,density,source:a.sourceTier||'master',event:a.hitFrame||a.releaseFrame,
-      href:path.relative(review,folder),label:titles[act]||'技能 '+act.split('/').pop().slice(5)});
+      href:path.relative(review,folder),label:dir==='oni_samurai_v2'&&act==='attack'?'普攻（冥炎刀）':titles[act]||'技能 '+act.split('/').pop().slice(5)});
   }
   console.log(dir,entry.frames,'frames',entry.idleHeight||'-','px',entry.bytes,'bytes');
   return entry;
@@ -279,7 +276,7 @@ async function report(list){
   for(const u of list){
     html+='<article data-unit="'+u.dir+'"><h2>'+safe(u.name)+'　<small>'+u.frames+' 帧'+(u.idleHeight?' · 待机平均逻辑高度 '+u.idleHeight+'':'')+'</small></h2>';
     for(const c of u.clips){
-      html+='<section data-act="'+c.act.split('/')[0]+'"><h3>'+c.label+'　'+c.density.toFixed(2)+'×　'+c.times.length+' 帧 · '+Math.round(sum(c.times))+' ms　<a href="sheets/'+c.id+'.png">全帧拼图</a></h3><div class="row"><figure><img loading="lazy" width="212" height="212" src="gifs/'+c.id+'.gif"><figcaption>循环预览</figcaption></figure>';
+      html+='<section data-act="'+c.act==='attack2'?'attack':c.act.split('/')[0]+'"><h3>'+c.label+'　'+c.density.toFixed(2)+'×　'+c.times.length+' 帧 · '+Math.round(sum(c.times))+' ms　<a href="sheets/'+c.id+'.png">全帧拼图</a></h3><div class="row"><figure><img loading="lazy" width="212" height="212" src="gifs/'+c.id+'.gif"><figcaption>循环预览</figcaption></figure>';
       c.dims.forEach(([l,t,w,h],i)=>{
         const f=c.href+'/'+(i+1)+'.png';
         html+='<figure><a href="'+f+'"><img loading="lazy" style="left:'+(l*100/c.raster)+'%;top:'+(t*100/c.raster)+'%;width:'+(w*100/c.raster)+'%" src="'+f+'"></a><figcaption>'+(c.event===i+1?'<b>◆ '+(i+1)+'</b>':i+1)+' · '+w+'×'+h+' · '+Math.round(c.times[i])+'</figcaption></figure>';

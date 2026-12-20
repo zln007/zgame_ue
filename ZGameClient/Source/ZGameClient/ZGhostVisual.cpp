@@ -5,10 +5,6 @@ namespace ZGame
 namespace GhostArt
 {
 using Color = FLinearColor;
-struct FFlame
-{
-    Color Edge, Flame, Heart;
-};
 constexpr float Turn = 2 * PI;
 const FFlame Cyan{{.006f,.059f,.15f}, {.015f,.78f,.94f}, {.82f,1,1}};
 const FFlame Purple{{.047f,.008f,.12f}, {.55f,.075f,.96f}, {1,.83f,1}};
@@ -152,6 +148,117 @@ void FGhostPaint::Shot(FVector Body, FVector Target, float Size, bool Flip,
     Wisp(Ink, Glow, Head, N * (10 * Size), (Y * .23 - D) * (11 * Size), Colors, Phase, 1);
 }
 
+void FGhostPaint::Execution(FVector Center, float Size, const FReapedSoul& Soul, FSurface& Face,
+                            const FAtlasRect& Skull) const
+{
+    using namespace GhostArt;
+    const int32 Age = NowMs - Soul.StartMs;
+    if (!Soul.InstantDeath || Age < 0 || Age >= ExecutionMs)
+        return;
+
+    const FVector R = X * Size, U = Y * Size;
+    const Color Blood(.95f, .015f, .045f), Core(1, .85f, .66f);
+    // Two cuts close on the victim in quick succession, beneath the departing soul.
+    for (int32 Sign : {-1, 1})
+    {
+        const int32 Elapsed = Age - (Sign > 0 ? 55 : 0);
+        if (Elapsed < 0 || Elapsed >= 355) continue;
+        const float Sweep = FMath::SmoothStep(0.f, 95.f, float(Elapsed));
+        const float A = 1 - FMath::SmoothStep(90.f, 355.f, float(Elapsed));
+        const FVector D = R * (.72f * Sign) + U * .69f;
+        const FVector N = U * (.72f * Sign) - R * .69f;
+        const FVector P = Center + D * (16 * (1 - Sweep));
+        const FVector Length = D * (17 + 29 * Sweep);
+        Glint(Glow, P, Length * 1.1, N * (12 * A), Blood.CopyWithNewOpacity(A * .8f));
+        Glint(Ink, P, Length, N * (5.4f * A), Color(.12f, .003f, .035f, A));
+        Glint(Ink, P, Length * .96, N * (3.8f * A), Blood.CopyWithNewOpacity(A));
+        Glint(Ink, P, Length * .86, N * (1.65f * A), Core.CopyWithNewOpacity(A));
+    }
+
+    // Keep the crest above the head. The blue soul rises through the gap as it fades.
+    const float Pop = FMath::SmoothStep(0.f, 115.f, float(Age));
+    const float Fade = FMath::SmoothStep(410.f, float(ExecutionMs), float(Age));
+    const float A = (1 - Fade) * (.45f + .55f * Pop);
+    const float Width = (21 + 22 * Pop - 7 * FMath::SmoothStep(115.f, 210.f, float(Age))) * (1 - Fade * .42f);
+    const FVector Mark = Center + U * (38 + 9 * Pop + Age * .014f);
+    Glow.Disc(Mark, R * Width, U * (Width * .83), Blood.CopyWithNewOpacity(.92f * A), Color::Transparent);
+    Face.Plate(Mark - U * (Width * .5), R * Width, U * Width, Skull, Color(1, .86f, .91f, A));
+    for (int32 Sign : {-1, 1})
+    {
+        const FVector Eye = Mark + R * (Sign * Width * .155f);
+        Glint(Glow, Eye, R * (Width * .42f), U * 2.6, Blood.CopyWithNewOpacity(A));
+        for (int32 I = 0; I < (Mobile ? 2 : 4); ++I)
+        {
+            const float T = FMath::Clamp((Age - 35.f - 32 * I) / 440.f, 0.f, 1.f);
+            if (T <= 0 || T >= 1) continue;
+            const FVector Ray = R * Sign + U * (.38f * I - .48f);
+            const FVector P = Mark + Ray * (12 + T * (12 + 4 * I)) + U * (9 * T * T);
+            const float K = FMath::Sin(PI * T);
+            Glint(Ink, P, Ray * (5 * K), U * (2 * K), Blood.CopyWithNewOpacity(K));
+            Glint(Glow, P, Ray * (3 * K), U * K, Core.CopyWithNewOpacity(K));
+        }
+    }
+}
+
+void FGhostPaint::ReapedSoul(FVector Center, float Size, const FReapedSoul& Soul) const
+{
+    using namespace GhostArt;
+    const int32 Age = NowMs - Soul.StartMs;
+    if (Age < 0 || Age >= Soul.LifetimeMs)
+        return;
+
+    const float T = float(Age) / Soul.LifetimeMs;
+    const float Rise = FMath::SmoothStep(0.f, .14f, T);
+    const float Fade = FMath::SmoothStep(.76f, 1.f, T);
+    const float Alpha = (.32f + .68f * Rise) * (1 - Fade);
+    const float Sign = (Soul.Serial & 1) ? -1.f : 1.f;
+    const float Phase = T * Turn * 1.35f;
+    const FVector R = X * Size, U = Y * Size;
+    const FVector Head = Center + U * (T * (113 - 38 * T)) + R * (Sign * 9 * Rise * FMath::Sin(Phase));
+    const float Scale = (.28f + .72f * Rise) * (1 - .66f * Fade);
+    const FVector Wide = R * (Scale * 8.5f), Tall = U * (Scale * 9.f);
+    const Color Rim(.015f, .26f, .34f, .92f * Alpha), Mist(.10f, .86f, .92f, .87f * Alpha);
+    const Color Light(.78f, 1.f, .98f, .97f * Alpha);
+    Glow.Disc(Head, Wide * 2.6, Tall * 2.8, Mist.CopyWithNewOpacity(.65f * Alpha), Color::Transparent);
+
+    // One continuous ribbon. Delay the curl towards the tip so it trails each change of direction.
+    const int32 Steps = Mobile ? 9 : 15;
+    const float Length = FMath::Min(31.f * Scale, T * 113.f);
+    FVector Prev = Head;
+    float Width = 1;
+    for (int32 I = 1; I <= Steps; ++I)
+    {
+        const float F = float(I) / Steps;
+        const float Curl = F * FMath::Sin(Phase * 1.6f - F * 6.f);
+        const FVector P = Head - U * (Length * F) + Wide * (Sign * 1.2f * Curl);
+        const float W = (1 - F) * (1 - .38f * F);
+        auto Strip = [&](float K, Color Tint)
+        {
+            Ink.Quad(Prev - Wide * (Width * K), Prev + Wide * (Width * K),
+                     P + Wide * (W * K), P - Wide * (W * K),
+                     Tint.CopyWithNewOpacity(Tint.A * (1 - F + 1.f / Steps)), Tint.CopyWithNewOpacity(Tint.A * (1 - F)));
+        };
+        Strip(1, Rim);
+        Strip(.86f, Mist);
+        Strip(.51f, Light);
+        Prev = P;
+        Width = W;
+    }
+    Ink.Disc(Head, Wide, Tall, Rim, Rim, 18);
+    Ink.Disc(Head + Tall * .04, Wide * .87, Tall * .9, Light, Mist, 18);
+    for (int32 Side : {-1, 1})
+        Ink.Disc(Head + Wide * (.33 * Side) + Tall * .09, Wide * .13, Tall * .25,
+                 Color(.01f, .05f, .13f, Alpha), Rim, 9);
+    for (int32 I = 0; I < (Mobile ? 3 : 5); ++I)
+    {
+        const float F = FMath::Frac(T * 2 + I * .41f);
+        const float A = FMath::Sin(PI * F) * Alpha * Rise;
+        const float Drift = ((I & 1) ? -1.f : 1.f) * (7 + F * 8 + Fade * 10);
+        const FVector P = Head + R * Drift + U * (F * 26 - 18 + Fade * 9);
+        Glint(Ink, P, R * (A * 1.65f), U * (A * 3.f), Light.CopyWithNewOpacity(A));
+    }
+}
+
 // Contact can lag the side change when a ranged hit kills the wraith. Follow the
 // visual event so the new soldier flashes exactly when the first strand reaches it.
 float FGhostPaint::PossessionFlash(int32 Serial, TConstArrayView<FSpiritLink> Links) const
@@ -268,7 +375,7 @@ void FGhostPaint::Possession(FVector Source, FVector Target, float Size, int32 A
         for (int32 J = 0; J < Count; ++J)
         {
             const float F = float(J) / Count;
-            const float Angle = F * 2 * Turn + 7 * T;
+            const float Angle = F * 2 * GhostArt::Turn + 7 * T;
             const FVector Q = Target + R * (Radius * FMath::Cos(Angle)) +
                 U * (Radius * (F * 1.56 - .8 + .25f * FMath::Sin(Angle)));
             const float Light = A * (1 - T) * FMath::Sin(PI * F) * (.65f + .35f * FMath::Cos(Angle));
@@ -316,10 +423,10 @@ void FGhostPaint::Link(FVector Source, FVector Target, float Size, const FSpirit
     {
         if (J % 6 == 5)
             continue;
-        const auto A = Dir(T + J * Turn / 24), B = Dir(T + (J + 1) * Turn / 24);
+        const auto A = Dir(T + J * GhostArt::Turn / 24), B = Dir(T + (J + 1) * GhostArt::Turn / 24);
         Ink.Quad(P + A * Radius, P + B * Radius, P + B * (Radius - 2), P + A * (Radius - 2), Light, Rim);
         if (!(J % 6))
-            Glint(Ink, P + A * Radius, A * 4, Dir(T + J * Turn / 24 + PI / 2) * 2.5, Light);
+            Glint(Ink, P + A * Radius, A * 4, Dir(T + J * GhostArt::Turn / 24 + PI / 2) * 2.5, Light);
     }
     const FVector Lock = P - U * 2;
     Ink.Disc(P + U * 4, R * 6.3, U * 7.4, Light, Rim, 12);
@@ -340,7 +447,7 @@ void FGhostPaint::Veil(FVector Center, float Size, bool Advanced, int32 Serial) 
     {
         const float Phase = FMath::Frac(NowMs * .00088f + J * .273f + Serial * .41f);
         const float A = FMath::Sin(Phase * PI);
-        const FVector P = Center + R * ((J % 2 ? 1 : -1) * (14 + 6 * FMath::Cos(Phase * Turn + J)))
+        const FVector P = Center + R * ((J % 2 ? 1 : -1) * (14 + 6 * FMath::Cos(Phase * GhostArt::Turn + J)))
             + U * (Phase * 29 - 37);
         Glow.Disc(P, R * 4, U * 7, Palette.Flame.CopyWithNewOpacity(.48f * A), Color::Transparent, 7);
         Glint(Ink, P, R * A * 1.35, U * A * 3.5, Palette.Flame.CopyWithNewOpacity(A));

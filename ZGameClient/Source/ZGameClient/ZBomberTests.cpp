@@ -15,16 +15,25 @@ bool FZBomberTest::RunTest(const FString&)
         return false;
     const int32 Id = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1005; });
     const int32 Target = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
-    if (Id < 0 || Target < 0)
+    const int32 Knight = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2007; });
+    if (Id < 0 || Target < 0 || Knight < 0)
         return false;
     auto& Card = G.Cards[Id];
     const auto& Adv = Card.AdvancedSpec;
-    TestTrue(TEXT("Both forms load the magic formula and three-tick impact"),
-             Card.Bomber.Damage == 50 + Card.Knowledge * .5f && Adv.Bomber.Damage == 50 + Adv.Knowledge * .5f &&
-             Card.Bomber.Damage4 == Card.Bomber.Damage * 1.5f && Card.Bomber.ImpactTicks == BattleTime::FromTenths(3) &&
-             Card.ImpactMs == 300 && Adv.ImpactMs == 300);
+    TestTrue(TEXT("The siege link matches the attack tooltip"), Card.Traits[0].Links.Num() == 1 &&
+             Card.Traits[0].Links[0].Body == G.SiegeAttackTip.Detail);
+    TestTrue(TEXT("1015 displays the attack formula"), Card.Traits[0].Detail.Contains(TEXT("攻击x2+50")));
+    for (const auto* Spec : {&Card.Spec(EUnitForm::Base), &Adv})
+    {
+        const auto& Rules = Spec->Bomber;
+        TestTrue(TEXT("Both forms load the siege formula and three-tick impact"),
+                 Rules.Kind == EDamageKind::Siege && Rules.AttackMul == 2 && Rules.FlatDamage == 50 &&
+                 Rules.UpgradeMul == 1.5f && Rules.ImpactTicks == BattleTime::FromTenths(3) && Spec->ImpactMs == 300);
+    }
     TestTrue(TEXT("3052 is exclusive to Deathsworn"), !Card.Bomber.DeathBlast && !Card.Bomber.DecayFraction &&
              Adv.Bomber.DeathBlast && Adv.Bomber.DecayFraction == .18f);
+    TestTrue(TEXT("1015 and 1053 are enabled independently"), Card.CanDamageBuildings(FBomberRules::Blast) &&
+             Card.CanDamageBuildings(FBomberRules::Upgrade) && Adv.BuildingDamageMask == Card.BuildingDamageMask);
     Card.Crit = 1; // A guaranteed basic crit must have no bearing on spell damage.
     G.Cards[Target].Defense = 10;
     G.Cards[Target].Speed = 0;
@@ -53,6 +62,7 @@ bool FZBomberTest::RunTest(const FString&)
         auto& U = G.Army.Last();
         if (Index == Target)
         {
+            U.HandStars = 0; // Isolate the fixed ten armor used by this fixture.
             U.HP = 500;
             U.Cooldown = 100;
         }
@@ -99,14 +109,80 @@ bool FZBomberTest::RunTest(const FString&)
     Steps(Card.Bomber.ImpactTicks - 1);
     TestTrue(TEXT("No premature damage"), G.Impacts.IsEmpty() && HP(First) == 500);
     G.Step();
-    TestTrue(TEXT("Magic defense applies even to the first late arrival"),
-             !G.Soldier(Source) && HP(First) == 447 && HP(Second) == 447 && HP(Friend) == 500 && HP(Outside) == 500);
-    TestTrue(TEXT("All adjacent enemy buildings only"), G.Tiles[Ring[0]].HP == MineHP - 61 &&
-             G.Tiles[Ring[1]].HP == MineHP - 61 && G.Tiles[Ring[2]].HP == MineHP);
+    TestTrue(TEXT("Siege halves soldier damage and ignores normal armor"),
+             !G.Soldier(Source) && HP(First) == 455 && HP(Second) == 455 && HP(Friend) == 500 && HP(Outside) == 500);
+    TestTrue(TEXT("All adjacent enemy buildings only"), G.Tiles[Ring[0]].HP == MineHP - 180 &&
+             G.Tiles[Ring[1]].HP == MineHP - 180 && G.Tiles[Ring[2]].HP == MineHP);
     TestTrue(TEXT("No ordinary crit, double delay, death shards or suicide credit"),
-             G.Impacts.Num() == 4 && G.Deaths.IsEmpty() && G.Kills[1] == 0 && G.Reports[0][Id].Damage == 228 &&
+             G.Impacts.Num() == 4 && G.Deaths.IsEmpty() && G.Kills[1] == 0 && G.Reports[0][Id].Damage == 450 &&
              !G.Impacts.ContainsByPredicate([&](const FImpact& E)
                  { return !E.Blast || E.Critical || E.ContactMs() != G.Tick * BattleTime::Ms || E.Source != Source; }));
+
+    Reset(3);
+    Card.AttackType = EDamageKind::Magic; // The skill tag alone determines the blast.
+    Spawn(0, Cell, Id);
+    const int32 Protected = Spawn(1, Cell, Target);
+    G.Army.Last().Ward = {20, 20, 100};
+    const int32 Immune = Spawn(1, Cell, Target);
+    G.Army.Last().ShieldUntil = 100;
+    Steps(1 + Card.Bomber.ImpactTicks);
+    TestTrue(TEXT("Siege scales before ward absorption, respects invincibility and reports only HP lost"),
+             HP(Protected) == 475 && HP(Immune) == 500 && G.Reports[0][Id].Damage == 25);
+    Card.AttackType = EDamageKind::Siege;
+
+    Reset(3);
+    Spawn(0, Cell, Id);
+    const int32 WeakenedTarget = Spawn(1, Cell, Target);
+    Steps(Card.Bomber.ImpactTicks);
+    G.Army[0].DiseaseMul = .5f;
+    G.Army[0].DiseaseUntil = G.Tick + 2;
+    G.Step();
+    TestEqual(TEXT("A last-tick attack penalty leaves the flat 50 intact"), HP(WeakenedTarget), 465.f);
+
+    // The first explosion kills the aura source in the same batch as a 3052 death blast.
+    Reset(4);
+    Spawn(1, Cell, Id);
+    G.Army.Last().Bomber.BlastAt = G.Tick + 1;
+    Spawn(0, Cell, Id, true);
+    G.Army.Last().HP = 1;
+    G.Army.Last().Bomber.DecayAt = G.Tick + 1;
+    const int32 AuraSource = Spawn(0, Cell, Knight);
+    G.Army.Last().HP = 1;
+    G.Army.Last().Frost.Until = G.Tick + 2;
+    G.Army.Last().HandStars = 4;
+    const int32 AuraTarget = Spawn(1, Cell, Target);
+    G.Step();
+    TestTrue(TEXT("Death blast retains the batch's +30% attack aura before the four-star bonus"),
+             !G.Soldier(AuraSource) && G.TerminalAttacks.Num() == 2 && HP(AuraTarget) == 423.5f);
+
+    for (int32 Stars : {3, 4})
+    {
+        Reset(Stars);
+        const int32 Keep = G.Castle[1];
+        const int32 Near = G.Tiles[Keep].Adjacent[0];
+        const float Before = G.Tiles[Keep].HP;
+        Spawn(0, Near, Id);
+        G.Step();
+        TestTrue(TEXT("A castle alone does not trigger detonation"),
+            G.Army[0].Bomber.BlastAt == INDEX_NONE);
+        Spawn(1, Near, Target);
+        Steps(1 + Card.Bomber.ImpactTicks);
+        TestTrue(TEXT("A real blast next to a castle cannot damage it"),
+            !G.TerminalAttacks.IsEmpty() && G.Tiles[Keep].HP == Before);
+        Reset(Stars);
+        const int32 Mask = Card.BuildingDamageMask;
+        Card.BuildingDamageMask &= ~(1 << (Card.Bomber.LiveSlot(Stars) - 1));
+        if (!G.GMBuild(1, Ring[0], ESite::Mine).IsEmpty())
+            return false;
+        Spawn(0, Cell, Id);
+        G.Step();
+        TestEqual(TEXT("Disabled live slot ignores the mine"), G.Army[0].Bomber.BlastAt, INDEX_NONE);
+        Spawn(1, Cell, Target);
+        Steps(1 + Card.Bomber.ImpactTicks);
+        TestTrue(TEXT("Disabled slot still damages soldiers but not buildings"),
+            !G.TerminalAttacks.IsEmpty() && G.Tiles[Ring[0]].HP == MineHP && G.Reports[0][Id].Damage > 0);
+        Card.BuildingDamageMask = Mask;
+    }
 
     int32 Previous = INDEX_NONE;
     for (int32 Repeat = 0; Repeat < 2; ++Repeat)
@@ -122,24 +198,27 @@ bool FZBomberTest::RunTest(const FString&)
         const int32 Splash = G.TerminalAttacks[0].SplashCell;
         TestTrue(TEXT("Seeded single-neighbor roll"), Ring.Contains(Splash) && (!Repeat || Previous == Splash));
         Previous = Splash;
-        TestTrue(TEXT("Four-star upgrade replaces the base hit"), HP(Center) == 416.5f && G.Impacts.Num() == 2);
+        TestTrue(TEXT("Four-star upgrade replaces the base hit"), HP(Center) == 432.5f && G.Impacts.Num() == 2);
         for (const auto& U : G.Army)
             if (U.Cell != Cell)
-                TestEqual(TEXT("Only the displayed neighbor takes half power before defense"),
-                          U.HP, U.Cell == Splash ? 462.25f : 500.f);
+                TestEqual(TEXT("Neighbor splash and siege multipliers stack once"),
+                          U.HP, U.Cell == Splash ? 466.25f : 500.f);
     }
 
     Reset(4);
     for (int32 N : Ring)
+    {
         if (!G.GMBuild(1, N, ESite::Mine).IsEmpty())
             return false;
+        G.Tiles[N].HP = G.Tiles[N].MaxHP = 500; // Leave room for the full 270 + 135 hit.
+    }
     Spawn(0, Cell, Id, true);
     Steps(1 + Card.Bomber.ImpactTicks);
     if (!TestEqual(TEXT("Voluntary 3052 does not also trigger a death blast"), G.TerminalAttacks.Num(), 1))
         return false;
     for (int32 N : Ring)
         TestEqual(TEXT("The selected building receives the additional splash"),
-                  G.Tiles[N].HP, MineHP - 91.5f - (N == G.TerminalAttacks[0].SplashCell ? 45.75f : 0.f));
+                  G.Tiles[N].HP, 500.f - 270.f - (N == G.TerminalAttacks[0].SplashCell ? 135.f : 0.f));
 
     for (bool Advanced : {false, true})
     {
@@ -152,7 +231,7 @@ bool FZBomberTest::RunTest(const FString&)
         G.Step();
         TestTrue(TEXT("Lethal hit on impact tick cancels 1015 but triggers 3052 exactly once"),
                  G.Kills[1] == 1 && G.TerminalAttacks.Num() == int32(Advanced) &&
-                 HP(Enemy) == (Advanced ? 416.5f : 500.f) && G.Deaths.Num() == int32(!Advanced));
+                 HP(Enemy) == (Advanced ? 432.5f : 500.f) && G.Deaths.Num() == int32(!Advanced));
     }
 
     Reset(4);

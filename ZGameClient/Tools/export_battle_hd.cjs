@@ -20,7 +20,6 @@ const shield = char + '人族盾兵/',
   knight = demo + '人族重装骑兵/animation_source_hd/';
 const spear = demo + '人族枪兵/approved_blade_sweep/',
   bow = 'outputs/archer-three-state-20261204/';
-const oni = 'outputs/oni-tier1-motion/round2/source-review.json';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'z-battle-'));
 // Keep the existing 2x fallback intact. Re-decode the original takes for 3x.
 const density = Number(process.env.Z_BATTLE_DENSITY || 3);
@@ -111,15 +110,6 @@ async function sources(dir, act, count, action) {
     const base = demo + (heavy ? '人族重装步兵' : '人族盾兵') + '/approved_skill_advance/';
     files = files.map(i=>base+i+'.png');
     reg = heavy ? anchor(404,680,.115) : anchor(401,680,.118);
-  } else if (dir === 'oni_samurai') {
-    const m = json(oni),
-      a = m.takes[act];
-    files = take(
-      a.sourceVideo,
-      a.frames.map((f) => f.sourceFrame0),
-    );
-    reg = [...m.sourceRegistration.topLeft, m.sourceRegistration.pixelsPerLogicalPx];
-    video = true;
   } else if (dir === 'knight_v2') {
     // The final 1x attack has a revised crescent and impact. Keep it until its matching master is available.
     if (act === 'attack') return [];
@@ -173,9 +163,6 @@ async function sources(dir, act, count, action) {
       const t = json(base + 'registration.json');
       reg = [-t.dx / t.scale, -t.dy / t.scale, 1 / t.scale];
     }
-  } else if (dir === 'death_knight/registered') {
-    files = files.map((i) => char + '死亡骑士/idle_2x/hero_death_knight_' + String(i).padStart(4, '0') + '.png');
-    reg = [0, 0, 2];
   } else if (dir === 'archer') {
     const still = 'outputs/弓兵_站立_握弓修正版_预览.png';
     const anim = json(demo + '人族弓兵/approved_frames/source.json')[act];
@@ -240,83 +227,27 @@ function key(src, mask, w, h) {
     src.frame[off + 3] = Math.round(255 * Math.min(a, m / 155));
   }
 }
-// Restore the two composited swooshes that are deliberately absent in the raw videos.
-// Follow the project curves in prepare_skeleton_frames and prepare_oni_samurai_video_attack.
-async function trail(dir, number, logical, frame, w, h, mask) {
-  const skeleton = dir === 'skeleton' || dir === 'skeleton_v2';
-  const m = skeleton
-    ? json(char + undead[dir] + '/animation_source_registered/source.json').actions.attack.bladeArc
-    : json(oni);
-  const strength = (skeleton ? m.alphaByFrame : m.attackArcOpacitiesByFrame)[number];
+// Restore only the skeleton's painted swipe. The oni uses a runtime mesh.
+function trail(dir, number, logical, frame, w, h, mask) {
+  const m = json(char + undead[dir] + '/animation_source_registered/source.json').actions.attack.bladeArc;
+  const strength = m.alphaByFrame[number];
   if (!strength) return;
-  let overlay;
-  if (!skeleton) {
-    // Keep contact fixed while the ice-blue sweep becomes narrower toward its far end.
-    const pt = ([x, y], scale) => [77.7 + (x - 77.7) * scale, 68.9 + (y - 68.9) * 1.28];
-    const outer = [
-      [64.5, 27.5],
-      [94, 39],
-      [110, 68.1],
-      [77.7, 68.9],
-    ].map((p) => pt(p, 1.06));
-    const inner = [outer[0], pt([84, 44], 0.95), pt([98.5, 63.5], 0.95), outer[3]];
-    function band(k, fill, opacity) {
-      const b = outer.map((p, j) => p.map((x, c) => x * k + inner[j][c] * (1 - k)));
-      return (
-        '<path d="M' +
-        outer[0] +
-        ' C' +
-        outer.slice(1).join(' ') +
-        ' C' +
-        [b[2], b[1], b[0]].join(' ') +
-        ' Z" fill="' +
-        fill +
-        '" opacity="' +
-        opacity +
-        '"/>'
-      );
-    }
-    const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-      w +
-      '" height="' +
-      h +
-      '" viewBox="' +
-      logical.join(' ') +
-      ' ' +
-      w / density +
-      ' ' +
-      h / density +
-      '">' +
-      band(0, '#9ebed3', 0.58) +
-      band(0.56, '#dbeef7', 0.6) +
-      band(0.8, '#fffdf1', 0.91) +
-      '</svg>';
-    overlay = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer();
-  }
   for (let j = 0; j < w * h; j++) {
     const x = logical[0] + ((j % w) + 0.5) / density,
       y = logical[1] + (Math.floor(j / w) + 0.5) / density;
     const i = 4 * j;
     let a = 0;
-    if (skeleton) {
-      const dx = x - 0.5 - m.center[0],
-        dy = y - 0.5 - m.center[1];
-      const t = (((Math.atan2(dy, dx) * 180) / Math.PI - m.startDeg + 720) % 360) / (m.endDeg - m.startDeg);
-      const d = m.radius - Math.hypot(dx, dy),
-        width = m.thickness * Math.pow(t, 0.75);
-      if (t > 1 || d < -1 || d > width + 1) continue;
-      if (d >= 0 && d < width)
-        a =
-          strength * Math.pow(1 - d / width, 1.3) * Math.pow(t, 0.9) * Math.pow(Math.min(1, (1 - t) / 0.06), 0.6);
-      if (mask[i + 3] > 192 || (mask[i] < 190 && mask[i + 3] > 64)) continue;
-    } else {
-      if (x < 63 || (y > 61 && (x < 78 || (mask[i] < 128 && mask[i + 3] > 80)))) continue;
-      a = (strength * overlay[i + 3]) / 255;
-    }
-    frame[i] = skeleton ? 255 : overlay[i];
-    frame[i + 1] = skeleton ? 255 : overlay[i + 1];
-    frame[i + 2] = skeleton ? 255 : overlay[i + 2];
+    const dx = x - 0.5 - m.center[0],
+      dy = y - 0.5 - m.center[1];
+    const t = (((Math.atan2(dy, dx) * 180) / Math.PI - m.startDeg + 720) % 360) / (m.endDeg - m.startDeg);
+    const d = m.radius - Math.hypot(dx, dy),
+      width = m.thickness * Math.pow(t, 0.75);
+    if (t > 1 || d < -1 || d > width + 1) continue;
+    if (d >= 0 && d < width)
+      a =
+        strength * Math.pow(1 - d / width, 1.3) * Math.pow(t, 0.9) * Math.pow(Math.min(1, (1 - t) / 0.06), 0.6);
+    if (mask[i + 3] > 192 || (mask[i] < 190 && mask[i + 3] > 64)) continue;
+    frame[i] = frame[i + 1] = frame[i + 2] = 255;
     frame[i + 3] = Math.round(a * 255);
   }
 }
@@ -367,8 +298,8 @@ async function render(source, logical, old, dir, act, number) {
   if (video) {
     const mask = await sharp(old).ensureAlpha().resize(w, h).raw().toBuffer();
     key({ ...src, frame }, mask, w, h);
-    if (act === 'attack' && (dir === 'skeleton' || dir === 'skeleton_v2' || dir === 'oni_samurai'))
-      await trail(dir, number, logical, frame, w, h, mask);
+    if (act === 'attack' && (dir === 'skeleton' || dir === 'skeleton_v2'))
+      trail(dir, number, logical, frame, w, h, mask);
     for (let i = 0; i < frame.length; i += 4) if (!frame[i + 3]) frame[i] = frame[i + 1] = frame[i + 2] = 0;
   }
   return png(frame, w, h).png().toBuffer();
@@ -428,7 +359,8 @@ async function exportClip(unit, act, times) {
   const attackOnly = process.argv.includes('--attack-only');
   const requested = process.argv.slice(2).filter(arg=>arg!=='--skills-only' && arg!=='--attack-only');
   for (const unit of data.units.flatMap(u => [u, u.advPortrait].filter(Boolean))) {
-    if (density > 2 && unit.dir === 'death_knight/registered') continue;
+    if (unit.dir === 'death_knight' || unit.dir === 'death_knight_v2') continue; // prepare_death_knight_frames.cjs
+    if (unit.dir === 'oni_samurai' || unit.dir === 'oni_samurai_v2') continue; // registered GIF masters
     if (requested.length && !requested.includes(unit.dir)) continue;
     if (!process.argv.includes('--skills-only'))
       for (const [act, times] of Object.entries(unit.clips))

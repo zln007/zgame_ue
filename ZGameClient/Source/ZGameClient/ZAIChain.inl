@@ -36,6 +36,15 @@ auto ActionName = [&](const FAIRule& R)
     if (!Act.Id) return FString(TEXT("待选择行为"));
     if (Act.Id==1) return TEXT("释放") + ParamText(K::Action,Act,0,Act.A);
     if (Act.Id==3 && R.Target.Id==9) return FString(TEXT("攻击最近的目标"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestEnemyUnit) return FString(TEXT("攻击最近的敌兵"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestEnemyMine) return FString(TEXT("攻击最近可达的敌方金矿"));
+    if (Act.Id==FAIRef::FocusAttack && R.Target.Id==FAIRef::NearestEnemyMine) return FString(TEXT("只攻击敌方金矿"));
+    if (Act.Id==FAIRef::FocusAttack && R.Target.Id==FAIRef::NearestEnemyTower) return FString(TEXT("专攻最近可达的敌方防御塔"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestInvader) return FString(TEXT("回防并攻击入侵目标"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestInRadius)
+        return TEXT("攻击")+ParamText(K::Target,R.Target,0,R.Target.A)+TEXT("格内最近的目标");
+    if (Act.Id==3 && R.Target.Id==FAIRef::EnemyCastle) return FString(TEXT("进攻敌方基地"));
+    if (Act.Id==2 && Act.A==0 && !R.Target.Id) return FString(TEXT("待命，不释放技能"));
     if (Act.Id==3 && R.Target.Id==3) return FString(TEXT("优先攻击血量最低的目标"));
     if (Act.Id==3 && R.Target.Id==2) return FString(TEXT("攻击当前目标"));
     if (Act.Id==6 && Act.A==2) return FString(TEXT("向敌方基地推进"));
@@ -82,7 +91,7 @@ auto ActionName = [&](const FAIRule& R)
         {
             const float DH=FMath::Min(Height-48,295.f);
             const float DY=Y+Height-1.6f-DH, DX=X+Width-287;
-            DetailBackdrop(CardInfo,DX*Kx,DY*Kx,285*Kx,DH*Kx);
+            DetailBackdrop(CardInfo.Portrait(true,0,Form),DX*Kx,DY*Kx,285*Kx,DH*Kx);
             TArray<FSlateGradientStop> Fade;
             Fade.Emplace(FVector2f(0,0),Body);
             Fade.Emplace(FVector2f(125*S*Kx,0),RGB(0x241f33,.14));

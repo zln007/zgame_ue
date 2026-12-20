@@ -2,7 +2,7 @@
 // animated parts may move. Neither the camera nor the broad shadow bobs.
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
 const sharp=require('sharp'), B=path.resolve(__dirname,'../../Content/B'), root=B+'/card_hd';
-const {units}=require(B+'/config/Landscape.json');
+const {units,neutralUnits=[]}=require(B+'/config/Landscape.json');
 const catalog={};
 async function measure(id,form){
   const boxes=[],rows=[];
@@ -23,15 +23,20 @@ async function measure(id,form){
   }
   const [left,top,right,bottom]=[0,1,2,3].map(k=>(k<2?Math.min:Math.max)(...boxes.map(b=>b[k])));
   const cx=(left+right)/2;
-  const mounted=['knight','knight_v2','death_knight/registered'].includes(form.dir);
+  const mounted=['knight','knight_v2','death_knight','death_knight_v2'].includes(form.dir);
   const angel=form.dir==='angel'||form.dir==='angel_v2';
+  const yomi=form.dir==='oni_samurai_v2';
   const contacts=[];
-  const y=rows[0];
+  // A floating robe may start entirely above the contact band. Use the
+  // deepest pose for the shadow, keeping one baseline for the whole clip.
+  const inset=mounted?27:15;
+  let y=form.flying && boxes[0][3]<bottom-inset ? rows[boxes.findIndex(box=>box[3]===bottom)] : rows[0];
+  // Yomi's cape sweeps past the soles. Only the boots stay at ground level throughout idle.
+  if(yomi)y=rows[0].map((_,x)=>Math.min(...rows.map(row=>row[x])));
   // The sword tip between the boots moves below the soles. Exclude it and
   // the lower pair of seraph wings from both the baseline and shadow width.
   const footColumns=y.map((_,x)=>x).filter(x=>!angel||(x>=75&&x<120)||(x>=143&&x<190));
-  const floor=angel?Math.max(...footColumns.map(x=>y[x])):bottom;
-  const inset=mounted?27:15;
+  const floor=angel||yomi?Math.max(...footColumns.map(x=>y[x])):bottom;
   const columns=footColumns.filter(x=>y[x]>=floor-inset);
   assert(columns.length>0);
   if(mounted) {
@@ -49,7 +54,7 @@ async function measure(id,form){
     footWidth:columns.at(-1)+1-columns[0],contacts};
 }
 (async()=>{
-  for(const unit of units){
+  for(const unit of [...units,...neutralUnits]){
     await measure(unit.id,unit);
     if(unit.advPortrait)await measure(unit.id+'_v2',unit.advPortrait);
   }

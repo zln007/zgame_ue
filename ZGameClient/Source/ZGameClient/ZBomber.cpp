@@ -5,10 +5,18 @@ namespace ZGame
 bool FBomberRules::Load(const FRow& Row)
 {
     const FRow* Config = nullptr;
-    if (!Row->TryGetObjectField(TEXT("bomber"), Config) || !Row->TryGetNumberField(TEXT("blastDamage"), Damage))
+    if (!Row->TryGetObjectField(TEXT("bomber"), Config))
         return false;
     const auto& Rules = **Config;
-    Row->TryGetNumberField(TEXT("blastDamage4"), Damage4);
+    int32 Tag = 0;
+    if (!Rules.TryGetNumberField(TEXT("damageType"), Tag) ||
+        !Rules.TryGetNumberField(TEXT("attackMul"), AttackMul) ||
+        !Rules.TryGetNumberField(TEXT("flatDamage"), FlatDamage) ||
+        !Rules.TryGetNumberField(TEXT("upgradeMul"), UpgradeMul))
+        return false;
+    Kind = DamageKindFromTag(Tag);
+    if (Kind == EDamageKind::NonPhysical)
+        return false;
     ImpactTicks = BattleTime::FromTenths(Rules.GetIntegerField(TEXT("impactTicks")));
     HPMul = Rules.GetNumberField(TEXT("hpMul"));
     MoveMul = Rules.GetNumberField(TEXT("moveMul"));
@@ -20,7 +28,8 @@ bool FBomberRules::Load(const FRow& Row)
     return Rules.TryGetBoolField(TEXT("blastActive"), BlastActive) &&
            Rules.TryGetBoolField(TEXT("blast4Active"), UpgradeActive) &&
            Rules.TryGetBoolField(TEXT("deathBlastActive"), DeathBlastActive) &&
-           ImpactTicks > 0 && Damage > 0 && Damage4 >= 0 && HPMul >= 1 && MoveMul >= 1 &&
+           ImpactTicks > 0 && AttackMul > 0 && FlatDamage >= 0 && (UpgradeMul == 0 || UpgradeMul >= 1) &&
+           HPMul >= 1 && MoveMul >= 1 &&
            ChargeTicks >= 0 && ChargeBonus >= 0 && FMath::IsWithinInclusive(SplashFraction, 0.f, 1.f) &&
            FMath::IsWithinInclusive(DecayFraction, 0.f, 1.f);
 }
@@ -31,6 +40,15 @@ void FBattle::TickBomberDecay(FSoldier& U)
     const auto& Spec = Cards[U.Card].Spec(U.Form);
     U.Bomber.DecayAt += BattleTime::Hz;
     const float Loss = FMath::Min(U.HP, MaxHP(U) * Spec.Bomber.DecayFraction);
+    if (U.OnTower())
+    {
+        // The tower pays the skill's life cost. A lethal decay can still trigger the advanced blast.
+        auto& Site = Tiles[U.Cell];
+        Site.HP = FMath::Max(0.f, Site.HP - Loss);
+        U.HP = FMath::Max(1.f, Site.HP);
+        if (Site.HP <= 0 && Spec.Bomber.DeathBlast) U.Bomber.BlastAt = Tick;
+        return;
+    }
     U.HP -= Loss;
     U.RevealHealth(Tick);
     Reports[U.Side][U.Card].Taken += Loss;
@@ -45,20 +63,38 @@ int32 FBattle::BlastTarget(const FSoldier& U) const
 {
     const auto& Here = Tiles[U.Cell];
     const bool Contact = Here.Occupants.ContainsByPredicate([&](int32 I)
-        { return Army[I].Side != U.Side && Army[I].HP > 0 && !Army[I].Invincible(Tick); });
-    const int32* Site = Here.Adjacent.FindByPredicate([&](int32 N)
-        { return Tiles[N].Site != ESite::Empty && Tiles[N].Side != U.Side && Tiles[N].HP > 0; });
-    return Contact ? U.Cell : Site ? *Site : INDEX_NONE;
+        { return CanAttack(U, Army[I]); });
+    if (Contact)
+        return U.Cell;
+    const auto& Card = Cards[U.Card];
+    const auto& Spec = Card.Spec(U.Form);
+    if (Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(U.Stars(Card))))
+        for (int32 N : Here.Adjacent)
+            if (Tiles[N].IsEnemySkillBuilding(U.Side))
+                return N;
+    return INDEX_NONE;
 }
 
 bool FBattle::StartBlast(FSoldier& U, const FAIOrder& Order)
 {
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
-    const int32 Stars = Card.BattleStars(U.RosterSide(), U.Form);
+    const int32 Stars = U.Stars(Card);
     if (!Spec.AllowsCast(Spec.Bomber.LiveSlot(Stars), Stars, Order))
         return false;
-    const int32 Target = BlastTarget(U);
+    // A passing unit or a different adjacent building must not trigger
+    // detonation before a focused bomber reaches its selected target.
+    int32 Target = Order.Target.Cell;
+    if (!Order.Focused)
+        Target = BlastTarget(U);
+    else if (Order.Target.Kind == EAITarget::Building)
+    {
+        if (!Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(Stars)) ||
+            !Tiles[U.Cell].Adjacent.Contains(Target) || !Tiles[Target].IsEnemySkillBuilding(U.Side))
+            return false;
+    }
+    else if (Order.Target.Kind != EAITarget::Unit || Target != U.Cell)
+        return false;
     if (Target == INDEX_NONE)
         return false;
     U.AimCell = Target;
@@ -72,7 +108,8 @@ void FBattle::ResolveBlasts()
 {
     // Remove every due source from combat before applying hits. Death blasts from those hits
     // join the next batch in this same tick. Army indices are stable until Step compacts it.
-    TArray<int32, TInlineAllocator<8>> Due;
+    struct FPendingBlast { int32 Index; float Attack; };
+    TArray<FPendingBlast, TInlineAllocator<8>> Due;
     do
     {
         Due.Reset();
@@ -81,22 +118,26 @@ void FBattle::ResolveBlasts()
             auto& U = Army[I];
             if (U.Bomber.BlastAt == INDEX_NONE || U.Bomber.BlastAt > Tick)
                 continue;
+            // 3052 already has zero HP. Sample the cell's auras before any hit in this batch.
+            Due.Add({I, EffectiveAttack(U, AurasAt(U), false, 0)});
             U.Bomber.BlastAt = INDEX_NONE;
-            U.HP = 0; // Voluntary detonation never invokes RecordDeath a second time.
-            Due.Add(I);
+            if (U.OnTower()) Tiles[U.Cell].HP = 0;
+            else U.HP = 0; // Voluntary detonation never invokes RecordDeath a second time.
         }
-        for (int32 I : Due)
-            Detonate(Army[I]);
+        for (const auto& Blast : Due)
+            Detonate(Army[Blast.Index], Blast.Attack);
     } while (!Due.IsEmpty());
 }
 
-void FBattle::Detonate(const FSoldier& U)
+void FBattle::Detonate(const FSoldier& U, float Attack)
 {
     const auto& Card = Cards[U.Card];
     const auto& Rules = Card.Spec(U.Form).Bomber;
     const auto& Adjacent = Tiles[U.Cell].Adjacent;
-    const bool Upgraded = Rules.LiveSlot(Card.BattleStars(U.RosterSide(), U.Form)) == FBomberRules::Upgrade;
-    const float Damage = Upgraded ? Rules.Damage4 : Rules.Damage;
+    // 3052 triggers the same explosion. Its damage comes from the current 1015/1053 slot.
+    const int32 Slot = Rules.LiveSlot(U.Stars(Card));
+    const bool Upgraded = Slot == FBomberRules::Upgrade;
+    const float Damage = (Attack * Rules.AttackMul + Rules.FlatDamage) * (Upgraded ? Rules.UpgradeMul : 1.f);
     // Sample all valid neighbors, including empty cells. Rendering must use this same roll.
     const int32 Splash = Upgraded && Rules.SplashFraction > 0 && !Adjacent.IsEmpty()
         ? Adjacent[Random.RandRange(0, Adjacent.Num() - 1)] : INDEX_NONE;
@@ -106,25 +147,17 @@ void FBattle::Detonate(const FSoldier& U)
     {
         for (int32 I : Tiles[Cell].Occupants)
             if (Army[I].Side != U.Side && Army[I].HP > 0)
-                Strike(I, Power, .8f, &U, false, INDEX_NONE, false, nullptr, EMageHit::None, EDamageKind::Magic);
+                Strike(I, Power, Rules.Kind == EDamageKind::Magic ? .8f : 1.f, &U, false,
+                       INDEX_NONE, false, nullptr, EMageHit::None, Rules.Kind);
     };
-    auto HitBuilding = [&](int32 Cell, float Power)
-    {
-        auto& T = Tiles[Cell];
-        if (T.Site == ESite::Empty || T.Side == U.Side || T.HP <= 0)
-            return;
-        const float Amount = FMath::Min(Power, T.HP);
-        T.HP -= Amount;
-        Reports[U.Side][U.Card].Record(Tick, Amount);
-        Impact({Tick, U.Cell, Cell, Amount, false}, &U);
-    };
+    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
     HitUnits(U.Cell, Damage);
     for (int32 N : Adjacent)
-        HitBuilding(N, Damage);
+        StrikeSkillBuilding(Owner, Slot, N, Damage, Rules.Kind);
     if (Splash != INDEX_NONE)
     {
         HitUnits(Splash, Damage * Rules.SplashFraction);
-        HitBuilding(Splash, Damage * Rules.SplashFraction);
+        StrikeSkillBuilding(Owner, Slot, Splash, Damage * Rules.SplashFraction, Rules.Kind);
     }
 }
 } // namespace ZGame

@@ -111,6 +111,91 @@ void AZBattleHUD::CheckMageFX()
     ++TestStep;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZSkillBuildingTest, "ZGame.Landscape.SkillBuildings",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZSkillBuildingTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load())
+        return false;
+    const int32 Mage = FindCard(G, 1007), Guard = FindCard(G, 1001);
+    if (Mage < 0 || Guard < 0)
+        return false;
+    auto& Body = G.Cards[Mage].AdvancedSpec;
+    const auto& Rules = Body.Mage;
+    TestTrue(TEXT("1056 is enabled only after promotion, other attack spells are unmarked"),
+        Body.CanDamageBuildings(FMageRules::Meteor) && !G.Cards[Mage].CanDamageBuildings(FMageRules::Meteor) &&
+        !Body.CanDamageBuildings(FFireballRules::Slot) && !Body.CanDamageBuildings(Body.Blizzard.Slot));
+    auto Start = [&]()
+    {
+        G.Start(G.MapFor(false), 312);
+        G.Tick = 0;
+        G.Auto = G.RedAuto = false;
+        G.Programs[0].Reset();
+        for (auto& T : G.Tiles)
+        {
+            T.Terrain = 0;
+            T.Cooldown = 100;
+        }
+        return G.Cols * (G.Rows / 2) + G.Cols / 2;
+    };
+    const int32 Contact = 1 + Body.Fireball.ReleaseTicks + Rules.Fall;
+    for (const ESite Site : {ESite::Mine, ESite::Camp, ESite::Tower})
+    {
+        const int32 Cell = Start(), Target = Cell + 2;
+        if (!G.GMBuild(1, Target, Site, Site == ESite::Camp ? Guard : 0).IsEmpty() ||
+            !G.GMSpawn(0, Cell, Mage, true).IsEmpty())
+            return false;
+        // Exercise default, unit and cell selectors with no living enemy soldiers.
+        if (Site != ESite::Mine)
+            G.Programs[0].Add(1007).Rules.Add({1, {2}, {}, {{28, 6, 1}}, {Site == ESite::Camp ? 9 : 17}, {{1, 6}}});
+        G.Tiles[Target].Cooldown = 100;
+        const float Before = G.Tiles[Target].HP;
+        const int32 Serial = G.Army[0].Serial;
+        G.Army[0].Cooldown = 100;
+        G.Step();
+        if (!TestTrue(TEXT("AI can cast on a building alone"), G.Army[0].Mage.Slot == FMageRules::Meteor &&
+            G.Army[0].Mage.Cell == Target))
+            return false;
+        for (int32 I = 2; I < Contact; ++I)
+            G.Step();
+        TestEqual(TEXT("No damage before contact"), G.Tiles[Target].HP, Before);
+        G.Step();
+        const float Lost = FMath::Min(Before, Rules.Damage);
+        TestTrue(TEXT("First meteor deals one credited building hit"), G.Tiles[Target].HP == Before - Lost &&
+            G.Reports[0][Mage].Damage == Lost && G.Impacts.ContainsByPredicate([&](const FImpact& E)
+            { return E.Source == Serial && E.To == Target && E.Amount == Lost && E.MageHit == EMageHit::Meteor; }));
+    }
+    const int32 Cell = Start();
+    const int32 Castle = G.Castle[1], Friendly = Cell - 1, Enemy = Cell + 1;
+    if (!G.GMBuild(0, Friendly, ESite::Mine).IsEmpty() || !G.GMBuild(1, Enemy, ESite::Mine).IsEmpty())
+        return false;
+    const float MineHP = G.Tiles[Enemy].HP, KeepHP = G.Tiles[Castle].HP;
+    const FMageSource Owner{42, 0, Mage, Cell, EUnitForm::Advanced};
+    // A stale projectile may arrive after the cell has changed hands or the caster has died.
+    for (int32 At : {Castle, Friendly, Cell})
+        G.Meteors.Add({Owner, At, 0, 1});
+    G.Fireballs.Add({Owner, Enemy, 0, 1});
+    G.Volleys.Add({Owner, Cell, 1, Rules.Guaranteed});
+    G.Step();
+    TestTrue(TEXT("Unmarked fireball, friendly mine, castle and empty tile take no damage"),
+        G.Impacts.IsEmpty() && G.Tiles[Castle].HP == KeepHP && G.Tiles[Friendly].HP == MineHP &&
+        G.Tiles[Enemy].HP == MineHP && G.Reports[0][Mage].Damage == 0);
+    TestTrue(TEXT("After guaranteed hits, a neighboring enemy building is a valid landing"),
+        G.Meteors.Last().Cell == Enemy);
+    Body.BuildingDamageMask = 0;
+    G.Meteors.Add({Owner, Enemy, 1, 2});
+    G.Step();
+    TestEqual(TEXT("Disabled meteor skips even a direct hit"), G.Tiles[Enemy].HP, MineHP);
+    Body.BuildingDamageMask = 1 << (FFireballRules::Slot - 1);
+    G.Tiles[Enemy].HP = 1;
+    G.Fireballs.Add({Owner, Enemy, 2, 3});
+    G.Step();
+    TestTrue(TEXT("Enabling another spell uses the same destruction and overkill rules"),
+        G.Tiles[Enemy].Site == ESite::Empty && G.Reports[0][Mage].Damage == 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZMageTest, "ZGame.Landscape.Mage",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZMageTest::RunTest(const FString&)
@@ -145,7 +230,7 @@ bool FZMageTest::RunTest(const FString&)
     const int32 Serial = G.Army[0].Serial;
     Until(First - 1);
     TestTrue(TEXT("Meteor cast at distance 3 holds feet and cooldown starts on windup"),
-        G.Army[0].Mage.Slot == 6 && G.Army[0].Mage.MeteorReady == 1 + Rules.MeteorCD &&
+        G.Army[0].Mage.Slot == 6 && G.Army[0].Mage.MeteorReady == 1 + 18 * BattleTime::Hz &&
         G.MovementLocked(G.Army[0]) && G.Meteors.IsEmpty() && !G.Army[0].Mage.Marks(G.Tick));
     G.Step();
     if (!TestTrue(TEXT("One volley, one mark, guaranteed centre"), G.Meteors.Num() == 1 &&
@@ -153,7 +238,7 @@ bool FZMageTest::RunTest(const FString&)
         G.Army[0].Mage.Marks(G.Tick) == 1 && G.BuffIcons(G.Army[0]).Num() == 1))
         return false;
     TestTrue(TEXT("Cooldown uses stacks already gained, not the one being cast"),
-        G.MageCooldown(G.Army[0], 100) == 90 && G.Army[0].Mage.MeteorReady == 1 + Rules.MeteorCD);
+        G.SkillCooldown(G.Army[0], 100) == 81 && G.Army[0].Mage.MeteorReady == 1 + 18 * BattleTime::Hz);
     // Lock the cell. The first target leaves, two others enter, the caster dies.
     G.Army[0].HP = 0;
     G.Army[1].Cell = Center - 2;
@@ -202,7 +287,7 @@ bool FZMageTest::RunTest(const FString&)
             return false;
         G.Step();
         TestTrue(TEXT("Farthest living ally chosen across map"), G.Army[0].Mage.Target == Target &&
-            G.Army[0].Mage.Slot == 3 && G.Army[0].Mage.TeleportReady == 1 + Rules.TeleportCD);
+            G.Army[0].Mage.Slot == 3 && G.Army[0].Mage.TeleportReady == 1 + 9 * BattleTime::Hz);
         Until(First-1);
         G.Army[1].Next = Center - 1;
         G.Army[1].Progress = .36f;
@@ -246,24 +331,33 @@ bool FZMageTest::RunTest(const FString&)
     G.Army[0].Mage.Until = First + 1;
     Until(First);
     const auto& U = G.Army[0];
-    TestTrue(TEXT("Five marks halve cooldown and refresh even at cap"), U.Mage.TeleportReady == 1 + Rules.TeleportCD / 2 &&
+    TestTrue(TEXT("Five marks halve cooldown and refresh even at cap"), U.Mage.TeleportReady == 1 + 9 * BattleTime::Hz / 2 &&
         U.Mage.Marks(G.Tick) == 5 && U.Mage.Until == First + Rules.MarkTicks &&
-        G.MageCooldown(U, 30) == 15 && U.Mage.Marks(U.Mage.Until) == 0);
+        G.SkillCooldown(U, 30) == 14 && U.Mage.Marks(U.Mage.Until) == 0);
 
     for (bool Advanced : {false,true})
-    {
-        if (!Start(Advanced,false,true))
-            return false;
-        G.Step();
-        if (!TestTrue(TEXT("One orb follows a normal attack"), G.Impacts.Num() == 1 &&
-            G.Impacts[0].Projectile == EAttackProjectile::MageOrb && G.Impacts[0].SourceForm == G.Army[0].Form))
-            return false;
-        const auto& Shot = G.Impacts[0];
-        TestTrue(TEXT("Orb windup, travel and aura damage"), Shot.LaunchMs() == G.Tick * BattleTime::Ms + C.ImpactMs &&
-            Shot.FlightMs() == 150 && !Shot.InFlight(Shot.ContactMs()) &&
-            FMath::IsNearlyEqual(Shot.Amount, G.Cards[Mage].Spec(G.Army[0].Form).Attack * (1 + Rules.Aura)
-              * (Shot.Critical ? 1.5f : 1.f) - G.Cards[G.Army[1].Card].Armor(4), .001f));
-    }
+        for (bool WithTower : {false,true})
+        {
+            if (!Start(Advanced,false,true))
+                return false;
+            if (WithTower)
+            {
+                const int32 Cell = G.Army[0].Cell - 1;
+                G.Tiles[Cell].Terrain = 0;
+                if (!G.GMBuild(0, Cell, ESite::Tower, G.TowerRoot(3)).IsEmpty()) return false;
+                G.Tiles[Cell].Cooldown = 30;
+            }
+            G.Step();
+            if (!TestTrue(TEXT("One orb follows a normal attack"), G.Impacts.Num() == 1 &&
+                G.Impacts[0].Projectile == EAttackProjectile::MageOrb && G.Impacts[0].SourceForm == G.Army[0].Form))
+                return false;
+            const auto& Shot = G.Impacts[0];
+            TestTrue(TEXT("Orb windup and travel"), Shot.LaunchMs() == G.Tick * BattleTime::Ms + C.ImpactMs &&
+                Shot.FlightMs() == 150 && !Shot.InFlight(Shot.ContactMs()));
+            const float Attack = G.Cards[Mage].Spec(G.Army[0].Form).Attack * (WithTower ? 1.2f : 1.f);
+            TestEqual(TEXT("Only the tower aura boosts orb power before magic armor"), Shot.Amount,
+                Attack * (Shot.Critical ? 1.5f : 1.f) - .8f * G.Cards[G.Army[1].Card].Armor(4), .001f);
+        }
     return true;
 }
 

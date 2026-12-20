@@ -163,7 +163,6 @@ void FBlizzardPaint::Shatter(FVector P, float Age, float K, bool Major, FRandomS
 
 void FBlizzardPaint::Snow(FVector P, float Time, float Alpha, int32 Count, FRandomStream& R) const
 {
-    Light.Disc(P, Right * 69, GroundX * 69, BlueIce.CopyWithNewOpacity(Alpha * .27f), FLinearColor::Transparent);
     for (int32 I = 0; I < Count; ++I)
     {
         const float Cycle = Time * R.FRandRange(.6f, 1.35f) + R.FRand();
@@ -197,6 +196,18 @@ void FBlizzardPaint::Snow(FVector P, float Time, float Alpha, int32 Count, FRand
 
 void FBlizzardPaint::Draw(const FBattle& G, const TArray<FVector>& Centers, int32 NowMs) const
 {
+    if (G.SnowStart >= 0 && NowMs < G.SnowEnd * BattleTime::Ms)
+    {
+        const float Age = (NowMs - G.SnowStart * BattleTime::Ms) * .001f;
+        const float Left = (G.SnowEnd * BattleTime::Ms - NowMs) * .001f;
+        const float Alpha = FMath::SmoothStep(0.f, .2f, Age) * FMath::SmoothStep(0.f, .4f, Left);
+        for (int32 I = 0; I < Centers.Num(); I += 2)
+        {
+            FRandomStream Random(1757 + I);
+            const FVector Offset = Right * Random.FRandRange(-54, 54) + GroundX * Random.FRandRange(-36, 36);
+            Snow(Centers[I] + Offset + Z * 3, Age, Alpha, Mobile ? 5 : 9, Random);
+        }
+    }
     // Budget the decorative layers first. Every cast retains a contact cue in every valid tile.
     int32 Detailed = Mobile ? 2 : 4;
     for (const auto& B : G.Blizzards)
@@ -241,6 +252,8 @@ void FBlizzardPaint::Draw(const FBattle& G, const TArray<FVector>& Centers, int3
             if (Alpha > 0)
             {
                 FRandomStream R(Seed);
+                // Only the local mage spell marks individual damage cells.
+                Light.Disc(Ground, Right * 69, GroundX * 69, BlueIce.CopyWithNewOpacity(Alpha * .27f), FLinearColor::Transparent);
                 Snow(Ground, Time, Alpha, Full ? (Mobile ? 8 : 15) : 2, R);
             }
             // Screen-independent sampling. A previous wave's fragments can outlive the next launch.

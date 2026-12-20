@@ -5,6 +5,51 @@
 #if WITH_DEV_AUTOMATION_TESTS
 using namespace ZGame;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGrimReaperTest, "ZGame.Landscape.GrimReaper",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZGrimReaperTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 N = G.NeutralUnits.IndexOfByPredicate([](const FCard& C) { return C.Id == 2011; });
+    if (!TestTrue(TEXT("Reaper is registered separately"), N >= 0 && !G.Cards.ContainsByPredicate(
+            [](const FCard& C) { return C.Id == 2011; }))) return false;
+    const int32 Index = G.PlayerCardCount + N;
+    const auto& C = G.DeployUnit(Index);
+    TestTrue(TEXT("Summon icon uses the complete HD idle"), C.Idle.CardDir == TEXT("card_hd/2011") &&
+        C.Idle.Ends == C.Frames[0]);
+    const auto Row = G.Data->GetArrayField(TEXT("neutralUnits"))[N]->AsObject();
+    TestTrue(TEXT("Flying, no corpse, full-width stats"), C.Flying && !C.LeavesCorpse &&
+        C.HP == Row->GetNumberField(TEXT("hp")) && C.Knowledge == Row->GetIntegerField(TEXT("knowledge")) &&
+        C.AdvancedSpec.HP == Row->GetObjectField(TEXT("advStats"))->GetNumberField(TEXT("hp")));
+    TestTrue(TEXT("Exactly three tracks"), C.TrackCount() == 3 && C.Frames[0].Num() == 6 &&
+        C.Frames[1].Num() == 8 && C.Frames[2].Num() == 16);
+    for (bool Hand : {false, true})
+    {
+        G.Start(G.MapFor(false), 312, Hand);
+        const int32 Cell = G.Tiles[G.Castle[0]].Adjacent[0];
+        TestTrue(TEXT("Clean roster on restart"), G.Cards.Num() == G.PlayerCardCount && !G.GMUsed);
+        for (int32 Side : {0, 1})
+        {
+            if (!G.GMSpawn(Side, Cell, Index, Side == 1).IsEmpty()) return false;
+            const auto& U = G.Army.Last();
+            const auto& Body = G.Cards[U.Card].Spec(U.Form);
+            TestTrue(TEXT("Neutral has a report slot and shared motion"), G.GMUsed &&
+                G.Reports[U.Side].IsValidIndex(Index) && Body.Dir == TEXT("grim_reaper") &&
+                Body.Sample(U, false, 0, 0, INDEX_NONE).Track == 0 && Body.Sample(U, true, 0, 0, INDEX_NONE).Track == 1 &&
+                Body.Sample(U, false, 0, 0, 299).Index == 5 && Body.Sample(U, false, 0, 0, 300).Index == 6 &&
+                Body.Sample(U, false, 0, 0, 820).Track == 0);
+        }
+        auto Deck = G.Deck[0];
+        Deck[0] = Index;
+        TestFalse(TEXT("Not a deck option"), G.ValidDeck(Deck));
+        TestFalse(TEXT("Not a barracks"), G.GMBuild(0, Cell + 1, ESite::Camp, Index).IsEmpty());
+        if (Hand)
+            TestFalse(TEXT("Not a troop card"), G.GMAddHandCard({INDEX_NONE, Index, 1}).IsEmpty());
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZUnitScaleTest, "ZGame.Landscape.UnitScale",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -67,18 +112,17 @@ bool FZUnitMotionTest::RunTest(const FString&)
             const auto& C = Card.Spec(Form);
             if (Form == EUnitForm::Advanced && C.Dir == Card.Dir)
                 continue;
-            for (int32 K = 0; K < 3 + C.SkillClips.Num(); ++K)
+            for (int32 K = 0; K < C.TrackCount(); ++K)
             {
                 const auto& Times = C.Ends(K);
-                if (Times.IsEmpty() && Card.Id == 2007 && K > 0)
-                    continue;
                 const FString Dir = C.Dir / C.Action(K);
                 if (!TestFalse(*Dir, Times.IsEmpty()))
                     return false;
                 ++Clips;
                 FSoldier U{0, 0, 0, 0, 100};
                 bool Moving = K == 1;
-                if (K >= 3)
+                U.Oni.EnchantedSwing = K == 2;
+                if (C.IsSkillTrack(K))
                 {
                     ++Skills;
                     const auto& Skill = C.SkillClips[K - 3];
@@ -99,7 +143,7 @@ bool FZUnitMotionTest::RunTest(const FString&)
                     TestTrue(*File, Start < Times[I]);
                     for (int32 Ms : {Start, Times[I] - 1})
                     {
-                        const auto Frame = C.Sample(U, Moving, (Ms + .5f) / Times.Last(), Ms, K == 2 ? Ms : 10000);
+                        const auto Frame = C.Sample(U, Moving, (Ms + .5f) / Times.Last(), Ms, K == 2 || K == C.SteelTrack() ? Ms : 10000);
                         TestEqual(*File, Frame.Track, K);
                         TestEqual(*File, Frame.Index, I);
                     }
@@ -109,8 +153,8 @@ bool FZUnitMotionTest::RunTest(const FString&)
                 TestEqual(*Dir, C.Sample(U, false, 0, Start, 10000).Track, 0);
                 if (U.ChargeFinish)
                     TestEqual(TEXT("No second swing after charge"), C.Sample(U, false, 0, Start, Start).Track, 0);
-                if (K == 2 && C.ImpactMs)
-                    TestEqual(*Dir, C.Sample(U, true, 0, Start, C.ImpactMs).Track, 2);
+                if ((K == 2 || K == C.SteelTrack()) && C.ImpactMs)
+                    TestEqual(*Dir, C.Sample(U, true, 0, Start, C.ImpactMs).Track, K);
             }
         }
     TestTrue(TEXT("Numbered skill clips exported for both tiers"), Skills >= 15);
@@ -240,6 +284,69 @@ bool FZAngelStanceTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZRiderStopTest, "ZGame.Landscape.DeathKnight.ActionStop",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZRiderStopTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 Rider = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2007; });
+    const int32 Guard = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    if (Rider < 0 || Guard < 0) return false;
+    // A lethal first strike removes the target long before the painted blade lands.
+    // A surviving target also exercises the visual melee approach and a second swing.
+    for (bool Hand : {false, true})
+    for (auto Form : {EUnitForm::Base, EUnitForm::Advanced})
+    for (bool Lethal : {true, false})
+    {
+        G.Start(G.MapFor(false), 312, Hand);
+        G.Tick = 2;
+        G.Auto = G.RedAuto = false;
+        G.Programs[0].Add(2007);
+        G.Programs[1].Add(1001);
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = 0;
+        auto& RiderUnit = G.Army.Add_GetRef(FSoldier{0, Rider, Cell, -1, 460});
+        RiderUnit.Serial = 1;
+        RiderUnit.Form = Form;
+        RiderUnit.HandStars = Hand ? 0 : INDEX_NONE;
+        auto& Target = G.Army.Add_GetRef(FSoldier{1, Guard, Cell, -1, Lethal ? 1.f : 10000.f});
+        Target.Serial = 2;
+        Target.Cooldown = 50;
+        G.IndexArmy();
+        TArray<FVector> Centers;
+        Centers.Init(FVector::ZeroVector, G.Tiles.Num());
+        FMarch View;
+        View.Advance(G, Centers);
+        const auto Foot = View[0].Foot(Centers, G.Army[0], 0, false);
+        const auto& Spec = G.Cards[Rider].Spec(Form);
+        const int32 Steps = Form == EUnitForm::Advanced ? 16 : 18;
+        TestEqual(*Spec.Dir, Spec.RecoveryTicks(Form), Steps);
+        TestEqual(TEXT("Finish on the first step after the last pose"),
+                  FMath::DivideAndRoundUp(Spec.Frames[2].Last(), BattleTime::Ms), Steps);
+        for (int32 I = 0; I <= (Lethal ? Steps : 2 * BattleTime::Hz); ++I)
+        {
+            G.Step();
+            View.Advance(G, Centers);
+            const auto& U = G.Army[0];
+            if (I == 0 && !TestTrue(TEXT("Real basic attack"), U.AttackAge == 0 && (G.Soldier(2) == nullptr) == Lethal))
+                return false;
+            if (Lethal && I == Steps)
+            {
+                TestTrue(TEXT("Pursuit resumes during cooldown with the run track"), U.Next >= 0 && U.Cooldown > 0 &&
+                    View[0].Moving() && Spec.ActionTrack(U, true, U.MotionMs(G.Tick), Steps * BattleTime::Ms) == 1);
+                break;
+            }
+            if (!TestTrue(*Spec.Dir, U.Cell == Cell && U.Next == INDEX_NONE && U.Progress == 0 &&
+                View[0].Foot(Centers, U, 0, false).Equals(Foot) && View[0].Foot(Centers, U, 1, false).Equals(Foot)))
+                return false;
+        }
+        if (!Lethal)
+            TestTrue(TEXT("Second attack still fires"), G.Army[0].AttackAge < 1.f);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZActionStopTest, "ZGame.Landscape.ActionStop",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZActionStopTest::RunTest(const FString&)
@@ -274,6 +381,7 @@ bool FZActionStopTest::RunTest(const FString&)
     };
     // A killing blow removes the last target immediately. Neither pathfinding nor formation
     // easing may move the attacker through the remaining frames, even on the opposing side.
+    G.Programs[0].Add(1001); // Start the killing swing on the first step.
     for (int32 Id : {1001, 1003, 1006, 2002, 2004})
     {
         const int32 Cell = Reset(Id, Id == 2002 ? EUnitForm::Advanced : EUnitForm::Base);
@@ -288,9 +396,8 @@ bool FZActionStopTest::RunTest(const FString&)
         View.Advance(G, Centers);
         const auto Foot = View[0].Foot(Centers, G.Army[0], 1, Spec.Flying);
         Step();
-        if (!TestTrue(TEXT("Target died on first hit and only a king leaves an allied conversion"),
-            !G.Soldier(2) && G.Army.Num() == (Id == 2002 ? 2 : 1) &&
-            (Id != 2002 || (G.Army.Last().Side == Side && G.Army.Last().ConvertedAt == G.Tick))))
+        if (!TestTrue(TEXT("Target died on first hit without a conversion in building mode"),
+            !G.Soldier(2) && G.Army.Num() == 1))
             return false;
         const auto& U = G.Army[0];
         const int32 Duration = Spec.RecoveryTicks(U.Form, Id == 1006) * BattleTime::Ms;

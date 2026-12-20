@@ -74,7 +74,7 @@ struct FRuleReader
 
 int32 Arity(EAIBlock Block, int32 Id)
 {
-    static constexpr int32 Counts[] = {5, 4, 29, 20, 20};
+    static constexpr int32 Counts[] = {5, 4, FAIRef::CorpsesBelow, FAIRef::NearestInRadius, FAIRef::FocusAttack};
     if (Block == EAIBlock::Condition && FAIRef{Id}.Join())
         return 0;
     if (Id < 1 || Id > Counts[int32(Block)])
@@ -87,9 +87,9 @@ int32 Arity(EAIBlock Block, int32 Id)
         if (Id == 2 || Id == 5 || Id == 13 || Id == 14 || Id == 29)
             return 0;
         return Id == 15 || Id == 17 || Id == 18 || Id == 20 || Id == 23 || Id == 24 || Id == 27 || Id == 28 ? 2 : 1;
-    case EAIBlock::Target: return Id == 6 || Id == 7 || Id == 10 || Id == 11;
+    case EAIBlock::Target: return Id == 6 || Id == 7 || Id == 10 || Id == 11 || Id == FAIRef::NearestInRadius;
     default:
-        if (Id == 3 || Id == 4)
+        if (Id == 3 || Id == 4 || Id == FAIRef::Reclaim || Id == FAIRef::FocusAttack)
             return 0;
         return (Id >= 10 && Id <= 13) || Id >= 17 ? 2 : 1;
     }
@@ -174,11 +174,40 @@ bool ReadCatalog(FRuleReader& R, FAICatalog& C)
     }
     for (auto& Table : C.Tables)
         Table.Tip = R.Text();
-    for (int32 Id = 1001; Id <= 1007; ++Id)
+    for (int32 Id = 1001; Id <= 1010; ++Id)
         if (!C.Templates.Contains(Id))
             return false;
     return R.OK && R.P == R.Bytes.Num();
 }
+}
+
+bool FAICatalog::ValidateRef(EAIBlock Block, const FAIRef& Ref, bool& Complete) const
+{
+    const auto* Row = Table(Block).Rows.Find(Ref.Id);
+    if (!Row)
+        return false;
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const int32 Value = I ? Ref.B : Ref.A;
+        if (Value == INDEX_NONE)
+            Complete &= !Row->Params.IsValidIndex(I);
+        else if (!Row->Params.IsValidIndex(I) || !Row->Params[I].Options.Contains(Value))
+            return false;
+    }
+    return true;
+}
+
+bool FAICatalog::TowerTarget(int32 Id) const
+{
+    // A tower can fire only at enemy troops and towers. No self, friendly, mine or castle orders.
+    return Table(EAIBlock::Target).Rows.Contains(Id) && ((Id >= 1 && Id <= 15) || Id == 17 || Id == 18 ||
+        Id == FAIRef::NearestEnemyUnit || Id == FAIRef::NearestEnemyTower || Id == FAIRef::NearestInvader);
+}
+
+bool FAICatalog::ValidTowerTarget(const FAIRef& Ref) const
+{
+    bool Complete = true;
+    return TowerTarget(Ref.Id) && ValidateRef(EAIBlock::Target, Ref, Complete) && Complete;
 }
 
 bool FAICatalog::Validate(FAIProgram& Program) const
@@ -189,21 +218,7 @@ bool FAICatalog::Validate(FAIProgram& Program) const
     for (auto& Rule : Program.Rules)
     {
         Rule.Complete = true;
-        auto Valid = [&](B Kind, const FAIRef& Ref)
-        {
-            const auto* Row = Table(Kind).Rows.Find(Ref.Id);
-            if (!Row)
-                return false;
-            for (int32 I = 0; I < 2; ++I)
-            {
-                const int32 Value = I ? Ref.B : Ref.A;
-                if (Value == INDEX_NONE)
-                    Rule.Complete &= !Row->Params.IsValidIndex(I);
-                else if (!Row->Params.IsValidIndex(I) || !Row->Params[I].Options.Contains(Value))
-                    return false;
-            }
-            return true;
-        };
+        auto Valid = [&](B Kind, const FAIRef& Ref) { return ValidateRef(Kind, Ref, Rule.Complete); };
         if (Rule.Id < 0 || !Valid(B::Trigger, Rule.Trigger) || (Rule.Modifier.Id && !Valid(B::Modifier, Rule.Modifier)) ||
             (Rule.Target.Id && !Valid(B::Target, Rule.Target)) || Rule.Actions.IsEmpty() || Rule.Actions.Num() > 4 ||
             Rule.Conditions.Num() > 15)

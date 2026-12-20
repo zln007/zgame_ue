@@ -58,22 +58,7 @@ bool FBattle::TryFireball(FSoldier& U, int32 TargetCell)
     const auto& Rules = Cards[U.Card].Spec(U.Form).Fireball;
     if (Tick < Cast.ReadyAt || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
         return false;
-    const FSoldier* Best = nullptr;
-    int32 Closest = MAX_int32;
-    for (const auto& T : Army)
-    {
-        if (T.Side == U.Side || T.HP <= 0 || T.Invincible(Tick) || (TargetCell >= 0 && TargetCell != T.Cell))
-            continue;
-        const int32 D = Distance(U.Cell, T.Cell);
-        if (D <= Rules.Range && (!Best || D < Closest || (D == Closest && T.Serial < Best->Serial)))
-        {
-            Closest = D;
-            Best = &T;
-        }
-    }
-    if (!Best)
-        return false;
-    Cast = {Best->Cell, Tick, Tick + MageCooldown(U, Rules.Cooldown)};
+    Cast = {TargetCell, Tick, StartCooldown(U, FFireballRules::Slot, Rules.Cooldown)};
     U.AimCell = Cast.Cell;
     U.Recovery = Rules.CastTicks;
     U.PlaySkill(FFireballRules::Slot, Tick);
@@ -102,6 +87,7 @@ void FBattle::ResolveFireballs()
             continue;
         const auto& Owner = Shot.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Fireball;
+        StrikeSkillBuilding(Owner, FFireballRules::Slot, Shot.TargetCell, Rules.Damage, EDamageKind::Magic, EMageHit::Fireball);
         for (int32 I : Tiles[Shot.TargetCell].Occupants)
         {
             auto& T = Army[I];
@@ -121,9 +107,12 @@ void FBattle::TickSpellBurns(FSoldier& U)
         if (U.HP <= 0 || Tick < Dot.NextHit || Tick > Dot.Until)
             continue;
         const auto& Owner = Dot.Owner;
-        const float Power = Cards[Owner.Card].Spec(Owner.Form).Fireball.Burn;
-        Strike(int32(&U - Army.GetData()), Power, .7f, nullptr, false, INDEX_NONE, false, &Owner, EMageHit::Burn);
         Dot.NextHit += BattleTime::Hz;
+        const bool Tower = Owner.Card == INDEX_NONE;
+        const float Power = Tower ? Dot.TowerPower : Cards[Owner.Card].Spec(Owner.Form).Fireball.Burn;
+        Strike(int32(&U - Army.GetData()), Power, .7f, nullptr, false, INDEX_NONE, false,
+               Tower ? nullptr : &Owner, EMageHit::Burn, EDamageKind::NonPhysical, 0, Tower);
+        if (U.SpellBurns.IsEmpty()) break; // Immortal can cleanse the whole array.
     }
     U.SpellBurns.RemoveAll([this](const FSpellBurn& Dot) { return Tick >= Dot.Until; });
 }

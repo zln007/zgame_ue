@@ -85,8 +85,9 @@ bool FZAngelTest::RunTest(const FString&)
              G.Army[0].Angel.Target == Ally.Serial && G.Army[0].Angel.ReadyAt[1] == 1 + 10 * BattleTime::Hz &&
              G.Army[0].Next < 0 && !Ally.Invincible(G.Tick));
     G.Step();
-    TestTrue(TEXT("116 has no sprite and does not replace 4-star monk ward"),
-             Ally.Invincible(G.Tick) && Ally.ShieldUntil == ShieldEnd && G.BuffIcons(Ally).IsEmpty());
+    TestTrue(TEXT("116 coexists with infantry guard and monk ward, only guard has a sprite"),
+             Ally.Invincible(G.Tick) && Ally.ShieldUntil == ShieldEnd && Ally.Ward.Active(G.Tick) &&
+             Ally.Guarding(G.Tick) && G.BuffIcons(Ally).Num() == 1 && G.BuffIcons(Ally).Contains(G.Buffs.Find(109)));
     Enemy.AI.Selected = {EAITarget::Unit, Ally.Serial, Cell, 1};
     Enemy.Cooldown = 0;
     Ally.Burn = {Release + 1, ShieldEnd + 10};
@@ -116,7 +117,7 @@ bool FZAngelTest::RunTest(const FString&)
         Through(Release);
         const int32 Slot = Stars == 4 ? 4 : 5;
         TestTrue(TEXT("Correct revive variant, slot and independent cooldown"),
-                 G.Army.Num() == 1 && G.Army[0].SkillSlot == Slot && G.Army[0].Angel.ReadyAt[Slot] == 2 + 10 * BattleTime::Hz);
+                 G.Army.Num() == 1 && G.Army[0].SkillSlot == Slot && G.Army[0].Angel.ReadyAt[Slot] == 2 + (Stars == 4 ? 10 : 8) * BattleTime::Hz);
         G.Step();
         if (!TestTrue(TEXT("1018 returns one, 1036 returns every eligible ally"),
                       G.Army.Num() == (Stars == 4 ? 3 : 2) && G.Fallen.Num() == (Stars == 4 ? 0 : 1)))
@@ -182,12 +183,13 @@ bool FZAngelTest::RunTest(const FString&)
         return false;
     G.Step();
     TestTrue(TEXT("Holy 109 ignores armor and does not hit living enemies"),
-             G.Army[1].HP == 106 && G.Army[2].HP == 134 && G.Army[3].HP == 160 && G.Reports[0][A].Damage == 86);
+             G.Army[1].HP == 106 && G.Army[2].HP == 134 && G.Army[3].HP == G.MaxHP(G.Army[3]) && G.Reports[0][A].Damage == 86);
     G.Army[2].Cell = Cell + 2;
     G.Army[0].HP = 0;
     Through(Release + 2 * BattleTime::Hz);
     TestTrue(TEXT("Field outlives caster and samples current occupants"), G.Army.Num() == 3 &&
-             G.Army[0].HP == 160 && G.Army[1].HP == 134 + 16 && G.Army[0].Healed == 54);
+             G.Army[0].HP == G.MaxHP(G.Army[0]) && G.Army[1].HP == 134 + 16 &&
+             G.Army[0].Healed == G.MaxHP(G.Army[0]) - 106);
     Through(Release + 8 * BattleTime::Hz - 1);
     G.Army[0].HP = 1;
     G.Step();
@@ -236,13 +238,16 @@ bool FZAngelTest::RunTest(const FString&)
     G.Programs[0].Add(1008, FAIProgram{});
     G.Army[0].Cooldown = 0;
     Through(1 + Card.Angel.CastTicks);
-    const float UndeadHit = 45 - 1.1f * .8f;
-    const float Total = (30 - 3 * .8f) + UndeadHit + 2;
-    TestTrue(TEXT("Same-cell magic, 50 percent undead bonus, overkill, no allies or invincible victims"),
-             G.Army.Num() == 5 && FMath::IsNearlyEqual(G.Army[1].HP, 132.4f, .001f) &&
-             FMath::IsNearlyEqual(G.Army[2].HP, 220 - UndeadHit, .001f) && G.Army[3].HP == 220 && G.Army[4].HP == 160);
-    TestTrue(TEXT("Lifesteal is 20 percent of actual total damage"),
-             FMath::IsNearlyEqual(G.Army[0].HP, 300 + Total * .2f, .001f) &&
+    const auto& Sword = Card.AdvancedSpec.Angel;
+    const float Power = Card.AdvancedSpec.AttackPower(4);
+    const float UndeadHit = Power * Sword.UndeadMul - G.Armor(G.Army[2]) * .8f;
+    const float LivingHit = Power - G.Armor(G.Army[1]) * .8f;
+    const float Total = LivingHit + UndeadHit + 2;
+    TestTrue(TEXT("Same-cell magic, undead bonus, overkill, no allies or invincible victims"),
+             G.Army.Num() == 5 && FMath::IsNearlyEqual(G.Army[1].HP, G.MaxHP(G.Army[1]) - LivingHit, .001f) &&
+             FMath::IsNearlyEqual(G.Army[2].HP, 220 - UndeadHit, .001f) && G.Army[3].HP == 220 && G.Army[4].HP == G.MaxHP(G.Army[4]));
+    TestTrue(TEXT("Lifesteal uses the configured fraction of actual total damage"),
+             FMath::IsNearlyEqual(G.Army[0].HP, 300 + Total * Sword.Lifesteal, .001f) &&
              FMath::IsNearlyEqual(G.Reports[0][A].Damage, Total, .001f) &&
              G.Army[0].Angel.Sword(Release + 20 * BattleTime::Hz - 1) && !G.Army[0].Angel.Sword(Release + 20 * BattleTime::Hz));
     TestTrue(TEXT("Field art enters, loops, exits, never overruns the atlas"),

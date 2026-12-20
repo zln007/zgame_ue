@@ -73,6 +73,21 @@ bool FZBlizzardCampTest::RunTest(const FString&)
         if (!TestTrue(TEXT("Normal camp spawns its level's form"), U && !G.GMUsed &&
             U->Form == (Card.Advanced ? EUnitForm::Advanced : EUnitForm::Base)))
             return false;
+        const int32 Serial = U->Serial, FirstCell = U->Next;
+        if (!TestTrue(TEXT("Mage exits before channeling"), U->LeavingCamp && U->Cell == Home &&
+            FirstCell != INDEX_NONE && G.Blizzards.IsEmpty())) return false;
+        for (int32 Frame = 0; U && U->LeavingCamp && Frame < 3 * BattleTime::Hz; ++Frame)
+        {
+            G.Step();
+            U = G.Soldier(Serial);
+            if (!G.Blizzards.IsEmpty()) return false;
+        }
+        if (!TestTrue(TEXT("The mage reached its reserved tile"), U && !U->LeavingCamp && U->Cell == FirstCell))
+            return false;
+        for (int32 Frame = 0; Frame < BattleTime::DecisionPeriod && G.Blizzards.IsEmpty(); ++Frame)
+            G.Step();
+        U = G.Soldier(Serial);
+        if (!U) return false;
         const auto& Spec = Card.Spec(U->Form);
         if (Stars < Spec.Blizzard.Slot)
         {

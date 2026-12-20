@@ -9,6 +9,12 @@ struct FAIRef
 {
     int32 Id = 0, A = INDEX_NONE, B = INDEX_NONE;
     static constexpr int32 And = 10001, Or = 10002;
+    // ai_condition, ai_target and ai_action have separate ID spaces.
+    static constexpr int32 CorpsesAtLeast = 30, CorpsesBelow = 31;
+    static constexpr int32 NearestEnemyUnit = 21, NearestEnemyMine = 22, NearestEnemyTower = 23,
+                           NearestInvader = 24, EnemyCastle = 25, NearestInRadius = 26;
+    static constexpr int32 Reclaim = 21, FocusAttack = 22;
+    bool operator==(const FAIRef&) const = default;
     bool Join() const { return Id == And || Id == Or; }
 };
 struct FAIRule
@@ -52,7 +58,10 @@ struct FAICatalog
     const FAITable& Table(EAIBlock Kind) const { return Tables[int32(Kind)]; }
     bool Load();
     bool Decode(TConstArrayView<uint8> Bytes);
+    bool ValidateRef(EAIBlock Block, const FAIRef& Ref, bool& Complete) const;
     bool Validate(FAIProgram& Program) const;
+    bool TowerTarget(int32 Id) const;
+    bool ValidTowerTarget(const FAIRef& Ref) const;
     const FAIProgram& Default(int32 Job) const;
 };
 
@@ -73,6 +82,7 @@ struct FAIOrder
     int32 Slot = 0;
     int32 Step = INDEX_NONE; // First step planned by the reachability check.
     bool Wait = false;
+    bool Focused = false; // Do not switch to an automatic attack on a passing enemy.
 };
 struct FAIState
 {
@@ -95,9 +105,10 @@ struct FAIAbility
     bool Cell;
     bool DefaultReady = true;
     TArray<int32, TInlineAllocator<4>> Eligible;
+    TArray<int32, TInlineAllocator<2>> Buildings; // Cell indices, separate from Army indices.
     // A resurrection target can be an empty cell with no living unit index.
     TArray<int32, TInlineAllocator<4>> Cells;
-    int32 TargetCount() const { return Cells.IsEmpty() ? Eligible.Num() : Cells.Num(); }
+    int32 TargetCount() const { return Cells.IsEmpty() ? Eligible.Num() + Buildings.Num() : Cells.Num(); }
 };
 struct FBattle;
 struct FSoldier;
@@ -126,6 +137,8 @@ struct FUnitBrain
     bool Condition(const FAIRef& Ref);
     bool Conditions(const FAIRule& Rule);
     bool Approach(FAIOrder& Order);
+    FAIOrder AttackObjective(const FAIRef& Selector, bool Focused);
+    FAIOrder Reclaim();
     FAITarget Pick(const FAIRef& Ref, const FAIAbility* Skill = nullptr, bool Attack = false);
     FAIOrder Resolve(const FAIRule& Rule, const FAIRef& Action);
     FAIOrder Fallback();

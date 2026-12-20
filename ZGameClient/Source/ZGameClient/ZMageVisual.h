@@ -22,5 +22,6 @@ struct FMagePaint
     void Aura(FVector Foot, float Scale, float Time, int32 Serial, bool Source) const;
     void Vortex(FVector Back, FVector Foot, float Scale, float FrontScale,
                 int32 Age, int32 Duration, int32 First, int32 Count) const;
+    void SpaceGate(FSurface& Gates, FVector Center, float Scale, int32 Age, bool White, bool Arrival) const;
 };
 }

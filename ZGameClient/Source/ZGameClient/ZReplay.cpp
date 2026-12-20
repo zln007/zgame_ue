@@ -9,7 +9,7 @@ namespace
 {
 // 3660 frames with both sides at the input cap already require over 2 MiB before setup.
 constexpr int32 MaxTapeBytes = 4 * 1024 * 1024;
-constexpr uint32 Format = 0x5a525001;
+constexpr uint32 Format = 0x5a525002;
 
 // All collections use explicit upper bounds before allocation. Only integer data goes on disk.
 template<class T, class F>
@@ -34,9 +34,10 @@ void Items(FArchive& Ar, TArray<T>& Values, int32 Max, F Visit)
 void Code(FArchive& Ar, FMatchTape& Tape)
 {
     auto& Setup = Tape.Setup;
-    uint32 Tag = Format, Rules = FMatchSetup::RulesVersion;
+    uint32 Tag = Format, Rules = Setup.HandMode ? FMatchSetup::HandVersion : FMatchSetup::BuildingVersion;
     Ar << Tag << Rules << Setup.Config << Setup.MapId << Setup.Seed;
-    if (Tag != Format || Rules != FMatchSetup::RulesVersion || Ar.IsError())
+    Setup.HandMode = Rules == FMatchSetup::HandVersion;
+    if (Tag != Format || (!Setup.HandMode && Rules != FMatchSetup::BuildingVersion) || Ar.IsError())
     {
         Ar.SetError();
         return;
@@ -61,9 +62,30 @@ void Code(FArchive& Ar, FMatchTape& Tape)
     for (int32 Side : {0, 1})
     {
         Flag(Setup.Auto[Side]);
-        Items(Ar, Setup.Deck[Side], 8, [&](int32& Id) { Ar << Id; });
+        if (Rules == FMatchSetup::HandVersion)
+        {
+            auto& Set = Setup.Loadouts[Side];
+            for (int32& Id : Set.Ids) Ar << Id;
+            for (int32& Kind : Setup.TowerSets[Side].Kinds) Ar << Kind;
+            if (!Set.Valid()) Ar.SetError();
+        }
+        Items(Ar, Setup.Deck[Side], DeckSize, [&](int32& Id) { Ar << Id; });
         auto& Programs = Setup.Programs[Side];
         TArray<int32> Keys;
+        auto& Targets = Setup.TowerTargets[Side];
+        Targets.GetKeys(Keys);
+        Keys.Sort();
+        Items(Ar, Keys, 255, [&](int32& Key)
+        {
+            Ar << Key;
+            if (Ar.IsLoading() && Targets.Contains(Key))
+            {
+                Ar.SetError();
+                return;
+            }
+            Ref(Targets.FindOrAdd(Key));
+        });
+        Keys.Reset();
         Programs.GetKeys(Keys);
         Keys.Sort();
         Items(Ar, Keys, 128, [&](int32& Key)
@@ -129,8 +151,12 @@ bool FMatchTape::Load(const FString& Path, const FBattle& Game)
     uint32 CRC = 0;
     Reader << CRC;
     if (Reader.IsError() || !Reader.AtEnd() || CRC != FCrc::MemCrc32(Bytes.GetData(), Bytes.Num() - 4) ||
-        Parsed.Setup.Config != Game.ConfigHash || Parsed.Hashes.IsEmpty())
+        Parsed.Setup.Config != Game.MatchHash(Parsed.Setup.HandMode) || Parsed.Hashes.IsEmpty())
         return false;
+    for (int32 Side : {0, 1})
+        if (!Game.ValidTowerTargets(Parsed.Setup.TowerTargets[Side])) return false;
+    if (Parsed.Setup.HandMode && (!Game.ValidTowers(Parsed.Setup.TowerSets[0]) ||
+                                  !Game.ValidTowers(Parsed.Setup.TowerSets[1]))) return false;
     // The lobby may have no tiles yet, or a previous map with a different size.
     const FRow* Map = Game.Maps.FindByPredicate([&](const FRow& Row)
         { return Row->GetIntegerField(TEXT("id")) == Parsed.Setup.MapId; });
@@ -140,7 +166,8 @@ bool FMatchTape::Load(const FString& Path, const FBattle& Game)
     for (const auto& C : Parsed.Inputs)
     {
         if (C.Tick < BattleTime::FirstFrame || C.Tick < Last || C.Tick > Parsed.Hashes.Num() - BattleTime::Countdown ||
-            (C.Side != 0 && C.Side != 1) || !C.Input.Valid(Game, TileCount))
+            (C.Side != 0 && C.Side != 1) || !C.Input.Valid(Game, TileCount) ||
+            !C.Input.AllowedInMode(Parsed.Setup.HandMode))
             return false;
         if (Last != C.Tick)
         {

@@ -13,10 +13,19 @@ uint32 FBattle::RulesHash(const FRow& Root, uint32 AIHash)
         TEXT("BUILD_DRAW_WEIGHTS")})
         Rules->SetField(Key, Root->TryGetField(Key));
     TArray<TSharedPtr<FJsonValue>> Units;
-    for (const auto& Unit : Root->GetArrayField(TEXT("units")))
+    auto Combatants = Root->GetArrayField(TEXT("units"));
+    if (Root->HasField(TEXT("neutralUnits"))) Combatants.Append(Root->GetArrayField(TEXT("neutralUnits")));
+    for (const auto& Unit : Combatants)
     {
         auto Row = MakeShared<FJsonObject>();
         Row->Values = Unit->AsObject()->Values;
+        if (Row->HasField(TEXT("neutral")))
+        {
+            TArray<TSharedPtr<FJsonValue>> Ids;
+            for (const auto& Trait : Row->GetArrayField(TEXT("traits")))
+                Ids.Add(Trait->AsObject()->TryGetField(TEXT("id")));
+            Row->SetArrayField(TEXT("traitIds"), Ids);
+        }
         for (const TCHAR* Key : {TEXT("advPortrait"), TEXT("art"), TEXT("dir"), TEXT("sprite"), TEXT("body"),
             TEXT("advBody"), TEXT("scale"), TEXT("advScale"), TEXT("offsets"), TEXT("clips"), TEXT("idleLayout"),
             TEXT("footRatio"), TEXT("advFootRatio"), TEXT("skillClips"), TEXT("impactMs"), TEXT("stars"),
@@ -60,8 +69,9 @@ struct FStateDigest
 uint32 FBattle::StateHash() const
 {
     FStateDigest H;
-    H(ConfigHash, MapId, Tick, Winner, NextSerial, Random.GetCurrentSeed(), UnitRandom.GetCurrentSeed(),
+    H(MatchHash(HandMode), MapId, Tick, Winner, NextSerial, Random.GetCurrentSeed(), UnitRandom.GetCurrentSeed(),
       MeteorRandom.GetCurrentSeed(), Auto, RedAuto, Haste, RedHaste, BlueSlow, Slow);
+    if (HandMode) H.List(SpecialPool);
     for (int32 I = 0; I < 3; ++I)
         H(Uses[I], Ready[I], RedUses[I], RedReady[I]);
     for (const auto& C : Cards)
@@ -70,6 +80,23 @@ uint32 FBattle::StateHash() const
     {
         H(Castle[Side], Gold[Side], Kills[Side]);
         H.List(Deck[Side]);
+        for (const auto& Route : TowerRoutes)
+            if (const auto* Ref = TowerTargets[Side].Find(Route.Kind))
+                H(Route.Kind, Ref->Id, Ref->A, Ref->B);
+        if (HandMode)
+        {
+            for (int32 Id : Loadouts[Side].Ids) H(Id);
+            for (int32 Kind : TowerSets[Side].Kinds) H(Kind);
+            const auto& Hand = Hands[Side];
+            H(Hand.NextToken, Hand.Elapsed, Hand.TowerCredits, Hand.RecruitReady, Hand.Random.GetCurrentSeed(), Hand.Debt, Hand.HalfGold,
+              Hand.GoldRushEnd, Hand.FortuneEnd, Hand.FreeCount, Hand.FreeEnd, Hand.Doubles, Hand.Gifts.Num());
+            for (const auto& C : Hand.Gifts) H(C.Card, C.Level, C.Special);
+            H(RecentLosses[Side].Num());
+            for (const auto& F : RecentLosses[Side]) H(F.Card, F.Cell, F.Form, F.HandStars, F.Serial);
+            for (const auto& C : Hand.Slots) H(C.Token, C.Card, C.Level, C.Special);
+            H(Hand.Mines());
+            for (const auto& C : Hand.MineCards) H(C.Token);
+        }
         for (const auto& R : Reports[Side])
             H(R.Damage, R.Taken);
     }
@@ -78,18 +105,74 @@ uint32 FBattle::StateHash() const
     {
         H(T.Side, T.Terrain, T.Marker, T.Site, T.Card, T.Tower, T.Level, T.Income, T.HP, T.MaxHP, T.Timer,
           T.Cooldown, T.BuiltTick, T.Ruin, T.Count[0], T.Count[1]);
+        if (T.Count[NeutralSide]) H(NeutralSide, T.Count[NeutralSide]);
+        if (T.Site == ESite::Tower && T.TowerFocus.Kind != EAITarget::None)
+            H(T.TowerFocus.Kind, T.TowerFocus.Id, T.TowerFocus.Cell);
+        if (T.Site == ESite::Tower)
+        {
+            const auto& State = T.TowerState;
+            H(State.Souls, State.ReadyAt[0], State.ReadyAt[1], State.LaserStart, State.LaserAdvance,
+              State.AttackSpeed.Percent, State.AttackSpeed.Until);
+        }
+        if (T.TowerState.GMPlaced) H(T.TowerState.GMPlaced);
+        if (T.Garrisoned()) H(T.TowerState.GuardSerial);
+        if (T.TemporaryCamp()) H(T.CampRule, T.CampStars, T.CampRefreshedUntil);
         H.List(T.Occupants);
     }
     H(Army.Num());
     for (const auto& U : Army)
     {
+        if (HandMode) H(U.HandStars, U.RallyEnd, U.RallyPercent);
+        if (U.OnTower()) H(U.TowerBonus);
+        if (U.LeavingCamp) H(U.LeavingCamp, U.AI.Born);
         H(U.Serial, U.Side, U.Card, U.Form, U.Cell, U.Home, U.Next, U.Progress, U.HoldEdge, U.HP, U.Cooldown,
           U.Recovery, U.ChargeTicks, U.ShieldUntil, U.Ward.Amount, U.Ward.Maximum, U.Ward.Until,
           U.Burn.NextHit, U.Burn.Until, U.Poison.NextHit, U.Poison.Until, U.DiseaseUntil, U.DiseaseMul);
         H(U.StoneStart, U.StoneUntil, U.StoneReady);
+        const auto& D = U.TowerDebuffs;
+        H(D.RootUntil, D.FrogUntil, D.FrogMove, D.SlowUntil, D.SlowMul, D.AgeUntil, D.AgeMul);
+        H.List(D.AgeEnds);
+        for (int32 Slot = 1; Slot <= 6; ++Slot)
+            if (U.CastDuration[Slot]) H(Slot, U.CastDuration[Slot]);
+        if (U.GuardUntil || U.GuardReady)
+            H(U.GuardUntil, U.GuardReady);
+        if (U.Curse.Active(Tick))
+            H(U.Curse.Until, U.Curse.DefenseDown);
+        if (U.Raised()) H(U.RaisedAt, U.ExpiresAt, U.HandStars);
+        if (U.Side == NeutralSide) H(U.ExpiresAt, U.VoidBody);
+        if (U.Fear.Active(Tick))
+        {
+            H(U.Fear.Until, U.Fear.Chance);
+            if (HandMode) H(U.Fear.SourceSide);
+        }
+        if (Cards[U.Card].Knight.Enabled())
+        {
+            const auto& K = U.Knight;
+            H(K.ArmyReady, K.FearReady, K.PactReady, K.Cell, K.Victim, U.SkillSlot, K.Pacts.Num());
+            for (const auto& Stack : K.Pacts) H(Stack.Until, Stack.Attack);
+        }
+        if (Cards[U.Card].Necromancer.Enabled())
+            H(U.Necromancer.RaiseReady, U.Necromancer.CurseReady, U.Necromancer.BlastReady, U.Necromancer.KingReady,
+              U.Necromancer.Cell, U.SkillSlot);
+        if (U.KingSummoner != INDEX_NONE)
+            H(U.KingSummoner);
+        if (U.SpellPoison.Active(Tick))
+        {
+            H.Source(U.SpellPoison.Owner);
+            H(U.SpellPoison.NextHit, U.SpellPoison.Until);
+        }
         H(U.SwarmReady, U.CastingUntil, U.ReviveReady, U.Bats.Start, U.Bats.Next, U.Bats.Until, U.Bats.Damage);
         H.Source(U.Bats.Owner);
         H(U.SealReady, U.SealUntil, U.PossessedAt);
+        if (Cards[U.Card].Oni.Enabled())
+            H(U.Oni.BlinkReady, U.Oni.MaskReady, U.Oni.MaskUntil, U.Oni.Hits, U.Oni.Owner, U.Oni.Attack,
+              U.Oni.SplitReady, U.Oni.CloneUntil, U.Oni.BladeReady, U.Oni.BladeUntil);
+        if (U.BlocksHeal(Tick)) H(U.NoHealUntil);
+        if (U.Yomi.Stacks)
+        {
+            H.Source(U.Yomi.Owner);
+            H(U.Yomi.Stacks, U.Yomi.Next, U.Yomi.Until, U.Yomi.Damage, U.Yomi.CurseTicks);
+        }
         const auto& F = U.Frost;
         H(F.Entered, F.Left, F.NextFreeze, F.FrozenAt, F.Until, F.ChillUntil, F.ChillMove, F.ChillAttack);
         H.Source(U.Infection.Owner);
@@ -101,7 +184,7 @@ uint32 FBattle::StateHash() const
         for (const auto& B : U.SpellBurns)
         {
             H.Source(B.Owner);
-            H(B.NextHit, B.Until);
+            H(B.NextHit, B.Until, B.TowerPower);
         }
         H(U.Monk.Slot, U.Monk.Start, U.Angel.Slot, U.Angel.Start, U.Angel.Cell, U.Angel.Target, U.Angel.SwordUntil);
         H.List(U.Monk.Targets);
@@ -109,15 +192,21 @@ uint32 FBattle::StateHash() const
         for (int32 T : U.Angel.ReadyAt) H(T);
         const auto& S = U.AI;
         H(S.Born, S.Decisions, S.LastRule, S.Current, S.SelectedCell, S.Last, S.Revived, S.Fired,
-          S.Locked, S.Action, S.Until, S.Left, S.Order.Kind, S.Order.Slot, S.Order.Step, S.Order.Wait);
+          S.Locked, S.Action, S.Until, S.Left, S.Order.Kind, S.Order.Slot, S.Order.Step, S.Order.Wait, S.Order.Focused);
         H.Target(S.Selected);
         H.Target(S.Order.Target);
-        H(S.NextDecision, S.Plan.Kind, S.Plan.Slot, S.Plan.Step, S.Plan.Wait);
+        H(S.NextDecision, S.Plan.Kind, S.Plan.Slot, S.Plan.Step, S.Plan.Wait, S.Plan.Focused);
         H.Target(S.Plan.Target);
         H.List(S.Cooldowns);
     }
     H(Fallen.Num());
     for (const auto& F : Fallen) H(F.Side, F.Card, F.Cell, F.Home, F.Form, F.ReservedBy, F.PossessedAt);
+    if (HandMode)
+    {
+        for (const auto& F : Fallen) H(F.HandStars, F.Serial);
+        H(HandZones.Num());
+        for (const auto& Field : HandZones) H(Field.Effect, Field.Side, Field.Cell, Field.Start, Field.End, Field.Power);
+    }
     H.List(PendingRevives);
     for (const auto& B : Blizzards)
     {
@@ -132,8 +221,14 @@ uint32 FBattle::StateHash() const
     for (const auto& F : Fireballs)
         if (F.Contact > Tick) { H(3, F.TargetCell, F.Launch, F.Contact); H.Source(F.Owner); }
     for (const auto& M : Meteors)
-        if (M.Contact > Tick) { H(4, M.Cell, M.Launch, M.Contact); H.Source(M.Owner); }
+        if (M.Contact > Tick)
+        {
+            H(4, M.Cell, M.Launch, M.Contact);
+            H.Source(M.Owner);
+            if (M.BombDamage) H(6, M.BombDamage);
+        }
     for (const auto& F : HolyFields) { H(5, F.Cell, F.Start, F.End); H.Source(F.Owner); }
+    for (const auto& F : MortarFires) H(7, F.Source, F.Side, F.Cell, F.Start, F.End, F.Power);
     return H.Value;
 }
 }

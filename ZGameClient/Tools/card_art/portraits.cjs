@@ -4,12 +4,13 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const {execFileSync}=require('node:child_process');
 const sharp=require('sharp'), assert=require('node:assert/strict');
 const {rigs,poses}=require('./poses.cjs');
+const {idlePixels,idleGate}=require('../prepare_necromancer_frames.cjs');
 const project=path.resolve(__dirname,'../..'), output=path.join(project,'Content/B/card_hd');
 const root=path.resolve(project,'../../..');
 process.chdir(root);
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'zcard-'));
 const read=p=>JSON.parse(fs.readFileSync(p));
-const {units}=read(project+'/Content/B/config/Landscape.json');
+const {units,neutralUnits=[]}=read(project+'/Content/B/config/Landscape.json');
 const check=process.argv.includes('--check'), selection=process.argv.slice(2).filter(a=>a!=='--check');
 const demo='SrcTexture/demo/', char='SrcTexture/character2/';
 const art={
@@ -18,25 +19,15 @@ const art={
   1001:i=>char+'人族盾兵/idle_'+String(i).padStart(4,'0')+'.png',
   1002:i=>demo+'人族枪兵/approved_blade_sweep/idle/'+i+'.png',
   1006:i=>demo+'人族重装骑兵/animation_source_hd/idle/'+i+'.png',
-  2007:i=>char+'死亡骑士/idle_4x/hero_death_knight_'+String(i).padStart(4,'0')+'.png',
 };
-const cast={2001:'骷髅兵',2002:'丧尸',2003:'鬼魂',2004:'石像鬼',2005:'吸血鬼',2006:'死灵法师',
+const transparentIdle={2007:'死亡骑士','2007_v2':'黑暗统领',2010:'鬼武者','2010_v2':'黄泉将军',2011:'死神'};
+const cast={...transparentIdle,1008:'天使',2001:'骷髅兵',2002:'丧尸',2003:'鬼魂',2004:'石像鬼',2005:'吸血鬼',2006:'死灵法师','2006_v2':'死灵教主',
  '2001_v2':'骷髅勇士','2003_v2':'怨灵','2004_v2':'黑曜石石像鬼','2005_v2':'吸血鬼伯爵'};
 function take(id) {
-  if(id===1008) {
-    const dir=char+'天使/';
-    const clip=read(dir+'animation_source_registered/source.json').actions.idle;
-    return [dir+clip.source,clip.frames.map(f=>f.sourceFrame0)];
-  }
   if(id==='1008_v2')return [char+'炽天使/idle.mp4',[0,16,32,48,64,80]];
-  if(id==='2010_v2')return ['outputs/yomi-tier2-motion/idle/A_very_subtle_loopable_IDLE_fo_2026-12-07T10-11-19.mp4',[16,32,48,64,80,96]];
-  if(id===2010){
-    const t=read('outputs/oni-tier1-motion/round2/source-review.json').takes.idle;
-    return [t.sourceVideo,t.frames.map(v=>v.sourceFrame0)];
-  }
   const base=char+cast[id]+'/';
-  if(id===2006) return [base+'idle.mp4',[0,3,6,9,12,15,18,21,24,27,30,33,36,39]];
   const clip=read(base+'animation_source_registered/source.json').actions.idle;
+  if(clip.source)return [base+clip.source,clip.frames.map(f=>f.sourceFrame0)];
   return [clip.sourceVideo,clip.sourceFrames0];
 }
 function video(id) {
@@ -92,23 +83,14 @@ function angelMatte(data,w,h,advanced) {
 }
 function matte(id,data,w,h) {
   if(id===1008||id==='1008_v2')return angelMatte(data,w,h,id==='1008_v2');
-  // Film gates ignore the corner of the source slate. Each take has a fixed
-  // backing colour. Preserve the green fire inside the necromancer's silhouette.
-  const bg=[...data.subarray((100*w+20)*4,(100*w+20)*4+3)];
+  // Film gates ignore the corner of the source slate.
+  const bg=data.subarray((100*w+20)*4,(100*w+20)*4+3);
   for(let i=0;i<w*h;i++) {
     const p=i*4,x=i%w,y=Math.floor(i/w);
     if(x<(w<900?104:154)||x>w-70){data[p+3]=0;continue;}
     let r=data[p],g=data[p+1],b=data[p+2],a=1;
     if(id===2001) a=clamp((Math.max(r,g,b)-5)/17);
-    else if(id===2010 || id==='2010_v2') {
-      a=1-clamp((Math.min(g,b)-r-12)/112);
-      if(a<1){g=Math.min(g,r+12);b=Math.min(b,r+21);}
-    } else if(id===2006) {
-      const delta=Math.max(Math.abs(r-bg[0]),Math.abs(g-bg[1]),Math.abs(b-bg[2]));
-      const flame=(x<530&&y<278 || x>730&&y<402 || x>=530&&x<=730&&y>175&&y<310) && (r>93 || b>98 || g>186);
-      a=flame ? clamp((delta-8)/45) : 1-clamp((g-Math.max(r,b)-8)/45);
-      if(!flame&&a<1)g=Math.min(g,Math.max(r,b)+5);
-    } else if(id==='2001_v2' && y>=602) {
+    else if(id==='2001_v2' && y>=602) {
       a=1-clamp((g-Math.max(r,b)-4)/22);
       g=Math.min(g,Math.max(r,b)+4);
     } else {
@@ -134,8 +116,11 @@ function union(boxes){
 }
 const raw=(data,width,height)=>sharp(data,{raw:{width,height,channels:4}});
 async function frame(src,id) {
-  const {data,info:{width:w,height:h}}=await sharp(src).ensureAlpha().raw().toBuffer({resolveWithObject:true});
-  if(!art[id]&&!rigs[id])matte(id,data,w,h);
+  const necro=id===2006 || id==='2006_v2';
+  const image=necro?sharp(src).extract(idleGate).removeAlpha():sharp(src).ensureAlpha();
+  const {data:pixels,info:{width:w,height:h}}=await image.raw().toBuffer({resolveWithObject:true});
+  const data=necro?idlePixels(pixels,id==='2006_v2'):pixels;
+  if(!transparentIdle[id]&&!necro&&!art[id]&&!rigs[id])matte(id,data,w,h);
   // Triangular colour spill in the capture of the spear and mounted knight.
   if (id===1002 || id===1006 || id==='1002_v2') for(let p=0;p<data.length;p+=4) {
     const excess=Math.min(data[p],data[p+2])-data[p+1];
@@ -197,7 +182,7 @@ async function render(unit) {
 }
 
 (async()=>{
-  for(const unit of units) {
+  for(const unit of [...units,...neutralUnits]) {
     if(!selection.length || selection.includes(String(unit.id))) await render(unit);
     const advanced=unit.id+'_v2';
     if(selection.length && !selection.includes('advanced') && !selection.includes(advanced)) continue;

@@ -1,4 +1,5 @@
 #include "ZMageVisual.h"
+#include "ZHomeGate.h"
 
 namespace ZGame
 {
@@ -128,6 +129,55 @@ void FMagePaint::Aura(FVector Foot, float Scale, float Time, int32 Serial, bool 
     const float A = (Source ? .9f : .62f) + .09f * FMath::Sin(PI * Phase);
     Pages[R.Page].Plate(Foot - Y * (Width * .21875), X * Width, Y * (Width * .4375), R,
                         FLinearColor(1,1,1,A));
+}
+
+void FMagePaint::SpaceGate(FSurface& Gates, FVector Center, float Scale, int32 Age, bool White, bool Arrival) const
+{
+    const int32 Delay = Arrival ? HomeGate::ExitStart : 0, End = Arrival ? HomeGate::ExitEnd : 635;
+    if (Age < Delay || Age >= End) return;
+    const float Phase = float(Age - Delay) / (End - Delay);
+    // Grow to just inside the six adjacent centers. The lens reaches beyond the horizon.
+    const float Radius = Scale * HomeGate::Radius(Phase, Arrival);
+    // Each portal carries its own playback clock so the entire group shares one material.
+    const FLinearColor State(Phase, White ? 1.f : 0.f, Arrival ? 1.f : 0.f);
+    auto Corner = [&](float U, float V)
+    {
+        return Gates.Add(Center + (X * U + Y * V) * Radius, State, {U, V});
+    };
+    constexpr float Extent = 2.35f;
+    const int32 A = Corner(-Extent, Extent), B = Corner(-Extent, -Extent);
+    const int32 C = Corner(Extent, -Extent), D = Corner(Extent, Extent);
+    Gates.Face(A, C, B);
+    Gates.Face(A, D, C);
+
+    // The shader carries the dense dust. These nearer motes stretch along the tangent
+    // of the same curved flow, outside the horizon. No simulation RNG or emitter state.
+    const int32 Count = (Arrival ? 105 : 156) / (Mobile ? 2 : 1);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const float Seed = FMath::Frac(I * .5698403f);
+        const float Speed = .72f + FMath::Frac(I * .4142136f) * .83f;
+        const float Life = FMath::Frac(Phase * Speed + FMath::Frac(I * .754878f));
+        const float Energy = FMath::Sin(PI * Life) * FMath::Min(1.f, Radius / 68.f);
+        const float Travel = White || Arrival ? Life : 1 - Life;
+        const float Distance = (Arrival ? .94f : 1.39f) * Travel;
+        const float Twist = 1.12f * FMath::Loge(1 + 3.4f * Distance);
+        const float Angle = I * 2.399963f - Twist + (White ? Phase : -Phase) * .56f;
+        const float V = FMath::Sin(Angle), H = FMath::Cos(Angle);
+        const FVector Radial = X * H + Y * V;
+        const FVector Tangent = Y * H - X * V;
+        const float Size = .7f + Seed * Seed * 1.42f;
+        const FVector P = Center + Radial * (Radius * (1.025f + Distance));
+        const FVector Dir = (Radial - Tangent * ((1 + Distance) * 3.81f / (1 + 3.4f * Distance))).GetSafeNormal();
+        const FVector Normal = Y * Dir.Dot(X) - X * Dir.Dot(Y);
+        const FVector Along = Dir * (Scale * Size * (1.4f + 1.95f * Speed * Energy));
+        const FVector Across = Normal * (Scale * Size);
+        const FLinearColor Hue = White ? FLinearColor(.49f,.82f,1) :
+            FMath::Lerp(FLinearColor(.29f,.29f,1), FLinearColor(.98f,.63f,1), Seed);
+        Glow.Disc(P, Along, Across, Hue.CopyWithNewOpacity(.84f * Energy), FLinearColor::Transparent, 6);
+        if (Seed > .79f)
+            Glow.Disc(P, Along * 1.6, Across * 3.1, Hue.CopyWithNewOpacity(.27f * Energy), FLinearColor::Transparent, 8);
+    }
 }
 
 void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScale,

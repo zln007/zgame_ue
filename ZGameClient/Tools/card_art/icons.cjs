@@ -1,5 +1,5 @@
 // Vector masters in a 64-unit grid. Broad facets and counters are sized for the
-// smallest card sockets. Rasterise directly at 256, without a pixel-art source.
+// smallest card sockets. Rasterise each canvas directly from the vector paths.
 const fs=require('node:fs'),path=require('node:path'),sharp=require('sharp');
 const root=path.resolve(__dirname,'../../Content/B/card_hd/icons');
 const ink='#160f22', gold='#ffb333', white='#fff8d4', steel='#a9d8ec', purple='#b980ff';
@@ -22,6 +22,7 @@ const chevron=p('M20 7L32 1.5L44 7V11L32 5.5L20 11Z','#ffbe2c',1.5,'#79330f')
  +p('M32 5.5V3.5L44 9V11Z','#f08019',0);
 const bars=p('M1.5 4L17 6V10L5 8ZM7 11L17 12V16L11 15Z',gold,1.5,'#79330f')
  +p('M1.5 4L17 6V8ZM7 11L17 12V14Z','#ffed99',0);
+const boulder='M12 24L19 11L35 4L51 8L60 21L58 35L47 47L31 50L16 42L12 33Z';
 const icons={
  troop_advanced:bars+mirror(bars)+chevron+'<g transform="translate(0 7.5)">'+chevron+'</g>',
  cards:p('M4 17L31 7L47 47L19 57Z','#775da7',4)+p('M28 8L59 15L50 58L19 51Z','#ffcf64',4)
@@ -53,6 +54,17 @@ const icons={
  property_1:p('M32 57L10 36C-6 16 15 -2 32 15C49 -2 70 16 54 36Z','#ff384f',4)
     +p('M15 34Q47 49 55 20Q61 30 32 54Z','#b70033',0)+dot(19,20,5,'#ffe0ce'),
  property_2:sword('#fffef2','#7eb9e6'),
+ // A chipped stone in flight. Keep the silhouette and warm trails distinct at 16px.
+ attack_siege:p('M3.5 36L19 13L48 45L23 60L26 49L4 59L13 33Z',gold,3.5)
+    +p('M9 55L22 30L33 40Z',white,0)
+    +p(boulder,'#9eabbb',0)
+    +p('M12 24L19 11L35 4L51 8L35 18L23 18Z','#f5f0dc',0)
+    +p('M12 24L23 18L20 32L27 46L16 42L12 33Z','#cddae0',0)
+    +p('M51 8L60 21L58 35L47 47L42 35L48 24Z','#718199',0)
+    +p('M20 32L33 38L42 35L59 29L58 35L47 47L31 50L25 46Z','#48526b',0)
+    +p('M33 49L42 35L47 47Z','#343750',0)
+    +p('M51 8L45 19L39 20L35 29L36 17L42 15L45 7Z',ink,0)
+    +p('M16 40L22 37L27 28L26 39L21 44Z',ink,0)+p(boulder,'none',4),
  property_3:p('M32 17Q18 8 4 13V50Q18 46 32 56Q46 46 60 50V13Q46 8 32 17Z','#af6640',3)
     +p('M32 17Q21 7 10 8V42Q22 41 32 49Q42 41 54 42V8Q43 7 32 17Z',white,3)
     +p('M32 18V47M16 21L25 24M16 30L25 33M39 24L48 21M39 33L48 30','none',3,'#a75a25'),
@@ -79,10 +91,21 @@ for(const [i,[base,shade,light]] of [
   p('M32 18L46 32L32 46L18 32Z',base,0)+shine(24,22,7);
 (async()=>{
   fs.mkdirSync(root,{recursive:true});
-  for(const [key,shapes] of Object.entries(icons)){
+  const names=process.argv.slice(2).filter(n=>n!=='--check');
+  const keys=names.length?names:Object.keys(icons);
+  for(const key of keys){
+    if(!Object.hasOwn(icons,key))throw Error('Unknown icon: '+key);
     const height=key==='troop_advanced'?20:64;
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="256" height="'+(height*4)+'" viewBox="0 0 64 '+height+'" stroke-linejoin="round" stroke-linecap="round">'+shapes+'</svg>';
-    await sharp(Buffer.from(svg)).png().toFile(path.join(root,key+'.png'));
+    const targets=key==='attack_siege'
+      ? [[path.resolve(__dirname,'../../../../../SrcTexture/ui'),256],[root,137]]
+      : [[root,256]];
+    for(const [folder,size] of targets){
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+(height*size/64)+'" viewBox="0 0 64 '+height+'" stroke-linejoin="round" stroke-linecap="round">'+icons[key]+'</svg>';
+      const file=path.join(folder,key+'.png');
+      const png=await sharp(Buffer.from(svg)).png().toBuffer();
+      if(!process.argv.includes('--check'))fs.writeFileSync(file,png);
+      else if(!png.equals(fs.readFileSync(file)))throw Error('Out of date: '+file);
+    }
   }
-  console.log('Compiled',Object.keys(icons).length,'card icons');
+  console.log('Compiled',keys.length,'card icons');
 })();

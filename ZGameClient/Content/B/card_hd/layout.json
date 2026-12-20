@@ -355,71 +355,128 @@
   },
   "necromancer": {
     "path": "card_hd/2006",
-    "frames": 14,
+    "frames": 6,
     "width": 216,
-    "height": 233,
+    "height": 234,
     "center": 128,
-    "baseline": 244,
+    "baseline": 245,
     "overhang": 0,
     "footX": -0.5,
     "footWidth": 117,
     "contacts": []
   },
-  "death_knight/registered": {
+  "necromancer_v2": {
+    "path": "card_hd/2006_v2",
+    "frames": 6,
+    "width": 234,
+    "height": 229,
+    "center": 128,
+    "baseline": 243,
+    "overhang": 0,
+    "footX": -8.5,
+    "footWidth": 129,
+    "contacts": []
+  },
+  "death_knight": {
     "path": "card_hd/2007",
-    "frames": 11,
+    "frames": 6,
+    "width": 223,
+    "height": 232,
+    "center": 128.5,
+    "baseline": 244,
+    "overhang": 0,
+    "footX": -2,
+    "footWidth": 155,
+    "contacts": [
+      [
+        -62.5,
+        -2,
+        34
+      ],
+      [
+        -21.5,
+        -8,
+        32
+      ],
+      [
+        18,
+        0,
+        33
+      ],
+      [
+        60,
+        -4,
+        31
+      ]
+    ]
+  },
+  "death_knight_v2": {
+    "path": "card_hd/2007_v2",
+    "frames": 6,
     "width": 228,
     "height": 232,
     "center": 128,
     "baseline": 244,
     "overhang": 0,
-    "footX": 13,
-    "footWidth": 152,
+    "footX": 0,
+    "footWidth": 158,
     "contacts": [
       [
-        -44.5,
-        -5,
-        37
+        -61,
+        -2,
+        36
       ],
       [
-        -0.5,
-        -9,
-        33
+        -20,
+        -8,
+        34
       ],
       [
-        40.5,
+        20,
         0,
-        35
+        36
       ],
       [
-        76.5,
-        -11,
-        25
+        62,
+        -5,
+        34
       ]
     ]
   },
   "oni_samurai": {
     "path": "card_hd/2010",
     "frames": 6,
-    "width": 184,
-    "height": 232,
-    "center": 128,
-    "baseline": 244,
+    "width": 179,
+    "height": 233,
+    "center": 128.5,
+    "baseline": 245,
     "overhang": 0,
-    "footX": -1.5,
-    "footWidth": 119,
+    "footX": -4,
+    "footWidth": 139,
     "contacts": []
   },
   "oni_samurai_v2": {
     "path": "card_hd/2010_v2",
     "frames": 6,
-    "width": 197,
-    "height": 230,
-    "center": 127.5,
-    "baseline": 243,
+    "width": 232,
+    "height": 228,
+    "center": 128,
+    "baseline": 241,
+    "overhang": 1,
+    "footX": 10.5,
+    "footWidth": 141,
+    "contacts": []
+  },
+  "grim_reaper": {
+    "path": "card_hd/2011",
+    "frames": 6,
+    "width": 192,
+    "height": 232,
+    "center": 128,
+    "baseline": 244,
     "overhang": 0,
-    "footX": 6,
-    "footWidth": 117,
+    "footX": -10,
+    "footWidth": 76,
     "contacts": []
   }
 }

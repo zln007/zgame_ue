@@ -12,6 +12,7 @@ using namespace ZGame;
 void AZBattleHUD::CheckVampireFX()
 {
     const bool Advanced = !FParse::Param(FCommandLine::Get(), TEXT("ZBaseVampire"));
+    const bool AuraPreview = FParse::Param(FCommandLine::Get(), TEXT("ZBloodAura"));
     if (!TestStep)
     {
         const int32 Center = (Game.Rows / 2 - 1) * Game.Cols + Game.Cols * 7 / 10;
@@ -37,14 +38,32 @@ void AZBattleHUD::CheckVampireFX()
             Game.Cards[Card].Stars = 4;
             Game.Cards[Card].Speed = Game.Cards[Card].AdvancedSpec.Speed = 0;
         }
+        if (AuraPreview)
+        {
+            // Left to right: out of range, adjacent ally, source, adjacent enemy.
+            const int32 Guard = Game.Army[1].Card;
+            for (int32 Cell : {Center - 2, Center - 3})
+            {
+                Game.Tiles[Cell].Terrain = 0;
+                if (!Game.GMSpawn(0, Cell, Guard, false).IsEmpty() || Game.Army.Last().Cell != Cell)
+                {
+                    UE_LOG(LogTemp, Error, TEXT("Blood aura preview needs two extra open cells"));
+                    TestStep = INDEX_NONE;
+                    return;
+                }
+            }
+            Game.Army[0].SwarmReady = 10 * BattleTime::Hz;
+            if (FParse::Param(FCommandLine::Get(), TEXT("ZVampireHUD")))
+                SelectedSoldier = Game.Army[2].Serial;
+        }
         Table->March.Reset();
         Table->Scenic = !FParse::Param(FCommandLine::Get(), TEXT("ZVampireHUD"));
-        Table->Zoom = Mobile ? 2.25f : 2.7f;
-        const auto Mid = (Table->Centers[Center] + Table->Centers[Center-1]) * .5;
+        Table->Zoom = AuraPreview ? (Mobile ? 1.65f : 1.9f) : (Mobile ? 2.25f : 2.7f);
+        const auto Mid = (Table->Centers[Center] + Table->Centers[Center - (AuraPreview ? 3 : 1)]) * .5;
         Table->Pan = {Mid.Y, Mid.X + 55};
     }
     const int32 Frame = TestStep++ - 12;
-    if (Frame == 48 && Advanced)
+    if (Frame == 48 && Advanced && !AuraPreview)
     {
         Game.Army[0].HP = 1;
         Game.Cast(2, 1);
@@ -52,7 +71,8 @@ void AZBattleHUD::CheckVampireFX()
     SamplePreview(Frame);
     if (FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")) &&
         (Frame == 11 || Frame == 33 || Frame == 61 || Frame == 72))
-        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Vampire-%03d.png"), Frame), true, false);
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%03d.png"),
+            AuraPreview ? TEXT("BloodAura") : TEXT("Vampire"), Frame), true, false);
     if (Frame == 90)
         TestStep = INDEX_NONE;
 }
@@ -80,6 +100,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
         for (int32 S : {0, 1})
         {
             G.Programs[S].Reset();
+            G.Programs[S].Add(1001); // First-tick basic hits for drain and lethal damage.
             G.Tiles[G.Castle[S]].Cooldown = 30;
         }
         for (auto& C : G.Cards)
@@ -124,6 +145,57 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     G.Step();
     TestEqual(TEXT("Aura does not stack"), G.BloodAura(G.Army[0]), .15f, .001f);
     TestTrue(TEXT("Ally drains on normal attack"), G.Army[0].HP > 50);
+
+    for (bool Advanced : {false, true})
+    {
+        Reset(3);
+        Add(Bat, 0, 0, Advanced).SwarmReady = 100;
+        TestEqual(TEXT("Six neighbors at the center"), G.Tiles[At].Adjacent.Num(), 6);
+        for (int32 Cell : G.Tiles[At].Adjacent)
+        {
+            const auto& Ally = Add(Guard, 0, Cell - At);
+            TestEqual(TEXT("Every adjacent ally receives lifesteal at full HP"), G.BloodAura(Ally), .15f, .001f);
+        }
+        TestEqual(TEXT("No second ring"), G.BloodAura(Add(Guard, 0, 2)), 0.f);
+        TestEqual(TEXT("No enemy aura"), G.BloodAura(Add(Guard, 1, 1)), 0.f);
+        G.Programs[0].FindChecked(1001).Rules.Add({1, {2}, {}, {{13}}, {}, {{4}}});
+        FUnitBrain(G, G.Army[1]).Decide();
+        TestEqual(TEXT("AI detects the adjacent benefit"), G.Army[1].AI.LastRule, 1);
+        G.Army[0].HP = 0;
+        TestEqual(TEXT("Dead source stops granting lifesteal immediately"), G.BloodAura(G.Army[1]), 0.f);
+        FUnitBrain(G, G.Army[1]).Decide();
+        TestEqual(TEXT("AI clears the benefit with the aura"), G.Army[1].AI.LastRule, 0);
+    }
+
+    Reset(3);
+    Add(Guard, 0).Cooldown = 0;
+    G.Army[0].HP = 50;
+    Add(Bat, 0, -1).HandStars = 2;
+    TestEqual(TEXT("Locked per-soldier aura"), G.BloodAura(G.Army[0]), 0.f);
+    G.Army[1].HandStars = 3;
+    Add(Guard, 1).HP = 100;
+    G.Step();
+    const float Lost = 100.f - G.Army[2].HP;
+    TestTrue(TEXT("Neighbor heals for 15% of actual basic attack damage"),
+        Lost > 0 && FMath::IsNearlyEqual(G.Army[0].HP, 50.f + Lost * .15f, .001f));
+    Add(Bat, 0);
+    TestEqual(TEXT("Same-cell and adjacent auras do not stack"), G.BloodAura(G.Army[0]), .15f, .001f);
+    G.Army.Last().HP = 0;
+    TestEqual(TEXT("Remaining adjacent source still applies"), G.BloodAura(G.Army[0]), .15f, .001f);
+
+    Reset(3);
+    Add(Bat, 0);
+    auto& Walker = Add(Guard, 0, 1);
+    G.Cards[Guard].Speed = 1;
+    Walker.Next = At + 2;
+    Walker.Progress = .99f;
+    TestEqual(TEXT("Reservation does not remove aura early"), G.BloodAura(Walker), .15f, .001f);
+    G.Step();
+    TestTrue(TEXT("Leaving the last aura removes it on arrival"), Walker.Cell == At + 2 && !G.BloodAura(Walker));
+    Walker.Next = At + 1;
+    Walker.Progress = .99f;
+    G.Step();
+    TestTrue(TEXT("Re-entering restores aura on arrival"), Walker.Cell == At + 1 && G.BloodAura(Walker) > 0);
 
     for (bool Advanced : {false, true})
     {

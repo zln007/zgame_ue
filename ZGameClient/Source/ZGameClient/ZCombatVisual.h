@@ -38,6 +38,13 @@ struct FHitVisual
     float BuildingShake() const;
 };
 
+struct FGraveVisual
+{
+    static constexpr int32 DurationMs = 20000;
+    float Remaining = 0, Opacity = 0;
+    static FGraveVisual Sample(const FFallenUnit& Fallen, int32 NowMs);
+};
+
 struct FDeathShard
 {
     FIntRect Crop;

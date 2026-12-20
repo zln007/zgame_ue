@@ -1,4 +1,5 @@
 #include "ZMarch.h"
+#include "ZCampGate.h"
 
 namespace ZGame
 {
@@ -20,8 +21,11 @@ float StrideLength(const FCard& Card, const FSoldier& U)
     case 1002: // Pikeman
         return 34.f;
     case 1006: // Cavalry
-    case 2007: // Death knight
         return 80.f;
+    case 2007:
+        // Planted fore / hind sweeps in the two registered 700 ms gallops.
+        // Base: 15.1 units over 205 ms. Advanced: 12.1 units over 150 ms.
+        return U.Form == EUnitForm::Advanced ? 56.f : 52.f;
     case 2002:
         return Card.Motion(U.Side, U.Form) ? 78.f : 36.f;
     case 1005:
@@ -91,6 +95,8 @@ float FRunHeights::Offset(float Phase, int32 Index, const TArray<int32>& Ends) c
 void FMarch::Reset()
 {
     Tick = INDEX_NONE;
+    BySerial.Reset();
+    CannonFeet.Reset();
     Poses.Reset();
     Previous.Reset();
 }
@@ -122,22 +128,23 @@ float FAngelStance::Drop(int32 ClockMs) const
     return FMath::Max(0.f, Down - Up);
 }
 
-void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
+void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeView View)
 {
     const bool SameTick = Tick == G.Tick;
     const bool NewStep = Tick >= 0 && Tick + 1 == G.Tick;
     if (SameTick && Poses.Num() == G.Army.Num())
         return;
     Swap(Previous, Poses);
-    BySerial.Reset();
-    if (SameTick || Tick + 1 == G.Tick)
-        for (int32 I = 0; I < Previous.Num(); ++I)
-            if (Previous[I].Serial != INDEX_NONE)
-                BySerial.Add(Previous[I].Serial, I);
+    // Engage indexed the last completed poses by serial. A replay seek drops that history.
+    if (!SameTick && Tick + 1 != G.Tick) // Countdown poses also advance on negative ticks.
+    {
+        BySerial.Reset();
+        CannonFeet.Reset();
+    }
     Tick = G.Tick;
     Poses.Reset(G.Army.Num());
     Slots.Reset();
-    Slots.AddZeroed(G.Tiles.Num() * 2);
+    Slots.AddZeroed(G.Tiles.Num() * CombatSides);
 
     // Keep all existing reservations first, including a moving unit's destination.
     // Deaths and array compaction cannot reorder the other soldiers in a cell.
@@ -148,35 +155,68 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
         P.From = U.Cell;
         P.To = U.Next;
         P.Holding = U.HoldEdge && P.OnEdge();
+        P.CampEdge = U.LeavingCamp && P.OnEdge();
         const auto* Index = BySerial.Find(U.Serial);
         const auto* Old = Index && U.TeleportedAt != G.Tick && U.PossessedAt != G.Tick ? &Previous[*Index] : nullptr;
+        // Preserve the rendered takeoff point even for a blink in the middle of a stride.
+        // A replay can start between release and landing, with no previous pose to sample.
+        if (U.TeleportedAt >= 0 && G.Cards[U.Card].Oni.Enabled())
+        {
+            const auto* Warp = G.Teleports.FindByPredicate([&](const FTeleport& W)
+                { return W.BlinkSlot >= 0 && W.Target == U.Serial && W.Tick == U.TeleportedAt && W.To == U.Cell; });
+            if (Warp)
+            {
+                P.BlinkTick = Warp->Tick;
+                if (Old && Old->BlinkTick == P.BlinkTick)
+                    P.BlinkFrom = Old->BlinkFrom;
+                else if (Index && NewStep && Warp->Tick == G.Tick)
+                    P.BlinkFrom = Previous[*Index].Foot(Centers, U, 1.f, false);
+                else
+                {
+                    FMarchPose Start;
+                    Start.From = Warp->From;
+                    Start.To = Warp->Next;
+                    Start.Slot = Start.Destination = Warp->BlinkSlot;
+                    Start.Begin = Start.End = Warp->Progress;
+                    P.BlinkFrom = Start.Foot(Centers, U, 0.f, false);
+                }
+            }
+        }
         // An arrival pose spans exactly one tick. Reusing a completed leg would mask idle and attack forever.
         const bool Arrived = Old && Old->To == U.Cell && Old->End < 1 && U.Next < 0;
         P.Mirrored = Old ? Old->Mirrored : U.Side == 1;
         P.AttackMirrored = Old ? Old->AttackMirrored : P.Mirrored;
         // Stagger identical units without consuming simulation randomness.
         P.Phase = Old ? Old->RunPhase(1) : FMath::Frac(FMath::Max(0, U.Serial) * .618034f);
-        // A new serial with a home is a successful production, not a timer or a GM placement.
-        // Do not replay arrivals when opening a battle midway through a match.
-        if (!Old && NewStep && U.Serial != INDEX_NONE && U.Home != INDEX_NONE && !U.AI.Revived)
+        // Show real recruits and card deployments only, never GM, resurrection or possession.
+        const bool FromCard = U.HandStars >= 0 && U.ConvertedAt < 0 && U.SummonedAt < 0 && U.PossessedAt < 0 && U.TeleportedAt < 0;
+        // A teleport invalidates the walking leg (Old), but the serial is already on the board.
+        // Never send that unit back through the doorway when starting a new leg.
+        if (!Index && NewStep && U.Serial != INDEX_NONE && (U.Home != INDEX_NONE || FromCard) && !U.AI.Revived)
             P.SpawnTick = G.Tick;
         if (Old)
         {
-            if (Old->SpawnAgeMs(G.Tick * BattleTime::Ms) < FMarchPose::SpawnDurationMs)
+            if (Old->From == U.Cell || Arrived)
+                P.Melee = Old->Melee;
+            if (Old->SpawnTick != INDEX_NONE)
             {
-                P.SpawnTick = Old->SpawnTick;
-                P.SpawnPoint = Old->SpawnPoint;
+                const int32 Id = U.Home != INDEX_NONE || U.SpawnCamp != INDEX_NONE ? G.Cards[U.Card].Id : INDEX_NONE;
+                if (Old->SpawnAgeMs(G.Tick * BattleTime::Ms) < CampArrivalDuration(Id))
+                {
+                    P.SpawnTick = Old->SpawnTick;
+                    P.SpawnPoint = Old->SpawnPoint;
+                }
             }
             if (Old->To == U.Cell)
                 P.Slot = Old->Destination;
             else if (Old->From == U.Cell)
                 P.Slot = Old->Slot;
             if (P.Slot >= 0)
-                Slots[2 * U.Cell + U.Side] |= 1 << P.Slot;
+                Slots[CombatSides * U.Cell + U.Side] |= 1 << P.Slot;
             if (U.Next >= 0 && Old->To == U.Next)
             {
                 P.Destination = Old->Destination;
-                Slots[2 * U.Next + U.Side] |= 1 << P.Destination;
+                Slots[CombatSides * U.Next + U.Side] |= 1 << P.Destination;
             }
             // GM can add soldiers between two renders, even while paused.
             if (SameTick)
@@ -189,11 +229,19 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
         {
             // Finish the step during the route decision interval. No idle pose between two legs.
             P.From = Old->From;
+            P.CampEdge = Old->CampEdge;
             P.To = U.Cell;
             P.Destination = P.Slot;
             P.Slot = Old->Slot;
             P.Begin = Old->End;
             P.End = 1;
+        }
+        else if (P.CampEdge)
+        {
+            // The simulation owns the first edge, including pauses and speed changes.
+            P.Begin = Old && Old->To == U.Next ? Old->End : U.Progress;
+            P.End = U.Progress;
+            P.Holding = P.Begin == P.End;
         }
         else if (P.OnEdge())
         {
@@ -234,12 +282,34 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
         const auto& U = G.Army[I];
         const int32 Side = U.Side;
         if (P.Slot < 0)
-            P.Slot = Claim(Slots[P.From * 2 + Side], 0);
+            P.Slot = Claim(Slots[P.From * CombatSides + Side], 0);
         if (P.OnEdge() && P.Destination < 0)
-            P.Destination = Claim(Slots[P.To * 2 + Side], P.Slot < 5 ? P.Slot : 0);
+            P.Destination = Claim(Slots[P.To * CombatSides + Side], P.Slot < 5 ? P.Slot : 0);
         if (P.SpawnTick != INDEX_NONE && P.SpawnTick == G.Tick && !SameTick)
             P.SpawnPoint = P.Foot(Centers, U, 0, G.Cards[U.Card].Flying);
-
+    }
+    Engage(G, Centers, View);
+    // Sample the same moving foot as the sprite at contact, even if no render occurs
+    // on that tick. Leave the blast on the paving as the soldier walks away.
+    const int32 NowMs = Tick * BattleTime::Ms;
+    for (auto It = CannonFeet.CreateIterator(); It; ++It)
+        if (NowMs >= It.Key().Y + CannonFadeMs) It.RemoveCurrent();
+    for (const auto& Cue : G.TowerCues)
+    {
+        if (Cue.TowerId / 100 != 2 || Cue.TowerId >= 240 || Cue.Target < 0) continue;
+        const int32 Contact = Cue.StartMs + Cue.FlightMs();
+        const FIntPoint Key(Cue.Target, Contact);
+        if (Contact >= NowMs + BattleTime::Ms || Contact + CannonFadeMs <= NowMs || CannonFeet.Contains(Key)) continue;
+        if (const auto* I = BySerial.Find(Cue.Target))
+        {
+            const float Alpha = FMath::Max(0, Contact - NowMs) / float(BattleTime::Ms);
+            CannonFeet.Add(Key, Poses[*I].Foot(Centers, G.Army[*I], Alpha, false));
+        }
+    }
+    for (int32 I = 0; I < Poses.Num(); ++I)
+    {
+        auto& P = Poses[I];
+        const auto& U = G.Army[I];
         if (P.Moving())
         {
             // Measure the same foot path as the renderer, including both formation slots.
@@ -249,10 +319,37 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers)
             if (FMath::Abs(Delta.Y) > .08 * Distance)
                 P.Mirrored = Delta.Y < 0;
             const auto& Card = G.Cards[U.Card];
-            if (!Card.Flying)
+            if (Card.Id == 2007 && Distance > UE_SMALL_NUMBER)
+            {
+                // The cels are side-on. Follow horizontal travel on diagonals,
+                // retaining a cadence for movement straight into the screen.
+                const double Across = FMath::Max(FMath::Abs(Delta.Y), Distance * .6);
+                const float Scale = P.Size() * FMath::Max(View.UnitScale, .01f);
+                P.Cycles = Across / (Scale * StrideLength(Card, U));
+                P.HoofStride = Delta.Y / (P.Cycles * Scale);
+            }
+            else if (!Card.Flying)
                 P.Cycles = Distance / (P.Size() * StrideLength(Card, U));
         }
     }
+}
+
+float FMarchPose::HoofOffset(float AtPhase, int32 Index, const TArray<int32>& Ends) const
+{
+    if (!HoofStride || Index == GatheredPose || !Ends.IsValidIndex(Index) || Ends.Last() <= 0)
+        return 0.f;
+    // Register each drawing at its exposure centre. Counter the motion within
+    // this exposure only, never accumulating offsets across cuts or turns.
+    const int32 Start = Index ? Ends[Index - 1] : 0;
+    const float Center = (Start + Ends[Index]) * .5f / Ends.Last();
+    return FMath::Clamp((Center - AtPhase) * HoofStride, -3.25f, 3.25f);
+}
+
+FVector FMarchPose::StandingOffset(int32 Side, int32 Slot)
+{
+    const auto& Offset = Formation[Slot >= 0 && Slot < UE_ARRAY_COUNT(Formation) ? Slot : 0];
+    if (Side == NeutralSide) return FVector(Offset.Y + 6, Offset.X - Formation[0].X, 2);
+    return FVector(Offset.Y - 6, Side ? Offset.X : -Offset.X, 2);
 }
 
 FVector FMarchPose::Foot(const TArray<FVector>& Centers, const FSoldier& Unit, float Alpha, bool Flying) const
@@ -260,8 +357,8 @@ FVector FMarchPose::Foot(const TArray<FVector>& Centers, const FSoldier& Unit, f
     const double Progress = FMath::Lerp(Begin, End, Alpha);
     const auto& Start = Centers[From];
     const auto& Goal = OnEdge() ? Centers[To] : Start;
-    const FVector2D Offset = OnEdge() ? FMath::Lerp(Formation[Slot], Formation[Destination], Progress) : Formation[Slot];
-    const FVector Shift(Offset.Y - 6, Unit.Side ? Offset.X : -Offset.X, 2);
+    const FVector Offset = StandingOffset(Unit.Side, Slot);
+    const FVector Shift = OnEdge() ? FMath::Lerp(Offset, StandingOffset(Unit.Side, Destination), Progress) : Offset;
     auto P = FMath::Lerp(Start, Goal, Progress);
     if (OnEdge() && !Flying)
     {
@@ -272,6 +369,7 @@ FVector FMarchPose::Foot(const TArray<FVector>& Centers, const FSoldier& Unit, f
         const double Rise = Goal.Z > Start.Z ? FMath::SmoothStep(.10, .50, Step) : FMath::SmoothStep(.50, .90, Step);
         P.Z = FMath::Lerp(Start.Z, Goal.Z, Rise);
     }
-    return P + Shift;
+    const int32 Ms = Melee.ClockMs + (Melee.Frozen ? 0 : FMath::RoundToInt(Alpha * BattleTime::Ms));
+    return P + Shift + Melee.Offset(Ms) * (1. - Progress);
 }
 }

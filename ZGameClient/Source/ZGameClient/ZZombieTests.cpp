@@ -19,6 +19,8 @@ void AZBattleHUD::CheckInfectionFX()
     {
         Speed = 0;
         Game.Auto = false;
+        Game.RedAuto = false;
+        if (Turn) Game.Loadouts[0] = {{8, 9, 10, 11}};
         Game.Gold[1] = Game.Tick = 0;
         Game.Army.Reset();
         for (int32 Castle : Game.Castle)
@@ -89,7 +91,9 @@ void AZBattleHUD::CheckInfectionFX()
                        !Game.Army[2].Poison.Active(Game.Tick))
                  : Bite ? (Game.Army.Num() != 3 || Game.Army[1].Infection.Active(Game.Tick) || !Game.Army[1].Diseased(Game.Tick))
                  : (Game.Army.Num() != 2 || Game.Army[0].Infection.Active(Game.Tick) ||
-                    !FMath::IsNearlyEqual(Game.Army[0].HP, 160.f - 4 * 13.2f, .001f) || Game.Army[1].HP != 160))
+                    !FMath::IsNearlyEqual(Game.Army[0].HP, Game.MaxHP(Game.Army[0]) - 4 *
+                        Game.Cards.FindByPredicate([](const FCard& C) { return C.Id == 2002; })->Zombie.Damage(Game.MaxHP(Game.Army[0])), .001f) ||
+                    Game.Army[1].HP != Game.MaxHP(Game.Army[1])))
             UE_LOG(LogTemp, Error, TEXT("Infection preview expiry or damage mismatch"));
         UE_LOG(LogTemp, Display, TEXT("Infection preview complete, compact %d"), Mobile);
         TestStep = INDEX_NONE;
@@ -107,10 +111,16 @@ bool FZZombieTest::RunTest(const FString&)
     const int32 Z = Find(2002), Man = Find(1001), Monk = Find(1004);
     if (Z < 0 || Man < 0 || Monk < 0)
         return false;
+    for (auto& Side : G.Programs)
+        Side.Add(1001); // Isolate on-hit status icons and immediate retaliation.
     int32 Cell;
-    auto Reset = [&](int32 Stars)
+    auto Reset = [&](int32 Stars, int32 PartySide = INDEX_NONE, bool Hand = true)
     {
-        G.Start(G.MapFor(false), 312);
+        G.Loadouts[0] = G.Loadouts[1] = {};
+        if (PartySide >= 0) G.Loadouts[PartySide] = {{8, 9, 10, 11}};
+        G.Start(G.MapFor(false), 312, Hand);
+        if (PartySide >= 0) G.Hands[PartySide] = {}; // No zombie card grants a zero-star conversion.
+        G.RedAuto = false;
         G.Tick = G.Gold[1] = 0;
         Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
         for (auto& T : G.Tiles)
@@ -131,32 +141,38 @@ bool FZZombieTest::RunTest(const FString&)
     };
     auto Through = [&](int32 Stop) { while (G.Tick < Stop && G.Winner == -2) G.Step(); };
     constexpr int32 Second = BattleTime::Hz;
+    const auto& Rules = G.Cards[Z].Zombie;
     for (int32 Stars = 1; Stars <= 4; ++Stars)
     {
         Reset(Stars);
         Add(Z, 0).Cooldown = 0;
         Add(Man, 1).Cooldown = 0;
-        TestEqual(TEXT("1001 applies once"), G.Army[0].HP, 220.f, .001f);
+        const float Life = G.MaxHP(G.Army[0]);
+        const float VictimLife = G.MaxHP(G.Army[1]);
+        const float AfterBite = VictimLife - FMath::Max(1.f, G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1]));
+        const float Pulse = Rules.Damage(VictimLife);
+        const bool Disease = Stars >= Rules.DiseaseSlot;
+        const float Attack = G.EffectiveAttack(G.Army[1]) * (Disease ? Rules.AttackMul : 1);
+        TestEqual(TEXT("1001 applies once"), G.Army[0].HP, Life, .001f);
         G.Step();
         const auto& Target = G.Army[1];
-        const float Armor = Stars >= 2 ? 1.1f : 1.f;
-        const float Attack = Stars >= 3 ? 6.4f : 8.f;
-        TestEqual(TEXT("1004 and 1061 affect retaliation"), G.Army[0].HP, 220 - Attack + Armor, .001f);
+        TestEqual(TEXT("1004 and 1061 affect retaliation"), G.Army[0].HP, Life - FMath::Max(1.f, Attack - G.Armor(G.Army[0])), .001f);
         TestTrue(TEXT("1021 at every star and 1061 from three stars"),
-            Target.HP == 149 && Target.Infection.Until == 1 + 3 * Second && Target.Diseased(1) == (Stars >= 3) &&
-            G.BuffIcons(Target).Contains(&G.Buffs[105]) && G.BuffIcons(Target).Contains(&G.Buffs[107]) == (Stars >= 3));
+            Target.HP == AfterBite && Target.Infection.Until == 1 + Rules.InfectTicks && Target.Diseased(1) == Disease &&
+            G.BuffIcons(Target).Contains(&G.Buffs[105]) && G.BuffIcons(Target).Contains(&G.Buffs[107]) == Disease);
         G.Army[0].HP = 190;
         G.Army[0].Cooldown = G.Army[1].Cooldown = 30;
         Through(Second);
-        TestEqual(TEXT("1062 first full second"), G.Army[0].HP, Stars == 4 ? 206.f : 190.f, .001f);
-        TestEqual(TEXT("No early pulse"), Target.HP, 149.f);
+        const float Regen = Rules.Regeneration(Stars, Life);
+        TestEqual(TEXT("1062 first full second"), G.Army[0].HP, FMath::Min(Life, 190.f + Regen), .001f);
+        TestEqual(TEXT("No early pulse"), Target.HP, AfterBite);
         Through(1 + Second);
-        TestEqual(TEXT("105 ignores armor"), Target.HP, 135.8f, .001f);
-        Through(1 + 3 * Second);
-        TestEqual(TEXT("All three ticks and no self-refresh"), Target.HP, 109.4f, .001f);
+        TestEqual(TEXT("105 ignores armor"), Target.HP, AfterBite - Pulse, .001f);
+        Through(1 + Rules.InfectTicks);
+        TestEqual(TEXT("All ticks and no self-refresh"), Target.HP, AfterBite - Pulse * (Rules.InfectTicks / Second), .001f);
         TestTrue(TEXT("Separate expiration and healing cap"), !Target.Infection.Active(G.Tick) &&
-            G.Army[0].HP == (Stars == 4 ? 220 : 190) && Target.Diseased(5 * Second) == (Stars >= 3) &&
-            !Target.Diseased(1 + 5 * Second));
+            FMath::IsNearlyEqual(G.Army[0].HP, FMath::Min(Life, 190.f + Regen * (G.Tick / Second)), .001f) &&
+            Target.Diseased(Rules.DiseaseTicks) == Disease && !Target.Diseased(1 + Rules.DiseaseTicks));
     }
     Reset(4);
     Add(Z, 0).Cooldown = 0;
@@ -173,13 +189,13 @@ bool FZZombieTest::RunTest(const FString&)
     G.Step();
     G.Army[0].Cooldown = 30;
     TestTrue(TEXT("Refresh keeps the original cadence"), G.Army[1].Infection.NextHit == FirstPulse &&
-        G.Army[1].Infection.Until == G.Tick + 3 * Second && G.Army[1].DiseaseUntil == G.Tick + 5 * Second);
+        G.Army[1].Infection.Until == G.Tick + Rules.InfectTicks && G.Army[1].DiseaseUntil == G.Tick + Rules.DiseaseTicks);
     G.Army[1].ShieldUntil = FirstPulse + 1;
     const float Before = G.Army[1].HP;
     Through(FirstPulse);
     TestEqual(TEXT("Invincibility absorbs pulse"), G.Army[1].HP, Before);
     Through(FirstPulse + Second);
-    TestEqual(TEXT("One pulse after shield"), G.Army[1].HP, Before - 13.2f, .001f);
+    TestEqual(TEXT("One pulse after shield"), G.Army[1].HP, Before - Rules.Damage(G.MaxHP(G.Army[1])), .001f);
 
     Reset(4);
     Add(Z, 0, 0, true).HP = 500;
@@ -192,29 +208,55 @@ bool FZZombieTest::RunTest(const FString&)
     TestTrue(TEXT("1039 affects only enemies in source tile and six neighbors"),
         G.Army[2].Infection.Active(G.Tick) && G.Army[3].Infection.Active(G.Tick) && !G.Army[3].Diseased(G.Tick) &&
         !G.Army[4].Infection.Active(G.Tick) && !G.Army[5].Infection.Active(G.Tick));
-    TestEqual(TEXT("Overlapping kings share one pulse"), G.Army[3].HP, 146.8f, .001f);
-    TestEqual(TEXT("King regenerates from enhanced max HP"), G.Army[0].HP, 532.5f, .001f);
+    const float MaxHP = G.MaxHP(G.Army[3]);
+    TestEqual(TEXT("Overlapping kings share one pulse"), G.Army[3].HP, MaxHP - Rules.Damage(MaxHP), .001f);
+    TestEqual(TEXT("King regenerates from enhanced max HP"), G.Army[0].HP, 500.f + Rules.Regeneration(4, G.MaxHP(G.Army[0])), .001f);
     G.Army[3].Cell = Cell + 2;
-    Through(4 * Second);
-    TestTrue(TEXT("Three-second tail"), G.Army[3].Infection.Active(G.Tick) && G.Army[3].Infection.AuraAt == 1 + Second);
+    Through(Second + G.Cards[Z].AdvancedSpec.Zombie.AuraTicks);
+    TestTrue(TEXT("Configured aura tail"), G.Army[3].Infection.Active(G.Tick) && G.Army[3].Infection.AuraAt == 1 + Second);
     G.Step();
     TestTrue(TEXT("Independent aura expiration"), !G.Army[3].Infection.Active(G.Tick) && G.Army[2].Infection.Active(G.Tick));
 
-    Reset(4);
+    Reset(4, 1);
     G.Cards[Monk].Stars = 3;
     Add(Z, 1).Cooldown = 0;
     Add(Man, 0);
     Add(Monk, 0, 1);
     Through(1 + G.Cards[Monk].Monk.ReleaseTicks);
     TestTrue(TEXT("Holy heal cleanses only infection"), !G.Army[1].Infection.Active(G.Tick) &&
-        G.Army[1].Diseased(G.Tick) && G.Army[1].HP == 160 && G.BuffIcons(G.Army[1]).Num() == 1);
+        G.Army[1].Diseased(G.Tick) && G.Army[1].HP == G.MaxHP(G.Army[1]) && G.BuffIcons(G.Army[1]).Num() == 1);
     G.Army[1].HP = 1;
     G.Army[1].Burn = {G.Tick + 1, G.Tick + 3};
     G.Step();
     TestTrue(TEXT("Disease after cleansing cannot trigger a conversion or consume remains"),
         G.Deaths.Num() == 1 && G.Deaths[0].ConvertedSerial == INDEX_NONE && G.Fallen.Num() == 1);
 
-    Reset(4);
+    for (int32 Side : {int32(INDEX_NONE), 1, 0})
+    {
+        // No card, victim's card, or a saved loadout in a building battle.
+        Reset(4, Side, Side != 0);
+        Add(Z, 0).Cooldown = 0;
+        Add(Man, 1).HP = 12;
+        G.Step();
+        G.Army[0].Cooldown = 30;
+        TestTrue(TEXT("Infection still damages without a complete set"), G.Army[1].Infection.Active(G.Tick));
+        Through(1 + Second);
+        TestTrue(TEXT("Only the infecting side's full set can convert"),
+            G.Army.Num() == 1 && G.Kills[0] == 1 && G.Fallen.Num() == 1 &&
+            G.Deaths.Num() == 1 && G.Deaths[0].ConvertedSerial == INDEX_NONE);
+    }
+    Reset(4, 0);
+    Add(Z, 0).Cooldown = 0;
+    Add(Man, 1);
+    G.Step();
+    G.Army[0].Cooldown = 30;
+    Through(1 + 3 * Second);
+    G.Army[1].HP = 1;
+    G.Army[1].Burn = {G.Tick + 1, G.Tick + 3};
+    G.Step();
+    TestTrue(TEXT("Expired infection leaves an ordinary corpse"), G.Fallen.Num() == 1 && G.Army.Num() == 1);
+
+    Reset(4, 1);
     Add(Z, 1, 0, true);
     Add(Man, 0, 1).HP = 32;
     G.Step();
@@ -222,11 +264,11 @@ bool FZZombieTest::RunTest(const FString&)
     Through(1 + 3 * Second);
     TestTrue(TEXT("Final tick after source death converts once and removes the corpse"),
         G.Army.Num() == 1 && G.Army[0].Card == Z && G.Army[0].Side == 1 && G.Army[0].Cell == Cell + 1 &&
-        G.Army[0].Form == EUnitForm::Base && G.Army[0].Home == INDEX_NONE && G.Army[0].HP == 220 &&
+        G.Army[0].Form == EUnitForm::Base && G.Army[0].Home == INDEX_NONE && G.Army[0].HandStars == 0 && G.Army[0].HP == G.MaxHP(G.Army[0]) &&
         !G.Army[0].Infection.Active(G.Tick) && G.Fallen.IsEmpty() && G.Kills[1] == 1 &&
         FMath::IsNearlyEqual(G.Reports[1][Z].Damage, 32.f));
 
-    Reset(4);
+    Reset(4, 0);
     for (int32 N = 0; N < 5; ++N)
         Add(Z, 0).Cooldown = 0;
     Add(Man, 1).HP = 1;
@@ -239,7 +281,7 @@ bool FZZombieTest::RunTest(const FString&)
         G.Deaths[0].ContactMs == G.Impacts[0].ContactMs());
     TestTrue(TEXT("Ordinary placement still respects the cap"), Add(Man, 0).Cell != Cell);
 
-    Reset(4);
+    Reset(4, 0);
     Add(Z, 0, 0, true);
     Add(Man, 1, 1).HP = 1;
     G.Step();
@@ -249,7 +291,7 @@ bool FZZombieTest::RunTest(const FString&)
         G.Army.Num() == 2 && G.Army.Last().Card == Z && G.Distance(Cell + 1, G.Army.Last().Cell) == 1 &&
         G.Tiles[G.Army.Last().Cell].Terrain != 102 && G.Fallen.IsEmpty());
 
-    Reset(4);
+    Reset(4, 0);
     Add(Z, 0, 0, true);
     Add(Man, 1, 1).HP = 1;
     G.Step();
@@ -258,19 +300,26 @@ bool FZZombieTest::RunTest(const FString&)
     TestTrue(TEXT("A terrain kill converts without awarding a kill"), G.Army.Num() == 2 &&
         G.Army.Last().Card == Z && G.Army.Last().Side == 0 && G.Kills[0] == 0 && G.Fallen.IsEmpty());
 
+    // The set can convert both races even though neither normally leaves a corpse.
+    const int32 OriginalRace = G.Cards[Man].RaceId;
+    const bool OriginalCorpse = G.Cards[Man].LeavesCorpse;
     for (int32 Race : {2, 4})
     {
-        Reset(4);
+        Reset(4, 0);
         G.Cards[Man].RaceId = Race;
-        Add(Z, 0, 0, true);
+        G.Cards[Man].LeavesCorpse = false;
+        Add(Z, 0, 0, true).HandStars = 3;
         Add(Man, 1, 1).HP = 1;
         Through(1 + Second);
-        TestTrue(TEXT("Undead and elements retain the ordinary death"), G.Army.Num() == 1 && G.Kills[0] == 1 &&
-            G.Deaths.Num() == 1 && G.Deaths[0].ConvertedSerial == INDEX_NONE &&
-            G.Deaths[0].LifetimeMs() == FUnitDeath::DurationMs);
+        TestTrue(TEXT("Infection still kills either race"), G.Kills[0] == 1 && G.Fallen.IsEmpty());
+        TestTrue(TEXT("Zombie Party converts both races at the held card's level, not the source's"), G.Army.Num() == 2 &&
+            G.Army.Last().Side == 0 && G.Army.Last().Card == Z && G.Army.Last().HandStars == 0 &&
+            G.Army.Last().Form == EUnitForm::Base && G.Deaths.Num() == 1 &&
+            G.Deaths[0].ConvertedSerial == G.Army.Last().Serial);
     }
-    G.Cards[Man].RaceId = 1;
-    Reset(4);
+    G.Cards[Man].RaceId = OriginalRace;
+    G.Cards[Man].LeavesCorpse = OriginalCorpse;
+    Reset(4, 0);
     Add(Z, 0, 0, true);
     Add(Man, 1, 1).HP = 1;
     Add(Man, 1, 1).HP = 1;
@@ -283,7 +332,7 @@ bool FZZombieTest::RunTest(const FString&)
     TestEqual(TEXT("Conversions outlast ordinary fragments"), G.Deaths.Num(), 2);
     G.Step();
     TestTrue(TEXT("The effect expires without removing the new soldiers"), G.Deaths.IsEmpty() && G.Army.Num() == 3);
-    Reset(4);
+    Reset(4, INDEX_NONE, false);
     G.Cards[Z].Advanced = true;
     auto& Camp = G.Tiles[Cell];
     Camp.Site = ESite::Camp;

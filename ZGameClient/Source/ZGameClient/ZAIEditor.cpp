@@ -101,6 +101,8 @@ TArray<FAISection> FAIEditor::Sections(const FAICatalog& Catalog) const
     TArray<FAISection> Out;
     for (const auto& Pair : Table.Rows)
     {
+        if (TowerKind && !Catalog.TowerTarget(Pair.Key))
+            continue;
         const auto& Row = Pair.Value;
         const int32 Sub = Row.Subgroup && Table.Groups.Contains(Row.Subgroup) ? Row.Subgroup : 0;
         if ((Group && Group != Row.Group) || (Subgroup && Subgroup != Sub))
@@ -386,6 +388,17 @@ FString FAIEditor::Label(const FAICatalog& Catalog, EAIBlock Type, const FAIRef&
     return Caption;
 }
 
+FString FAIEditor::TowerLabel(const FAICatalog& Catalog, const FAIRef& Ref) const
+{
+    FString Title = Label(Catalog, EAIBlock::Target, Ref);
+    Title.RemoveFromStart(TEXT("选择可选目标"));
+    Title.RemoveFromStart(TEXT("选择"));
+    if (Ref.Id != 2) Title.RemoveFromEnd(TEXT("的目标"));
+    Title.ReplaceInline(TEXT("大于等于"), TEXT("≥"));
+    Title.ReplaceInline(TEXT("待填"), TEXT("…"));
+    return Title;
+}
+
 FString FAIEditor::ShortAITitle(FString Name)
 {
     int32 Cut;
@@ -429,6 +442,23 @@ void AZBattleHUD::CloseAINameInput()
     AINameOverlay.Reset();
 }
 
+bool AZBattleHUD::SaveAI(ZGame::FAILibrary&& Copy)
+{
+    if (!Preview)
+    {
+        const auto File = AIPath();
+        const auto Temp = File + TEXT(".tmp");
+        if (!FFileHelper::SaveStringToFile(Copy.Encode(Game.AI), *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+            || !IFileManager::Get().Move(*File, *Temp, true))
+        {
+            Message(TEXT("AI 存档写入失败，原方案未变"));
+            return false;
+        }
+    }
+    AIEditor.Library = MoveTemp(Copy);
+    return true;
+}
+
 void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
 {
     using namespace ZGame;
@@ -436,6 +466,51 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
     using P = EAIPanel;
     auto& UI = AIEditor;
     auto& Lib = UI.Library;
+    if (Op == E::OpenTower && !UI.Open && Pane == 2 && Game.TowerRoot(Index) != INDEX_NONE)
+    {
+        ClearTip();
+        NoticeTime = 0;
+        UI.Open = true;
+        UI.TowerKind = Index;
+        const auto* Custom = Lib.TowerTargets.Find(Index);
+        UI.TowerDraft = Custom ? *Custom : FAIRef{Game.Towers[Game.TowerRoot(Index)]->GetIntegerField(TEXT("seek"))};
+        UI.Choose(EAIBlock::Target, 0);
+        return;
+    }
+    if (UI.TowerKind)
+    {
+        // Towers have one target reference, never a rule chain or a unit template.
+        auto Close = [&] { UI.TowerKind = 0; UI.Open = false; };
+        if (Op == E::Back || Op == E::Dismiss)
+            Close();
+        else if (Op == E::Install && Game.AI.TowerTarget(Index))
+        {
+            if (Index != UI.TowerDraft.Id)
+                UI.TowerDraft = {Index};
+        }
+        else if (Op == E::Value)
+        {
+            const FAIRef Target{UI.TowerDraft.Id, Index};
+            if (Game.AI.ValidTowerTarget(Target))
+                UI.TowerDraft = Target;
+        }
+        else if (Op == E::Equip || Op == E::Default)
+        {
+            FAILibrary Copy = Lib;
+            if (Op == E::Default)
+                Copy.TowerTargets.Remove(UI.TowerKind);
+            else if (Game.AI.ValidTowerTarget(UI.TowerDraft))
+                Copy.TowerTargets.Add(UI.TowerKind, UI.TowerDraft);
+            else
+                return Message(TEXT("请先选好目标和参数"));
+            if (!SaveAI(MoveTemp(Copy))) return;
+            Lib.Apply(Game);
+            Close();
+            Message(Op == E::Default ? TEXT("已恢复默认目标") : TEXT("已装备防御塔 AI"));
+        }
+        return;
+    }
+    if (!Game.Cards.IsValidIndex(Inspect)) return;
     const auto& C = Game.Cards[Inspect];
     if (Op == E::Open)
     {
@@ -704,18 +779,8 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
         if (!SaveOnly)
             Copy.Equipped.Add(C.Id, Entries[Index].Id);
     }
-    if (!Preview)
-    {
-        const auto File = AIPath();
-        const auto Temp = File + TEXT(".tmp");
-        if (!FFileHelper::SaveStringToFile(Copy.Encode(Game.AI), *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            || !IFileManager::Get().Move(*File, *Temp, true))
-        {
-            Message(TEXT("AI 存档写入失败，原方案未变"));
-            return;
-        }
-    }
-    Lib = MoveTemp(Copy);
+    if (!SaveAI(MoveTemp(Copy)))
+        return;
     if (Op == E::ConfirmTemplate)
     {
         UI.ForgetTemplate(Index, Delete);

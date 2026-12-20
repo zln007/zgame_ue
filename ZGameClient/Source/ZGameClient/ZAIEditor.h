@@ -16,6 +16,7 @@ struct FAILibrary
     int32 Sequence = 0;
     TArray<FAIEntry> Chips, Templates;
     TMap<int32, FString> Equipped;
+    TMap<int32, FAIRef> TowerTargets;
     bool Decode(const FAICatalog& Catalog, const FString& Text);
     FString Encode(const FAICatalog& Catalog) const;
     void Apply(FBattle& Game) const;
@@ -27,7 +28,7 @@ enum class EAIEdit : uint8
     Library, Load, Save, Equip, Default, Sandbox, Scenario, Pause, Restart, Next, Help, Group,
     Fold, Tab, Pick, ClearSlot, MoveAction, Grip, MoveTo, Undo, Redo, Filter, Subgroup, Search, ResetSearch,
     ConfirmRemove, Dismiss, Rename, ConfirmBack, SaveName, LoadTemplate, LoadLegacy,
-    NewTemplate, AskOverwrite, AskDeleteTemplate, ConfirmTemplate
+    NewTemplate, AskOverwrite, AskDeleteTemplate, ConfirmTemplate, OpenTower
 };
 enum class EAIPanel : uint8 { Library, Blocks, Params, Save, Sandbox, Filter, Remove, Leave, Rename, Overwrite, DeleteTemplate };
 struct FAIEditState
@@ -46,6 +47,8 @@ struct FAIEditor
 {
     FAILibrary Library;
     bool Open = false, Dirty = false, Help = false;
+    int32 TowerKind = 0;
+    FAIRef TowerDraft;
     FAIProgram Draft;
     EAIPanel Panel = EAIPanel::Blocks;
     EAIBlock Block = EAIBlock::Condition;
@@ -66,6 +69,7 @@ struct FAIEditor
     void Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog);
     FString Label(const FAICatalog& Catalog, EAIBlock Type, const FAIRef& Ref) const;
     FString ParamLabel(const FAICatalog& Catalog, EAIBlock Type, const FAIRef& Ref, int32 P, int32 Value) const;
+    FString TowerLabel(const FAICatalog& Catalog, const FAIRef& Ref) const;
     static FString ShortAITitle(FString Name);
     FString Title(const FBattle& G, int32 Card) const;
 

@@ -4,6 +4,8 @@ namespace ZGame
 {
 const FAIProgram& FBattle::ProgramFor(int32 Side, int32 Card) const
 {
+    static const FAIProgram Neutral;
+    if (Side == NeutralSide) return Neutral;
     const auto& C = Cards[Card];
     if (const auto* Override = Programs[Side].Find(C.Id))
         return *Override;

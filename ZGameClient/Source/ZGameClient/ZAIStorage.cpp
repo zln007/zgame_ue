@@ -33,6 +33,28 @@ bool ParseRef(const Json& Value, Block Kind, const FAICatalog& Catalog, FAIRef& 
     return true;
 }
 
+// V1 saves the expanded rules, without their system IDs. Only upgrade an
+// unchanged copy of the old defense preset. Keep player edits and names intact.
+void UpgradeDefense(const FAICatalog& Catalog, FAIEntry& Entry)
+{
+    auto& Rules = Entry.Program.Rules;
+    if (Rules.Num() != 3 || (Entry.Name != TEXT("回防被入侵的己方格子") &&
+        Entry.Name != TEXT("回防被入侵的己方格子，攻击最近的目标")))
+        return;
+    auto IsOriginal = [](const FAIRule& R, FAIRef Condition, FAIRef Target, FAIRef Action)
+    {
+        return R.Trigger == FAIRef{2} && !R.Modifier.Id && R.Target == Target &&
+            R.Actions.Num() == 1 && R.Actions[0] == Action &&
+            (Condition.Id ? R.Conditions.Num() == 1 && R.Conditions[0] == Condition : R.Conditions.IsEmpty());
+    };
+    if (!IsOriginal(Rules[0], {21,0}, {}, {1,0}) || !IsOriginal(Rules[1], {25,1}, {}, {9,1}) ||
+        !IsOriginal(Rules[2], {}, {9}, {3}))
+        return;
+    Rules = Catalog.Templates.FindChecked(1006).Rules;
+    for (int32 I = 0; I < Rules.Num(); ++I)
+        Rules[I].Id = I + 1;
+}
+
 bool ParseEntries(const Array& List, const FAICatalog& Catalog, TArray<FAIEntry>& Out)
 {
     for (const auto& V : List)
@@ -74,6 +96,7 @@ bool ParseEntries(const Array& List, const FAICatalog& Catalog, TArray<FAIEntry>
                 if (!ParseRef(A, Block::Action, Catalog, R.Actions.AddDefaulted_GetRef()))
                     return false;
         }
+        UpgradeDefense(Catalog, E);
         if (!Catalog.Validate(E.Program))
             return false;
         Out.Add(MoveTemp(E));
@@ -105,6 +128,17 @@ bool FAILibrary::Decode(const FAICatalog& Catalog, const FString& Text)
             return false;
         Parsed.Equipped.Add(FCString::Atoi(*Pair.Key), Id);
     }
+    // Optional in v1. Discard obsolete or incomplete tower selectors independently of unit programs.
+    const FRow* Targets;
+    if (Root->TryGetObjectField(TEXT("towerTargets"), Targets))
+        for (const auto& Pair : (*Targets)->Values)
+        {
+            int32 Kind;
+            FAIRef Ref;
+            if (LexTryParseString(Kind, *Pair.Key) && Kind > 0 && Kind <= 255 &&
+                ParseRef(Pair.Value, Block::Target, Catalog, Ref) && Catalog.ValidTowerTarget(Ref))
+                Parsed.TowerTargets.Add(Kind, Ref);
+        }
     *this = MoveTemp(Parsed);
     return true;
 }
@@ -178,6 +212,16 @@ FString FAILibrary::Encode(const FAICatalog& Catalog) const
     W->WriteValue(TEXT("seq"), Sequence);
     Entries(TEXT("templates"), Templates);
     Entries(TEXT("chips"), Chips);
+    if (!TowerTargets.IsEmpty())
+    {
+        W->WriteObjectStart(TEXT("towerTargets"));
+        for (const auto& Pair : TowerTargets)
+        {
+            W->WriteIdentifierPrefix(FString::FromInt(Pair.Key));
+            Ref(Block::Target, Pair.Value);
+        }
+        W->WriteObjectEnd();
+    }
     W->WriteObjectStart(TEXT("equip"));
     for (const auto& Pair : Equipped)
         W->WriteValue(FString::FromInt(Pair.Key), Pair.Value);
@@ -189,6 +233,10 @@ FString FAILibrary::Encode(const FAICatalog& Catalog) const
 
 void FAILibrary::Apply(FBattle& Game) const
 {
+    Game.TowerTargets[0].Reset();
+    for (const auto& Pair : TowerTargets)
+        if (Game.TowerRoot(Pair.Key) != INDEX_NONE && Game.AI.ValidTowerTarget(Pair.Value))
+            Game.TowerTargets[0].Add(Pair.Key, Pair.Value);
     Game.Programs[0].Reset();
     for (const auto& Pair : Equipped)
         if (auto* Entry = Chips.FindByPredicate([&](const FAIEntry& E) { return E.Id == Pair.Value; }))

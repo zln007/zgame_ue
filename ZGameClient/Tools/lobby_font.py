@@ -10,6 +10,13 @@ project = Path(__file__).resolve().parents[1]
 root = project.parents[2]
 chars = set(map(chr, range(32, 127)))
 chars.update(sys.stdin.read())
+# Prefer the just-exported hand table. Landscape-only staging uses the live card names.
+for name in ('Hand.rules', 'Equipment.rules'):
+    hand = Path("Content/B/config") / name
+    for folder in (project, root / "UEProject/zgame_ue/ZGameClient"):
+        if (folder / hand).is_file():
+            chars.update((folder / hand).read_text(encoding="utf-8"))
+            break
 # Also include the text in the native rule editor and the localized ZAIR string fields.
 # Only collect CJK and punctuation from the binary, ignoring the numeric record fields.
 config = root / "assets/sub_package/config"

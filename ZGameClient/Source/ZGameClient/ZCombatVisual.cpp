@@ -53,7 +53,8 @@ float HolyBoltBurst(const FImpact& Shot, int32 NowMs)
 
 void FHitVisual::Observe(const FImpact& E, int32 NowMs)
 {
-    if (E.Terrain || E.Decay || E.MageHit == EMageHit::Burn || E.MageHit == EMageHit::Infection || E.MageHit == EMageHit::BatSwarm || E.Amount <= 0)
+    if (E.Terrain || E.Decay || E.MageHit == EMageHit::Burn || E.MageHit == EMageHit::Infection || E.MageHit == EMageHit::BatSwarm ||
+        E.MageHit == EMageHit::Yomi || E.MageHit == EMageHit::Poison || E.Amount <= 0)
         return;
     const int32 Age = NowMs - E.ContactMs();
     if (Age < 0)
@@ -72,6 +73,16 @@ void FHitVisual::Observe(const FImpact& E, int32 NowMs)
         Event = &E;
         AgeMs = Age;
     }
+}
+
+FGraveVisual FGraveVisual::Sample(const FFallenUnit& Fallen, int32 NowMs)
+{
+    const int32 Age = NowMs - Fallen.ContactMs;
+    if (Fallen.ContactMs == INDEX_NONE || Age >= DurationMs)
+        return {};
+    // A projectile in flight still needs the original foot, even if its shatter was culled.
+    const int32 Left = DurationMs - FMath::Max(0, Age);
+    return {float(Left) / DurationMs, FMath::SmoothStep(85.f, 320.f, float(Age)) * FMath::Min(1.f, Left / 1000.f)};
 }
 
 float FHitVisual::Flash() const
