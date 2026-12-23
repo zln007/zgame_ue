@@ -16,8 +16,8 @@ bool ParseRef(const Json& Value, Block Kind, const FAICatalog& Catalog, FAIRef& 
         Ref = {};
         return Kind == Block::Modifier || Kind == Block::Target;
     }
-    const FRow* Obj;
-    const Array* Params;
+    const FRow* Obj = nullptr;
+    const Array* Params = nullptr;
     if (!Value->TryGetObject(Obj) || !(*Obj)->TryGetNumberField(TEXT("id"), Ref.Id) ||
         !(*Obj)->TryGetArrayField(TEXT("params"), Params))
         return false;
@@ -37,8 +37,8 @@ bool ParseEntries(const Array& List, const FAICatalog& Catalog, TArray<FAIEntry>
 {
     for (const auto& V : List)
     {
-        const FRow* Row;
-        const Array* Rules;
+        const FRow* Row = nullptr;
+        const Array* Rules = nullptr;
         FAIEntry E;
         if (!V->TryGetObject(Row) || !(*Row)->TryGetStringField(TEXT("id"), E.Id) || E.Id.IsEmpty() ||
             Out.ContainsByPredicate([&](const FAIEntry& Entry) { return E.Id == Entry.Id; }) ||
@@ -47,8 +47,10 @@ bool ParseEntries(const Array& List, const FAICatalog& Catalog, TArray<FAIEntry>
             return false;
         for (const auto& Item : *Rules)
         {
-            const FRow* Line;
-            const Array *Conds, *Links, *Actions;
+            const FRow* Line = nullptr;
+            const Array* Conds = nullptr;
+            const Array* Links = nullptr;
+            const Array* Actions = nullptr;
             auto& R = E.Program.Rules.AddDefaulted_GetRef();
             R.Id = E.Program.Rules.Num();
             if (!Item->TryGetObject(Line) ||
@@ -85,9 +87,10 @@ bool ParseEntries(const Array& List, const FAICatalog& Catalog, TArray<FAIEntry>
 bool FAILibrary::Decode(const FAICatalog& Catalog, const FString& Text)
 {
     FRow Root;
-    int32 Version;
-    const Array *T, *C;
-    const FRow* Equip;
+    int32 Version = 0;
+    const Array* T = nullptr;
+    const Array* C = nullptr;
+    const FRow* Equip = nullptr;
     FAILibrary Parsed;
     if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root ||
         !Root->TryGetNumberField(TEXT("version"), Version) || Version != 1 ||

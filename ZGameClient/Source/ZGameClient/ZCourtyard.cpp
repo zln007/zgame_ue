@@ -84,7 +84,7 @@ FAbbeyLayout ZGame::AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyF
 namespace
 {
 enum EStone { Paving, Marsh, Water, Lava, Ice, Distance, Pier, Brazier, Rubble, MaterialCount };
-constexpr double Repeat = 574.;
+constexpr double PavingRepeat = 574.;
 const FVector YAxis(0, 1, 0), ZAxis(0, 0, 1);
 const FAtlasRect Whole{0, {0, 0}, {1024, 1024}, {1./1024, 1./1024}};
 
@@ -154,7 +154,7 @@ FLinearColor StoneLight(FVector Point, FVector2D Span, int32 Owner, bool Mobile)
 // The floor texture uses world UVs. The stonework stays in place during captures.
 FVector2D StoneUV(FVector P, int32 Kind)
 {
-    const double Period = Kind == Paving ? Repeat : Kind == Lava ? 216. : 282.;
+    const double Period = Kind == Paving ? PavingRepeat : Kind == Lava ? 216. : 282.;
     return FVector2D(P.Y, -P.X) / Period + FVector2D(.41, .54);
 }
 
@@ -435,11 +435,11 @@ void AZTable::Landscape(const FBattle& Game)
     const double SpanY = Half + 1800;
     // Recess the backing stone beneath the pool. Keep the exposed courtyard
     // margins at their original height so the foreground rubble stays grounded.
-    auto FloorRing = [&](double BackX, double FrontX, double Width, double Z)
+    auto FloorRing = [&](double BackX, double FrontX, double Width, double RingZ)
     {
         const int32 Start = Base.P.Num();
-        for (const auto& P : {FVector(BackX, -Width, Z), FVector(BackX, Width, Z),
-                              FVector(FrontX, Width, Z), FVector(FrontX, -Width, Z)})
+        for (const auto& P : {FVector(BackX, -Width, RingZ), FVector(BackX, Width, RingZ),
+                              FVector(FrontX, Width, RingZ), FVector(FrontX, -Width, RingZ)})
             Base.Add(P, StoneMargin, StoneUV(P, Paving));
         if (Start)
             for (int32 K = 0; K < 4; ++K)

@@ -2482,19 +2482,19 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     // Draw once per spell, independently of the number of victims (including an empty tile).
     for (const auto& Shot : G.Fireballs)
     {
-        const auto& Owner = Shot.Owner;
+        const auto& Caster = Shot.Owner;
         const FVector Landing = Centers[Shot.TargetCell] + FVector(0, 0, 2);
-        const auto A = ProjectAt(Centers[Owner.Cell]), B = ProjectAt(Landing);
-        const double Margin = 150 * UnitFactor * FMath::Max(ScaleAt(Centers[Owner.Cell]), ScaleAt(Landing));
+        const auto A = ProjectAt(Centers[Caster.Cell]), B = ProjectAt(Landing);
+        const double Margin = 150 * UnitFactor * FMath::Max(ScaleAt(Centers[Caster.Cell]), ScaleAt(Landing));
         if (FMath::Max(A.X, B.X) < -Margin || FMath::Min(A.X, B.X) > ScreenSize.X + Margin ||
             FMath::Max(A.Y, B.Y) < -Margin || FMath::Min(A.Y, B.Y) > ScreenSize.Y + Margin)
             continue;
-        const auto& Body = G.Cards[Owner.Card].Spec(UseGMArt ? Owner.Form : EUnitForm::Base);
-        const auto* Source = Pictures.Find(Owner.Serial);
+        const auto& Body = G.Cards[Caster.Card].Spec(UseGMArt ? Caster.Form : EUnitForm::Base);
+        const auto* Source = Pictures.Find(Caster.Serial);
         const float Size = Source ? Source->Size : .6f * UnitFactor;
         const auto Socket = Body.Fireball.Staff[Body.Fireball.ReleaseFrame];
-        const auto Foot = Source ? Source->Foot : Centers[Owner.Cell];
-        const bool Flip = Source ? Source->Mirrored : Owner.Side == 1;
+        const auto Foot = Source ? Source->Foot : Centers[Caster.Cell];
+        const bool Flip = Source ? Source->Mirrored : Caster.Side == 1;
         const FVector Staff = Foot + Right * ((Flip ? -1 : 1) * Socket.X * Size) + Up * (Socket.Y * Size);
         // Pull the base towards the eye along its ray to clear raised foreground tiles.
         const double K = Clearance(Landing, Landing.Z + 6 + 64 * FMath::Abs(Look.Z));

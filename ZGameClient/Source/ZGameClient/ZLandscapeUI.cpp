@@ -13,6 +13,8 @@
 #include "Styling/CoreStyle.h"
 #include "Fonts/CompositeFont.h"
 
+namespace LandscapeUI
+{
 namespace
 {
 using namespace ZGame;
@@ -1377,7 +1379,7 @@ void FPaint::Breakthrough(const FSlateRect& Bounds, float Left, float Right)
     if (T > 0 && T < 1.1f)
     {
         const float Radius = .95f * R * (.3f + 1.05f * EaseOut(T / 1.1f));
-        const float Turn = FMath::DegreesToRadians(-70.f) * FMath::Sin(T / 1.1f * HALF_PI);
+        const float RayRotation = FMath::DegreesToRadians(-70.f) * FMath::Sin(T / 1.1f * HALF_PI);
         const float Fade = Phase(T, .2f) * FMath::Sin(Phase(1.1f - T, .9f) * HALF_PI);
         TArray<FSlateVertex> Verts;
         TArray<SlateIndex> Indices;
@@ -1385,7 +1387,7 @@ void FPaint::Breakthrough(const FSlateRect& Bounds, float Left, float Right)
         Indices.Reserve(36);
         for (int32 I = 0; I < 12; ++I)
         {
-            const float Angle = I * PI / 6 + Turn;
+            const float Angle = I * PI / 6 + RayRotation;
             const FColor Color(255, 226, 140, FMath::RoundToInt((I % 2 ? 70 : 110) * Fade));
             auto Vertex = [&](FVector2f P)
             {
@@ -2564,8 +2566,8 @@ void FPaint::Report(float X, float Y, float Width, float Height)
     Frame(X, Y, Width, Height, RGB(0x1d172f, .95));
     Hit(X, Y, Width, Height, A::None);
     const float Tab = (Width - 26) / 2;
-    Button(TEXT("我方输出 / 承伤"), X + 10, Y + 8, Tab, 32, A::Report, 0, !Side, 15);
-    Button(TEXT("敌方输出 / 承伤"), X + 16 + Tab, Y + 8, Tab, 32, A::Report, 1, Side, 15);
+    Button(TEXT("我方输出 / 承伤"), X + 10, Y + 8, Tab, 32, A::Report, 0, Side == 0, 15);
+    Button(TEXT("敌方输出 / 承伤"), X + 16 + Tab, Y + 8, Tab, 32, A::Report, 1, Side == 1, 15);
 
     // Include reinforcements outside either deck and retain casualties with recorded results.
     TArray<int32> Roster;
@@ -3321,10 +3323,12 @@ void FPaint::Battle()
 }
 
 } // namespace
+} // namespace LandscapeUI
 
 // Decide visibility once per frame so the depth-tested outlines and the Slate hit regions agree.
 void AZBattleHUD::FrameTable()
 {
+    using namespace LandscapeUI;
     TArray<FCellOutline, TInlineAllocator<16>> Outlines;
     BuildMarkers.Reset();
     if (!Table->Scenic && Deploying())
@@ -3370,7 +3374,7 @@ void AZBattleHUD::FrameTable()
 
 FVector2D UZLandscapeUI::PointerPixel(const FGeometry& Geo, const FPointerEvent& Event) const
 {
-    return Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()) / LocalScale(Geo, *HUD);
+    return Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()) / LandscapeUI::LocalScale(Geo, *HUD);
 }
 
 void UZLandscapeUI::SendPointer(FVector2D Pixel, bool Pressed)
@@ -3435,7 +3439,7 @@ FReply UZLandscapeUI::NativeOnTouchGesture(const FGeometry& Geo, const FPointerE
         Scroll != &HUD->AIGrid && Scroll != &HUD->AITemplates)
         return FReply::Unhandled();
     // Use the trackpad's pixel delta before Slate falls back to wheel ticks.
-    const float Pixels = Geo.GetAccumulatedLayoutTransform().GetScale() * LocalScale(Geo, *HUD) * HUD->Ratio;
+    const float Pixels = Geo.GetAccumulatedLayoutTransform().GetScale() * LandscapeUI::LocalScale(Geo, *HUD) * HUD->Ratio;
     const auto Delta = Event.GetGestureDelta();
     const bool Across = Scroll->Orientation == Orient_Horizontal && FMath::Abs(Delta.X) > FMath::Abs(Delta.Y);
     Scroll->Move(-(Across ? Delta.X : Delta.Y) / Pixels);
@@ -3497,6 +3501,7 @@ void UZLandscapeUI::NativeOnMouseCaptureLost(const FCaptureLostEvent& Event)
 int32 UZLandscapeUI::NativePaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&,
                                  FSlateWindowElementList& List, int32 Layer, const FWidgetStyle&, bool) const
 {
+    using namespace LandscapeUI;
     if (!HUD || HUD->Screen.X <= 0)
         return Layer;
     FPaint P(*HUD, Geo, List, Layer + 1);
@@ -3531,6 +3536,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZReportNumberTest, "ZGame.Landscape.ReportNumb
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZReportNumberTest::RunTest(const FString&)
 {
+    using LandscapeUI::ReportNumber;
     TestEqual(TEXT("Small DPS keeps integer rounding"), ReportNumber(42.8), TEXT("43"));
     TestEqual(TEXT("At one thousand"), ReportNumber(1'000), TEXT("1000"));
     TestEqual(TEXT("Above one thousand"), ReportNumber(1'001), TEXT("1k"));
