@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -41,8 +42,8 @@ bool FZHandFormStats::RunTest(const FString&)
                 const auto& Spec = Promoted ? Adv : Base.Spec(EUnitForm::Base);
                 TestTrue(*FString::Printf(TEXT("Career %d, side %d, level %d uses its own form"), Base.Id, Side, Level),
                     U.Card == I && U.Stars(Base) == 4 && U.Form == (Promoted ? EUnitForm::Advanced : EUnitForm::Base) &&
-                    FMath::IsNearlyEqual(U.HP, Spec.MaxHP(4)) && FMath::IsNearlyEqual(G.Armor(U), Spec.Armor(4)) &&
-                    FMath::IsNearlyEqual(G.EffectiveAttack(U, FBattle::FAuras{}, false, 0), Spec.AttackPower(4)));
+                    FixedNear(U.HP, Spec.MaxHP(4)) && FixedNear(G.Armor(U), Spec.Armor(4)) &&
+                    FixedNear(G.EffectiveAttack(U, FBattle::FAuras{}, false), Spec.AttackPower(4)));
             }
         }
     }
@@ -60,6 +61,18 @@ bool FZHandPacing::RunTest(const FString&)
     if (Count <= 0 || Count > 10000 || First < 0 || First > MAX_int32 - Count) return false;
     FBattle G;
     if (!G.Load()) return false;
+    // Opt-in comparisons use the same maps, seeds and loadouts without changing exported rules.
+    auto& Rules = G.HandConfig;
+    int32 BaseMs = (Rules.Interval + Rules.DrawBonus) * BattleTime::Ms;
+    FParse::Value(FCommandLine::Get(), TEXT("ZBalanceBaseMs="), BaseMs);
+    FParse::Value(FCommandLine::Get(), TEXT("ZBalanceTroops="), Rules.TroopCapacity);
+    FParse::Value(FCommandLine::Get(), TEXT("ZBalanceSpecials="), Rules.SpecialCapacity);
+    if (BaseMs <= 0 || BaseMs > 180000 || BaseMs % BattleTime::Ms ||
+        Rules.TroopCapacity < FMath::Max(2, Rules.Opening) || Rules.TroopCapacity >= HandRules::MaxCards ||
+        Rules.SpecialCapacity < 1 || Rules.SpecialCapacity > HandRules::MaxCards - Rules.TroopCapacity) return false;
+    Rules.Interval = BaseMs / BattleTime::Ms - Rules.DrawBonus;
+    if (Rules.Interval <= 2 * Rules.SpeedupStep) return false;
+    int64 SideTicks = 0, TroopFull = 0, SpecialFull = 0;
     TArray<int32> Decks[] = {G.Deck[0], G.Deck[1]};
     for (int32 Side : {0, 1})
     {
@@ -123,7 +136,17 @@ bool FZHandPacing::RunTest(const FString&)
                 {
                     G.Start(Map, Seed, true);
                     G.Auto = G.RedAuto = true;
-                    while (G.Winner == -2 && G.Tick < BattleTime::Limit) G.Step();
+                    while (G.Winner == -2 && G.Tick < BattleTime::Limit)
+                    {
+                        G.Step();
+                        if (G.Tick <= 0) continue;
+                        for (const auto& Hand : G.Hands)
+                        {
+                            ++SideTicks;
+                            TroopFull += Hand.FreeSlot(Rules) < 0;
+                            SpecialFull += Hand.FreeSlot(Rules, true) < 0;
+                        }
+                    }
                     if (G.Winner < -1 || G.Winner > 1 || G.Tick <= 0) return false;
                     if (G.Winner >= 0) ++Wins[G.Winner];
                     Times.Add(G.Tick);
@@ -133,6 +156,8 @@ bool FZHandPacing::RunTest(const FString&)
             Report(FString::Printf(TEXT("Decks %d/%d, seeds %d..%d, n=%d, wins=%d/%d"),
                 Blue, Red, First, First + Count - 1, Times.Num(), Wins[0], Wins[1]), Times);
         }
+    AddInfo(FString::Printf(TEXT("Hand slots=%d+%d baseMs=%d full troop=%.3f%% special=%.3f%% of side ticks"),
+        Rules.TroopCapacity, Rules.SpecialCapacity, BaseMs, 100. * TroopFull / SideTicks, 100. * SpecialFull / SideTicks));
     Report(FString::Printf(TEXT("All decks, seeds %d..%d, n=%d"), First, First + Count - 1, AllTimes.Num()), AllTimes);
     return true;
 }

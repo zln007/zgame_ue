@@ -13,7 +13,7 @@ inline FLinearColor CampGateColor(int32 Id, bool Advanced)
     switch (Id)
     {
     case 1003: return FLinearColor(1.f, .68f, .18f);
-    case 1004: return FLinearColor(1.f, .85f, .46f);
+    case 1004: return FLinearColor(.43f, 1.f, .36f);
     case 1005: return FLinearColor(1.f, .22f, .025f);
     case 1007: return FLinearColor(.23f, .65f, 1.f);
     case 1008: return FLinearColor(1.f, .81f, .32f);

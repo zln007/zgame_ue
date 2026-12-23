@@ -13,7 +13,7 @@ retired = ('config/Bond.bin', 'buildings/vampire_castle/',
            'battleunits/death_knight/', 'battleunits/death_knight_v2/',  # prepare_death_knight_frames.cjs
            'battleunits/necromancer/', 'battleunits/necromancer_v2/',  # prepare_necromancer_frames.cjs
            'battleunits/oni_samurai/', 'battleunits/oni_samurai_v2/',  # registered GIF masters
-           'battleunits/grim_reaper/',
+           'battleunits/grim_reaper/', 'battleunits/scales_arbiter/',
            'battleunits/zombie_v2/decay/attack/', 'battleunits/zombie_v2/decay/animation.json',
            'battleunits/vampire_v2/attack/', 'battleunits/vampire_v2/animation.json',
            'badges/common/buff_105.png', 'badges/common/buff_106.png', 'badges/common/buff_107.png',

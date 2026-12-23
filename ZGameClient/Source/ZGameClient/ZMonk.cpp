@@ -9,7 +9,7 @@ using Spell = FMonkSpell;
 bool CanPurify(const FSoldier& T, int32 Tick)
 {
     return T.Frost.Frozen(Tick) || T.Frost.Chilled(Tick) || T.Poison.Active(Tick) || T.Burn.Active(Tick) ||
-           !T.SpellBurns.IsEmpty() || T.Infection.Active(Tick) || T.Sealed(Tick) || T.Fear.Active(Tick) || T.Bats.Active(Tick);
+           !T.SpellBurns.IsEmpty() || T.Infection.Active(Tick) || T.Sealed(Tick) || T.Gear.Contract(Tick) || T.Fear.Active(Tick) || T.Bats.Active(Tick);
 }
 
 // Built-in AI rule 1012 considers active skills first. Automatic traits run when it finds no cast.
@@ -127,8 +127,8 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
                 return &B == &U;
             if (S.Slot != Spell::Smite)
             {
-                const float HA = A.HP / MaxHP(A);
-                const float HB = B.HP / MaxHP(B);
+                const FFixed HA = A.HP / MaxHP(A);
+                const FFixed HB = B.HP / MaxHP(B);
                 if (HA != HB)
                     return HA < HB;
             }
@@ -151,6 +151,7 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
         }
         if (Chosen.IsEmpty())
             continue;
+        if (BlockedByContract(U, S.Slot, S.Cooldown, Cast.Ready(S.Slot))) return false;
         // A freeze can defer AI readiness on the release boundary. Clearing the
         // committed cast above releases any remaining lock before the next move.
         U.Recovery = Rules.CastTicks;
@@ -166,11 +167,11 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
     return false;
 }
 
-void FBattle::Heal(FSoldier& T, float Amount, bool ShowEffect)
+void FBattle::Heal(FSoldier& T, FFixed Amount, bool ShowEffect)
 {
     // A guard mirrors the platform's HP. Soldier healing cannot repair a building.
     if (T.OnTower()) return;
-    const float Gain = FMath::Min(MaxHP(T) - T.HP, Amount);
+    const FFixed Gain = FMath::Min(MaxHP(T) - T.HP, Amount);
     if (T.HP <= 0 || Gain <= 0 || T.BlocksHeal(Tick))
         return;
     T.HP += Gain;
@@ -191,6 +192,8 @@ void FBattle::ReleaseMonkCast(FSoldier& U)
         [&](const FMonkSpell& Def) { return Def.Slot == Cast.Slot; });
     if (!S)
         return;
+    const FFixed Treatment = S->Amount + Passive(U.Side, Equipment::EEffect::PrayerCup);
+    bool Treated = false;
     for (int32 I = 0; I < Army.Num(); ++I)
     {
         auto& T = Army[I];
@@ -205,7 +208,8 @@ void FBattle::ReleaseMonkCast(FSoldier& U)
             T.Ward = {S->Amount, S->Amount, Tick + S->Duration};
         else
         {
-            Heal(T, S->Amount);
+            Heal(T, Treatment);
+            Treated = true;
             if (S->Cleanse && U.Stars(Card) >= 3 && CanPurify(T, Tick))
             {
                 T.SpellBurns.Reset();
@@ -224,5 +228,11 @@ void FBattle::ReleaseMonkCast(FSoldier& U)
             }
         }
     }
+    // Echo the spell amount once, not the effective HP gained (the primary target may only lack 1 HP).
+    // Holy cleansing stays on the original patient. Heal also enforces curse and garrison restrictions.
+    if (Treated && HasSet(U.Side, Equipment::AngelGrace))
+        for (auto& T : Army)
+            if (T.Side == U.Side && Cards[T.Card].Id == 1008 && !Cast.Targets.Contains(T.Serial))
+                Heal(T, Treatment);
 }
 }

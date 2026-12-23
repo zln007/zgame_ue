@@ -17,11 +17,11 @@ struct FRiderExit
     float Pixel;
     bool Nighthall;
 
-    static FRiderExit At(FVector Head, FVector Up, float Canvas, bool Mirror, int32 CardId, bool Advanced)
+    static FRiderExit At(FVector Head, FVector Up, float Canvas, bool Mirror, int32 CardId)
     {
         const bool Night = CardId == 2007;
         const float Unit = Canvas / 256.f;
-        const float Offset = Night ? (Advanced ? 0.f : -3.f) : 6.f;
+        const float Offset = Night ? -3.f : 6.f;
         return {Head + (FVector::RightVector * (Mirror ? -Offset : Offset) - Up * 244.) * Unit, Unit, Night};
     }
 
@@ -66,19 +66,19 @@ inline void DrawRiderGate(FSurface& Art, FSurface& Ink, const FAtlasRect& Rect, 
     if (Gate.Nighthall)
     {
         // Lift the teeth behind the stone arch and expose more of the lit passage below.
-        const float Left = Advanced ? 104.f : 102.f;
-        const float Width = Advanced ? 48.f : 46.f;
-        const float Lift = 19 * Open;
+        constexpr float Left = 102.f, Width = 46.f;
+        // Lift the gilded portcullis slightly higher while keeping the same hinge.
+        const float Lift = (Advanced ? 19 : 17) * Open;
         Art.Plate(At(0, 242), X * Width, Y * (42 + Lift), Rect.Part(Left, 200, Width, 42), Shade);
         Art.Plate(At(0, 200 - Lift), X * Width, Y * (29 - Lift), Rect.Part(Left, 171 + Lift, Width, 29 - Lift), Shade);
     }
     else
     {
         // Stable doors fold back against their jambs. Keep the outer hinges fixed.
-        const float Gap = 27 * Open;
+        const float Gap = 30 * Open;
         const FLinearColor Dark(.009f, .005f, .013f, Tint.A);
         const FLinearColor Floor(.19f, .055f, .012f, Tint.A);
-        const auto Crown = [&](float U) { return At(U, 168 + 13 * FMath::Square(U / 27)); };
+        const auto Crown = [&](float U) { return At(U, 162 + 20 * FMath::Square(U / 33)); };
         // Follow the rounded arch. Leave a lit strip of floor between the shaded jambs.
         for (int32 I = -4; I < 4; ++I)
         {
@@ -89,8 +89,8 @@ inline void DrawRiderGate(FSurface& Art, FSurface& Ink, const FAtlasRect& Rect, 
                  FLinearColor(.47f, .165f, .035f, Tint.A));
         for (int32 Side : {-1, 1})
         {
-            const FVector Foot = At(Side * (31 + Gap) * .5f, 243);
-            Art.Plate(Foot, X * (31 - Gap), Y * 62, Rect.Part(Side < 0 ? 103 : 134, 181, 31, 62), Shade);
+            const FVector Foot = At(Side * (33 + Gap) * .5f, 243);
+            Art.Plate(Foot, X * (33 - Gap), Y * 59, Rect.Part(Side < 0 ? 101 : 134, 184, 33, 59), Shade);
         }
     }
 }

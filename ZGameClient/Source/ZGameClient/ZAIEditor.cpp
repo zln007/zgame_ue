@@ -4,6 +4,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Fonts/CompositeFont.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Misc/FileHelper.h"
@@ -419,6 +421,25 @@ FString FAIEditor::Title(const FBattle& G, int32 Card) const
 
 namespace
 {
+const FEditableTextBoxStyle& AIRuleInputStyle()
+{
+    static const FEditableTextBoxStyle Style = []
+    {
+        auto Result = FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+        const auto Face = MakeShared<FCompositeFont>(FName(TEXT("Bold")),
+            FPaths::ProjectContentDir() / TEXT("B/fonts/lobby-sc.ttf"), EFontHinting::AutoLight, EFontLoadingPolicy::LazyLoad);
+        const auto Ink = FLinearColor::FromSRGBColor(FColor(75,43,24));
+        const auto Paper = FLinearColor::FromSRGBColor(FColor(255,235,185));
+        FSlateRoundedBoxBrush Field(Paper, 8.f, Ink, 2.f);
+        FSlateRoundedBoxBrush Focus(Paper, 8.f, FLinearColor::FromSRGBColor(FColor(246,166,42)), 3.f);
+        Result.SetFont(FSlateFontInfo(Face,14)).SetForegroundColor(Ink).SetFocusedForegroundColor(Ink)
+              .SetBackgroundColor(FLinearColor::White).SetBackgroundImageNormal(Field)
+              .SetBackgroundImageHovered(Focus).SetBackgroundImageFocused(Focus);
+        return Result;
+    }();
+    return Style;
+}
+
 FString AIPath() { return FPaths::ProjectSavedDir() / TEXT("zcds.ai.library.v1.json"); }
 }
 void AZBattleHUD::RestoreAI()
@@ -596,7 +617,7 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
                     SAssignNew(AINameInput, SEditableTextBox)
                     .Text(FText::FromString(UI.Name))
                     .HintText(FText::FromString(TEXT("最多 12 个字")))
-                    .Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+                    .Style(&AIRuleInputStyle())
                     .SelectAllTextWhenFocused(true)
                     .ClearKeyboardFocusOnCommit(false)
                     .OnKeyDownHandler_Lambda([Weak = TWeakObjectPtr<AZBattleHUD>(this)](const FGeometry&, const FKeyEvent& Event)
@@ -622,6 +643,7 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
         const auto Popup = SNew(SBox).WidthOverride(310).HeightOverride(48)
         [
             SAssignNew(Input,SEditableTextBox)
+            .Style(&AIRuleInputStyle())
             .HintText(FText::FromString(TEXT("搜索指令")))
             .Text(FText::FromString(UI.Query))
             .SelectAllTextWhenFocused(true)

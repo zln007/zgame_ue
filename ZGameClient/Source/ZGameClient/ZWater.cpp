@@ -41,14 +41,16 @@ struct FRock
 void RockFace(FSurface& Banks, const FRock& A, const FRock& B, float Light)
 {
     const int32 First = Banks.P.Num();
-    const auto Top = FLinearColor(.32, .34, .345) * Light;
-    const auto Edge = FLinearColor(.52, .56, .57) * Light;
-    const auto Wall = FLinearColor(.185, .215, .245) * Light;
-    const auto Foot = FLinearColor(.046, .092, .115) * Light;
-    Banks.Quad(A.Base, B.Base, B.Cap, A.Cap, Wall * .6f, Top);
-    Banks.Quad(A.Cap, B.Cap, B.Lip, A.Lip, Edge, Top);
-    Banks.Quad(A.Lip, B.Lip, B.Face, A.Face, Wall, Foot);
-    Banks.Quad(A.Face, B.Face, B.Toe, A.Toe, Foot, FLinearColor(.006, .023, .033));
+    // Match the cartoon paving: a pale cap, one narrow warm bevel, a slate
+    // face and an ink line at the wet foot. Shared sections keep the water sealed.
+    const auto Top = FLinearColor(.55, .46, .39) * Light;
+    const auto Edge = FLinearColor(.89, .77, .60) * Light;
+    const auto Wall = FLinearColor(.21, .19, .24) * Light;
+    const FLinearColor Ink(.034, .042, .079);
+    Banks.Quad(A.Base, B.Base, B.Cap, A.Cap, Top, Top);
+    Banks.Quad(A.Cap, B.Cap, B.Lip, A.Lip, Edge, Edge);
+    Banks.Quad(A.Lip, B.Lip, B.Face, A.Face, Wall, Wall);
+    Banks.Quad(A.Face, B.Face, B.Toe, A.Toe, Ink, Ink);
     for (int32 I = First; I < Banks.P.Num(); ++I)
     {
         const auto& P = Banks.P[I];
@@ -100,14 +102,14 @@ void Outline(const FBattle& Game, int32 Cell, TConstArrayView<FVector> Centers, 
             const bool Chip = Land[K] && J > 0 && J < Pieces;
             if (Chip)
             {
-                // Keep some broad facets among the small broken edges.
-                if (J == 1 || Chips.FRand() < .49f)
+                // Three broad blocks per shore edge share the same contour samples.
+                if ((J - 1) % (Pieces / 3) == 0)
                 {
-                    Depth = Chips.FRandRange(-3.4f, 2.6f);
-                    Light = Chips.FRandRange(.58f, 1.f);
-                    Height = Chips.FRandRange(4.4f, 8.8f);
+                    Depth = Chips.FRandRange(-2.4f, 2.3f);
+                    Light = Chips.FRandRange(.72f, 1.f);
+                    Height = Chips.FRandRange(4.5f, 7.5f);
                 }
-                Offset += Normal * (Depth + Chips.FRandRange(-.72f, .72f));
+                Offset += Normal * (Depth + Chips.FRandRange(-.25f, .25f));
             }
             if (J < Pieces)
                 Shape.Boundary[K * Pieces + J] = Point + Offset;

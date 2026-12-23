@@ -47,8 +47,8 @@ bool FZReapedSoulTest::RunTest(const FString&)
     G.Cards[Reaper].AdvancedSpec.Attack = 1;
     G.Cards[Reaper].ReapChance = .5f;
     G.Random.Initialize(3);
-    const float HP = G.Army[1].HP;
-    const float VictimHP = G.Army[2].HP;
+    const FFixed HP = G.Army[1].HP;
+    const FFixed VictimHP = G.Army[2].HP;
     const int32 Victim = G.Army[2].Serial;
     G.Step();
     if (!TestTrue(TEXT("Independent execution rolls on opposite sides of the same cell"),

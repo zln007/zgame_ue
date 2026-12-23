@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ZBoardSurface.h"
+#include "ZCampGate.h"
 
 namespace ZGame
 {
@@ -30,7 +31,10 @@ inline void DrawGrimoireLight(FSurface& Light, FVector Head, FVector Up, float S
         Light.Quad(P + B, P + A, P - B, P - A, Core.CopyWithNewOpacity(Alpha * Power),
                    Fire.CopyWithNewOpacity(Alpha * Power * .45f));
     };
-    const float Gate = Advanced ? 118.f : 116.f;
+    const auto Gate = FCampGate::Arch(2006, Advanced);
+    // The skull, book fold and portal sit on three slightly different axes.
+    const float SkullX = Advanced ? 120.f : 117.5f;
+    const float BookX = Advanced ? 122.f : 121.f;
     const float Cycle = FMath::Frac(Time * .25f + FMath::Frac(Cell * .381966f));
     const float Phase = 2 * PI * Cycle;
     const float Breath = .5f - .5f * FMath::Cos(Phase);
@@ -39,18 +43,19 @@ inline void DrawGrimoireLight(FSurface& Light, FVector Head, FVector Up, float S
 
     // A flickering heart in the fold of the book. Embers peel off the outer flame as they rise.
     const float Flicker = .5f + .32f * FMath::Sin(5 * Phase) + .18f * FMath::Sin(9 * Phase);
-    Glow(At(125 + 4 * FMath::Sin(3 * Phase), 52 - 9 * Flicker), 34, 36, Fire, .045f + .18f * Flicker);
-    Glow(At(121, 79), 30 + 16 * Wake, 21, Jade, .12f + .19f * Breath + .28f * Wake);
+    Glow(At((Advanced ? 130 : 127) + 4 * FMath::Sin(3 * Phase), 49 - 7 * Flicker), 31, 33, Fire, .045f + .18f * Flicker);
+    Glow(At(BookX, 80), 26 + 13 * Wake, 19, Jade, .12f + .19f * Breath + .28f * Wake);
     for (int32 Side : {-1, 1})
     {
-        Glow(At(Gate + Side * 9, 128), 10, 7, Jade, .10f + .38f * Breath + .36f * Wake);
-        Glow(At(118 + Side * 54, 191), 12, 23, Jade, .055f + .15f * Breath);
+        Glow(At(SkullX + Side * (Advanced ? 9.f : 8.5f), Advanced ? 127 : 128),
+             8, 6, Jade, .10f + .38f * Breath + .36f * Wake);
+        Glow(At(Advanced ? 118 + Side * 53 : 119 + Side * 55, 188), 11, 21, Jade, .055f + .15f * Breath);
         for (int32 J = 0; J < (Mobile ? 1 : 2); ++J)
         {
             const float Life = FMath::Frac(3 * Cycle + .5f * J + (Side > 0 ? .25f : 0.f));
             const float Heat = FMath::Square(FMath::Sin(PI * Life));
             const float Drift = 14 + 20 * Life + 5 * FMath::Sin(2 * Phase + Life * 7 + Side);
-            const FVector P = At(123 + Side * Drift, 75 - 63 * Life);
+            const FVector P = At(BookX + Side * Drift, 78 - 64 * Life);
             Spark(P, 1.8f + .9f * Heat, .84f * Heat);
         }
         if (Advanced)
@@ -58,22 +63,24 @@ inline void DrawGrimoireLight(FSurface& Light, FVector Head, FVector Up, float S
             // Light climbs the two amethyst spires and disappears before their gold tips.
             const float L = FMath::Frac(2 * Cycle + (Side > 0 ? .18f : 0.f));
             const float Shine = FMath::Square(FMath::Sin(PI * L));
-            const FVector P = At(127 + Side * (74 - 7 * L), 112 - 53 * L);
+            const FVector P = At(125 + Side * (73 - 6 * L), 102 - 35 * L);
             Spark(P, 4, .88f * Shine);
         }
     }
     if (Advanced)
-        Glow(At(119, 110), 13, 15, Jade, .09f + .24f * Breath + .4f * Wake);
-    Glow(At(Gate, 213), 31, 31, Fire, .055f + .13f * Breath);
-    Glow(At(Gate, 226), 35, 6, Jade, .11f + .16f * Breath);
+        Glow(At(SkullX, 109), 11, 12, Jade, .09f + .24f * Breath + .4f * Wake);
+    Glow(At(Gate.X, Gate.Floor - 13), 29, 28, Fire, .055f + .13f * Breath);
+    Glow(At(Gate.X, Gate.Floor), 32, 5, Jade, .11f + .16f * Breath);
 
     // A spark falls from the skull. Two opposing arcs spiral around the jewel inside the gate.
     if (T <= 0.f || T >= 1.f)
         return;
     const float Open = FMath::SmoothStep(.12f, .42f, T) * (1 - FMath::SmoothStep(.5f, 1.f, T));
-    const FVector Portal = At(Gate, 194);
+    const float PortalY = Gate.Floor - 32;
+    const FVector Portal = At(Gate.X, PortalY);
     const float Drop = FMath::SmoothStep(0.f, .32f, T);
-    Spark(At(Gate, 143 + 51 * Drop), 3 + 3 * Drop, FMath::Max(Wake, Open));
+    Spark(At(FMath::Lerp(SkullX, Gate.X, Drop), FMath::Lerp(144.f, PortalY, Drop)),
+          3 + 3 * Drop, FMath::Max(Wake, Open));
     Glow(Portal, 34, 42, Fire, .22f * Open);
     const float Radius = FMath::SmoothStep(.1f, .4f, T);
     const int32 Steps = Mobile ? 7 : 12;

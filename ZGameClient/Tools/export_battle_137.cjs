@@ -69,7 +69,7 @@ function trackSource(unit,act,times){
   if(clip) assert.deepEqual(clip.durationMs,times,unit.dir+'/'+act);
   const files=times.map((_,i)=>(i+1)+'.png');
   // These takes are registered directly from video at the final density.
-  const name={grim_reaper:'死神',death_knight:'死亡骑士',death_knight_v2:'黑暗统领',angel:'天使',angel_v2:'炽天使',
+  const name={grim_reaper:'死神',scales_arbiter:'天秤判官',death_knight:'死亡骑士',death_knight_v2:'黑暗统领',angel:'天使',angel_v2:'炽天使',
     necromancer:'死灵法师',necromancer_v2:'死灵教主',oni_samurai:'鬼武者',oni_samurai_v2:'黄泉将军'}[unit.dir];
   if(name){
     const take=path.resolve(project,'../../../SrcTexture/character2',name,'animation_source_registered');

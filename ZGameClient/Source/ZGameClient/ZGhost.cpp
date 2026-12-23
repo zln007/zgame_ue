@@ -49,7 +49,71 @@ bool FBattle::CanAttack(const FSoldier& U, const FSoldier& Target) const
 bool FBattle::SealTarget(const FSoldier& U, const FSoldier& Target) const
 {
     return U.Side != Target.Side && Target.HP > 0 && !Target.Invincible(Tick) &&
+        (!HasSet(U.Side, Equipment::SilenceWager) ||
+         (Target.Side != NeutralSide &&
+          (!LegacyContract() || Target.Gear.LegacyContractImmunityUntil() <= Tick))) &&
         Distance(U.Cell, Target.Cell) <= AttackRange(U);
+}
+
+int32 FBattle::ApplySpellDrop(FSoldier& U) const
+{
+    if (!HandMode || LegacySpellDrop() || U.Side == NeutralSide || U.OnTower() || U.HP <= 0)
+        return 0;
+    // Only a ghost can arm the earring. Its own seal cannot rearm it.
+    if (!LegacyContract() && !U.Gear.SpellDropPending)
+        return 0;
+    U.Gear.SpellDropPending = false;
+    const int32 Wait = BattleTime::FromSeconds(Passive(1 - U.Side, Equipment::EEffect::SpellDrop));
+    if (Wait > 0)
+        U.SealUntil = FMath::Max(U.SealUntil, Tick + Wait);
+    return Wait;
+}
+
+// Called after validating the actual target, before any movement, reservation, buff or cast animation.
+// The cast counts for equipment triggers even though its skill effect never starts.
+bool FBattle::BlockedByContract(FSoldier& U, int32 Slot, int32 Cooldown, int32& ReadyTick)
+{
+    if (!HandMode || U.Side == NeutralSide || U.OnTower()) return false;
+    const auto& Card = Cards[U.Card];
+    if (Card.Spec(U.Form).CastMode(Slot, U.Stars(Card)) != ECastMode::AI) return false;
+    if (U.Gear.Contract(Tick))
+    {
+        U.Gear.ContractUntil = 0;
+        U.Gear.BrokenSlot = Slot;
+        U.Gear.ContractBrokenAt = Tick;
+        if (!LegacyContract())
+        {
+            ReadyTick = StartCooldown(U, Slot, Cooldown);
+            AddMageMark(U);
+        }
+        else
+            ReadyTick = SpendCooldown(U, Slot, Cooldown);
+        return true;
+    }
+    // Older recordings proc the original same-tile shield here, only on active skills.
+    if (!LegacySpellDrop()) return false;
+    const int32 Side = 1 - U.Side;
+    const FFixed Amount = Passive(Side, Equipment::EEffect::SpellDrop);
+    if (Amount <= 0) return false;
+    auto& Tile = Tiles[U.Cell];
+    if (Tick < Tile.SpellDropReady[Side]) return false;
+    FSoldier* Best = nullptr;
+    for (int32 I : Tile.Occupants)
+    {
+        auto& T = Army[I];
+        if (T.HP <= 0 || T.Side != Side || T.OnTower()) continue;
+        if (!Best || T.HP / MaxHP(T) < Best->HP / MaxHP(*Best) ||
+            (T.HP / MaxHP(T) == Best->HP / MaxHP(*Best) && T.Serial < Best->Serial))
+            Best = &T;
+    }
+    if (Best)
+    {
+        const int32 Duration = LegacyEquipment() ? 3 * BattleTime::Hz :
+            BattleTime::FromSeconds(Passive(Side, Equipment::EEffect::SpellDrop, 1));
+        FUnitGear::Grant(Best->Gear.Earring, Amount, Tick, Tick + Duration);
+        Tile.SpellDropReady[Side] = Tick + 6 * BattleTime::Hz;
+    }
+    return false;
 }
 
 bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
@@ -74,7 +138,21 @@ bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
     }
     if (!Best)
         return false;
-    Best->SealUntil = FMath::Max(Best->SealUntil, Tick + Rules.Duration);
+    if (BlockedByContract(U, Rules.SealSlot, Rules.Cooldown, U.SealReady)) return false;
+    if (HasSet(U.Side, Equipment::SilenceWager))
+        Best->Gear.ContractUntil = Tick + Rules.Duration;
+    else
+        Best->SealUntil = FMath::Max(Best->SealUntil, Tick + Rules.Duration);
+    if (!LegacyContract() && Best->Side != NeutralSide &&
+        Passive(U.Side, Equipment::EEffect::SpellDrop) > 0)
+        Best->Gear.SpellDropPending = true;
+    if (const FFixed SlowPercent = Passive(U.Side, Equipment::EEffect::WaxSeal); SlowPercent > 0)
+    {
+        Best->Gear.WaxSlow = SlowPercent / 100;
+        const int32 Duration = !LegacySpellDrop()
+            ? BattleTime::FromSeconds(Passive(U.Side, Equipment::EEffect::WaxSeal, 1)) : 2 * BattleTime::Hz;
+        Best->Gear.WaxUntil = Tick + Duration;
+    }
     U.SealReady = StartCooldown(U, Rules.SealSlot, Rules.Cooldown);
     U.AimCell = Best->Cell;
     SpiritLinks.Add({Tick * BattleTime::Ms, U.Serial, Best->Serial, U.Cell, Best->Cell, false});
@@ -104,6 +182,9 @@ void FBattle::Possess(const FSoldier& Ghost)
     SpiritLinks.Add({Death ? Death->ContactMs : Tick * BattleTime::Ms, Ghost.Serial, T.Serial, Ghost.Cell, T.Cell, true});
 
     // Preserve the living unit, effects and cooldowns. Release only uncommitted orders and reservations.
+    BreakLink(T);
+    ReleaseSoulReservations(T.Serial);
+    T.Gear = {};
     T.Side = Ghost.Side;
     T.HP = FMath::Min(T.HP, MaxHP(T)); // Losing the previous side's equipment may lower the cap.
     T.PossessedAt = Tick;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ZBoardSurface.h"
+#include "ZCampGate.h"
 
 namespace ZGame
 {
@@ -9,7 +10,8 @@ inline FLinearColor GraveyardTint(bool Advanced)
     return Advanced ? FLinearColor(.60f, .048f, 1.f) : FLinearColor(.008f, 1.f, .74f);
 }
 
-// Both graveyards have the same threshold. Register the flames in the authored 256px plates.
+// Keep the soul trail on the same threshold as the ghost. The statue and braziers
+// have independent anchors in each 256px plate.
 inline void DrawGraveyardLight(FSurface& Light, FSurface& Mist, const FAtlasRect& Smoke,
                                FVector Head, FVector Up, float Size, bool Mirror, bool Advanced,
                                int32 Cell, float Time, float Alpha, int32 ArrivalMs, bool Mobile)
@@ -60,14 +62,15 @@ inline void DrawGraveyardLight(FSurface& Light, FSurface& Mist, const FAtlasRect
                 }
         }
     };
-    Flame(At(Advanced ? 129 : 131, 116), 14, 42, Phase * 3);
-    Glow(At(127, 199), 31, 38, .06f + .14f * Breath);
+    const auto Arch = FCampGate::Arch(2003, Advanced);
+    Flame(Advanced ? At(128, 121) : At(130, 107), 13, 40, Phase * 3);
+    Glow(At(Arch.X, Arch.Floor - 13), 27, 34, .06f + .12f * Breath);
     for (int32 Side : {-1, 1})
     {
-        Glow(At(Advanced ? 129 + Side * 9 : 131 + Side * 8, Advanced ? 67 : 64),
+        Glow(Advanced ? At(128 + Side * 8, 67) : At(130.5f + Side * 8.5f, 51),
              8, 5, .07f + .22f * Breath + .33f * Surge);
         if (Advanced)
-            Flame(At(128 + Side * 62, 49), 9, 28, Phase * 4 + Side * 1.2f);
+            Flame(At(129 + Side * 63, 51), 11, 31, Phase * 4 + Side * 1.2f);
 
         // The banks of mist part at the gate. Little souls drift upwards from behind the railings.
         const float A = Phase + Side * 1.7f;
@@ -86,9 +89,9 @@ inline void DrawGraveyardLight(FSurface& Light, FSurface& Mist, const FAtlasRect
         {
             // Sweep two wisps from the arch to the open gate, leaving the new unit visible.
             const float Out = 1.f - FMath::Square(1.f - T);
-            Glow(At(127 + Side * 14, 174 + 30 * Out), 26, 39, .33f * Surge);
-            Fog(127 + Side * (12 + 61 * Out), 213 - 36 * T, 43 + 38 * Out, 49, .42f * Surge, Side > 0);
-            Flame(At(127 + Side * (15 + 48 * Out), 223 - 32 * T), 12 * Surge, 47 * Surge, A + 6 * T);
+            Glow(At(Arch.X + Side * 14, Arch.Floor - 26 + 24 * Out), 24, 36, .33f * Surge);
+            Fog(Arch.X + Side * (12 + 61 * Out), 213 - 36 * T, 43 + 38 * Out, 49, .42f * Surge, Side > 0);
+            Flame(At(Arch.X + Side * (15 + 48 * Out), 223 - 32 * T), 12 * Surge, 47 * Surge, A + 6 * T);
         }
     }
 }

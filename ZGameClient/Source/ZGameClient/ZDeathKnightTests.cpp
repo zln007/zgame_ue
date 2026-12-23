@@ -1,7 +1,9 @@
 #include "ZDeathKnightVisual.h"
+#include "ZArmyBannerVisual.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 
@@ -11,6 +13,7 @@ void AZBattleHUD::CheckDeathKnightFX()
 {
     const bool Advanced = FParse::Param(FCommandLine::Get(), TEXT("ZCommander"));
     const bool Group = FParse::Param(FCommandLine::Get(), TEXT("ZFearGroup"));
+    const bool Banner = FParse::Param(FCommandLine::Get(), TEXT("ZUndeadBanner"));
     if (!TestStep)
     {
         Speed = 0;
@@ -18,6 +21,17 @@ void AZBattleHUD::CheckDeathKnightFX()
         Game.Tick = 0;
         Game.Army.Reset();
         Game.Fallen.Reset();
+        if (Banner)
+        {
+            using E = Equipment::EEffect;
+            Game.Loadouts[0] = {{0, int32(E::SoulHelm), int32(E::BloodBlade), int32(E::NightBanner)}};
+            if (!Game.HasSet(0, Equipment::UndeadCourt))
+            {
+                UE_LOG(LogTemp, Error, TEXT("Use -ZCheckHand for the Undead Court preview"));
+                TestStep = INDEX_NONE;
+                return;
+            }
+        }
         for (int32 Cell : Game.Castle) Game.Tiles[Cell].Cooldown = 30;
         for (auto& C : Game.Cards) C.Speed = C.AdvancedSpec.Speed = 0;
         const int32 Center = (Game.Rows / 2 - 1) * Game.Cols + Game.Cols * 7 / 10;
@@ -39,6 +53,7 @@ void AZBattleHUD::CheckDeathKnightFX()
         }
         for (auto& U : Game.Army) U.Cooldown = 30;
         Game.Army[0].HP = 180;
+        if (Banner) Game.Army[0].Knight.FearReady = Game.Army[0].Knight.PactReady = 30 * BattleTime::Hz;
         Game.Army[1].Cooldown = 3.1f;
         Game.Army[2].HP = 64;
         Game.Army[3].HP = 1; // Let the revived archer demonstrate a real soul refund.
@@ -49,11 +64,27 @@ void AZBattleHUD::CheckDeathKnightFX()
         if (!Table->Scenic)
             SelectedSoldier = Game.Army[0].Serial;
         Table->Zoom = Mobile ? 1.8f : 2.15f;
+        if (Banner) Table->Zoom = Table->Scenic ? 1.68f : 1.f;
         const auto Mid = Table->Centers[Center];
         Table->Pan = {Mid.Y, Mid.X + 55};
     }
     const int32 Frame = TestStep++ - 12;
     SamplePreview(Frame);
+    if (Banner)
+    {
+        if (Frame == 70 || Frame == 355)
+        {
+            UE_LOG(LogTemp, Display, TEXT("Undead Court preview frame=%d banners=%d"), Frame, Game.ArmyBanners.Num());
+            if (Game.ArmyBanners.IsEmpty() != (Frame == 355))
+                UE_LOG(LogTemp, Error, TEXT("Unexpected banner lifetime in preview"));
+        }
+        if (Frame >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")) &&
+            (FParse::Param(FCommandLine::Get(), TEXT("ZKnightSequence")) || (Frame <= 65 && Frame % 5 == 0) ||
+             Frame == 90 || Frame == 176 || Frame == 318 || Frame == 355))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("UndeadBanner-%03d.png"), Frame), true, false);
+        if (Frame >= 356) TestStep = INDEX_NONE;
+        return;
+    }
     if (Frame >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")) &&
         (FParse::Param(FCommandLine::Get(), TEXT("ZKnightSequence")) || Frame == 24 || Frame == 37 ||
          Frame == 49 || Frame == 82 || Frame == 98 || Frame == 122 || Frame == 140 || Frame == 158 || Frame == 173))
@@ -229,7 +260,7 @@ bool FZDeathKnightTest::RunTest(const FString&)
     G.Programs[1].Add(1001).Rules.Add({13, {2}, {}, {}, {9}, {{3}}});
     G.Army[1].Fear.Chance = 1;
     G.Army[1].Cooldown = 0;
-    const float HP = G.Army[0].HP;
+    const FFixed HP = G.Army[0].HP;
     G.Step();
     TestTrue(TEXT("A failed attack spends a swing, no damage or on-hit effect"),
         G.Army[1].Fear.MissedAt == G.Tick && G.Army[1].Cooldown > 0 && G.Army[0].HP == HP && G.Impacts.IsEmpty());
@@ -291,16 +322,16 @@ bool FZDeathKnightTest::RunTest(const FString&)
     Add(Guard, 0, 2);
     G.IndexArmy();
     const int32 Donor = G.Army[2].Serial;
-    const float FirstBonus = G.EffectiveAttack(G.Army[2]) * .8f;
-    const float Power = G.EffectiveAttack(G.Army[0]);
+    const FFixed FirstBonus = G.EffectiveAttack(G.Army[2]) * .8f;
+    const FFixed Power = G.EffectiveAttack(G.Army[0]);
     TestTrue(TEXT("Dark aura boosts self and nearby allies only"),
-        FMath::IsNearlyEqual(Power, C.Attack * 1.3f) && G.Auras(G.Army[1]).Dark == .3f &&
+        FixedNear(Power, C.Attack * 1.3f) && G.Auras(G.Army[1]).Dark == .3f &&
         G.Army[2].Raised() && G.Auras(G.Army[2]).Dark == .3f && G.Auras(G.Army[3]).Dark == .3f &&
         !G.Auras(G.Army[4]).Dark && !G.Auras(G.Army[5]).Dark);
     Through(1 + R.ReleaseTicks);
     if (!TestTrue(TEXT("Pact prefers a temporary soldier, heals and adds its attack once"),
         G.Army.Num() == 5 && G.Army[0].HP == 180 && G.Army[0].Knight.PactReady == 181 &&
-        FMath::IsNearlyEqual(G.EffectiveAttack(G.Army[0]), Power + FirstBonus) && G.Fallen.IsEmpty() && !G.Kills[1]))
+        FixedNear(G.EffectiveAttack(G.Army[0]), Power + FirstBonus) && G.Fallen.IsEmpty() && !G.Kills[1]))
         return false;
     TestTrue(TEXT("Sacrifice keeps the victim serial and has its own healing cue"),
         G.SoulTrails.Num() == 1 && G.SoulTrails[0].Donor == Donor && G.Army[0].HealEffectAt == INDEX_NONE);
@@ -335,6 +366,49 @@ bool FZDeathKnightTest::RunTest(const FString&)
     TestTrue(TEXT("No passive souls or aura on zero-star troops"), G.Army[0].Knight.ArmyReady == 10 &&
         !G.Auras(G.Army[0]).Dark && G.SoulTrails.IsEmpty());
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZArmyBannerTest, "ZGame.Landscape.DeathKnight.UndeadBanner",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZArmyBannerTest::RunTest(const FString&)
+{
+    const FAtlasRect Sheet{0, {}, {256, 256}, {1./256, 1./256}};
+    const auto Foot = FVector::ZeroVector;
+    for (const bool Reduced : {false, true})
+    {
+        auto Sample = [&](int32 Age, bool Flip = false)
+        {
+            FSurface Ink, Glow;
+            FArmyBannerVisual(Age, 10000 - Age).Standard(Ink, Glow, Sheet, Foot, FVector::UpVector, Flip, Reduced);
+            return Ink;
+        };
+        const auto Start = Sample(90), Land = Sample(220), Hold = Sample(1200), Mirror = Sample(1200, true);
+        const auto Wind = Sample(1500), Seek = Sample(1200);
+        if (!TestTrue(TEXT("The standard descends and plants on the cast tile"),
+            Start.P.Num() > 4 && Start.P[1].Z > 75 && Land.P[1].Z < 0 && Hold.P[1].Z < 0)) return false;
+        TestTrue(TEXT("Moving hem, anchored spear and mirrored cloth"),
+            Hold.P[1].Equals(Wind.P[1], .01) && !Hold.P.Last().Equals(Wind.P.Last(), .1) &&
+            FMath::IsNearlyZero(Hold.P.Last().Y + Mirror.P.Last().Y, .01));
+        for (int32 Age = 10; Age < 10000; Age += 20)
+        {
+            const auto Mesh = Sample(Age);
+            // The rigid strip ends beyond the two clasps. Both strips share the same pair of vertices.
+            if (Mesh.P.Num() < 6 || Mesh.Indices.Num() < 12 || Mesh.UV[2].X != .25 || Mesh.UV[3].X != .25 ||
+                !FMath::IsNearlyEqual((Mesh.P[2] - Mesh.P[0]).Size(), 64 * .58, .001) ||
+                Mesh.Indices[4] != 3 || Mesh.Indices[5] != 2 || Mesh.Indices[6] != 2 || Mesh.Indices[7] != 3)
+            {
+                AddError(FString::Printf(TEXT("Broken cloth attachment at %d ms"), Age));
+                return false;
+            }
+        }
+        TestTrue(TEXT("Seeking recreates the exact cloth and expiry clears it"),
+            Hold.P == Seek.P && Hold.Colors == Seek.Colors && Sample(10000).P.IsEmpty());
+    }
+    const auto Ring = [&](int32 Age) { return FArmyBannerVisual(Age, 10000 - Age).Circle(Sheet, Foot, 448); };
+    return TestTrue(TEXT("Seal spreads from impact, turns on the ground and disappears"),
+        Ring(150).Alpha == 0 && Ring(300).X.Size() < Ring(600).X.Size() &&
+        FMath::IsNearlyEqual(Ring(900).X.Size(), 448., .01) && Ring(900).X.Z == 0 && Ring(900).Y.Z == 0 &&
+        !Ring(900).X.Equals(Ring(1500).X) && Ring(10000).Alpha == 0);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZDeathKnightArtTest, "ZGame.Landscape.DeathKnight.Effects",

@@ -35,7 +35,7 @@ inline void DrawManorLight(FSurface& Light, FSurface& Ink, FVector Head, FVector
     if (Alpha <= 0.f)
         return;
     const FVector X = FVector::RightVector * (Size / 256. * (Mirror ? -1 : 1)), Y = Up * (Size / 256.);
-    const float Center = Advanced ? 124.f : 119.f;
+    const float Center = 126.f;
     const auto At = [&](float U, float V) { return Head + X * (Center - 128.f + U) - Y * V; };
     const FLinearColor Ruby = ManorTint(Advanced), Gold(1.f, .44f, .09f), Hot(1.f, .78f, .48f);
     const auto Glow = [&](FVector P, float W, float H, FLinearColor Color, float Power)
@@ -59,17 +59,17 @@ inline void DrawManorLight(FSurface& Light, FSurface& Ink, FVector Head, FVector
                       + .62f * (1.f - FMath::SmoothStep(0.f, .16f, FMath::Abs(Beat - .37f)));
     const float T = FMath::Clamp(float(ArrivalMs) / FMarchPose::SpawnDurationMs, 0.f, 1.f);
     const float Flash = FMath::SmoothStep(0.f, .12f, T) * (1.f - FMath::SmoothStep(.16f, .62f, T));
-    const FVector Jewel = At(0, Advanced ? 142 : 133);
+    const FVector Jewel = At(1, 136);
     Glow(Jewel, 27, 29, Ruby, .16f + .58f * Heart + .43f * Flash);
     Glow(Jewel, 7, 11, Gold, .10f + .42f * Heart + .40f * Flash);
     Star(Jewel + Y * 2, 7 + 6 * Heart, .74f * Heart + .64f * Flash);
-    Glow(At(0, 93), Advanced ? 38 : 22, Advanced ? 38 : 25, Ruby, .09f + .28f * Heart + .42f * Flash);
+    Glow(At(1, Advanced ? 88 : 94), Advanced ? 38 : 22, Advanced ? 38 : 25, Ruby, .09f + .28f * Heart + .42f * Flash);
     for (int32 Side : {-1, 1})
     {
         const float A = Cycle * 2 * PI + Side * .8f;
         const float Wave = .5f + .5f * FMath::Sin(2 * A);
-        Glow(At(Side * (Advanced ? 40 : 38), 181), 18, 21, Gold, .21f + .09f * FMath::Sin(5 * A) + .10f * Wave);
-        Glow(At(Advanced ? Side * 81 : 4 + Side * 76, 193), 18, 34, Ruby, .06f + .23f * Wave);
+        Glow(At(Side * 35, 174), 18, 21, Gold, .21f + .09f * FMath::Sin(5 * A) + .10f * Wave);
+        Glow(At(1 + Side * 76, 182), 18, 34, Ruby, .06f + .23f * Wave);
         // Embers drift up the velvet panels and vanish before reaching the crest.
         for (int32 J = 0; J < (Mobile ? 1 : 2); ++J)
         {
@@ -83,7 +83,7 @@ inline void DrawManorLight(FSurface& Light, FSurface& Ink, FVector Head, FVector
         {
             // Trace the inner rim of the blood moon, following the tracery rather than covering it.
             const float Angle = Cycle * 2 * PI + Side * .5f * PI;
-            const FVector Rim = At(26 * FMath::Cos(Angle), 93 + 26 * FMath::Sin(Angle));
+            const FVector Rim = At(1 + 22 * FMath::Cos(Angle), 88 + 22 * FMath::Sin(Angle));
             Glow(Rim, 14, 14, Ruby, .48f);
             Star(Rim, 5, .76f);
         }
@@ -96,7 +96,7 @@ inline void DrawManorLight(FSurface& Light, FSurface& Ink, FVector Head, FVector
             const float V = 1.f - FMath::SmoothStep(0.f, .083f, FMath::Abs(Cycle - .5f - I * .083f));
             if (V > 0.f)
             {
-                const FVector P = At(I * (FMath::Abs(I) == 1 ? 31 : 25), 14 + 8 * FMath::Abs(I));
+                const FVector P = At(1 + I * (FMath::Abs(I) == 1 ? 29 : 24), 16 + 10 * FMath::Abs(I));
                 Glow(P, 13, 13, Gold, .62f * V);
                 Star(P, 11, V);
             }
@@ -110,7 +110,7 @@ inline void DrawManorLight(FSurface& Light, FSurface& Ink, FVector Head, FVector
     const float Open = FMath::SmoothStep(0.f, .24f, T) * (1.f - FMath::SmoothStep(.32f, 1.f, T));
     Glow(At(0, 202), 35, 44, Ruby, .66f * Open);
     Glow(At(0, 201), 2 + 4 * Open, 37, Hot, .64f * Open);
-    Glow(At(0, 233), 47, 13, Ruby, .72f * Open);
+    Glow(At(0, 230), 47, 13, Ruby, .72f * Open);
     // Split into a low outer pair, a high inner pair and two late stragglers for the count.
     static constexpr struct { float Across, Rise, Delay, Radius; } Flight[] = {
         {-78, 56, 0, 19}, {80, 72, .035f, 18}, {48, 138, .073f, 15},

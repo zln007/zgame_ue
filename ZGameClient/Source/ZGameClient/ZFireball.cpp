@@ -58,6 +58,7 @@ bool FBattle::TryFireball(FSoldier& U, int32 TargetCell)
     const auto& Rules = Cards[U.Card].Spec(U.Form).Fireball;
     if (Tick < Cast.ReadyAt || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
         return false;
+    if (BlockedByContract(U, FFireballRules::Slot, Rules.Cooldown, Cast.ReadyAt)) return false;
     Cast = {TargetCell, Tick, StartCooldown(U, FFireballRules::Slot, Rules.Cooldown)};
     U.AimCell = Cast.Cell;
     U.Recovery = Rules.CastTicks;
@@ -93,7 +94,7 @@ void FBattle::ResolveFireballs()
             auto& T = Army[I];
             if (T.Side == Owner.Side || T.HP <= 0 || T.Invincible(Tick))
                 continue;
-            Strike(I, Rules.Damage, .8f, nullptr, false, Owner.Cell, false, &Owner, EMageHit::Fireball, EDamageKind::Magic);
+            Strike(I, Rules.Damage, FFixed::Percent(80), nullptr, false, Owner.Cell, false, &Owner, EMageHit::Fireball, EDamageKind::Magic);
             if (T.HP > 0 && Rules.Burn > 0)
                 T.SpellBurns.Add({Owner, Tick + BattleTime::Hz, Tick + Rules.BurnTicks});
         }
@@ -109,8 +110,8 @@ void FBattle::TickSpellBurns(FSoldier& U)
         const auto& Owner = Dot.Owner;
         Dot.NextHit += BattleTime::Hz;
         const bool Tower = Owner.Card == INDEX_NONE;
-        const float Power = Tower ? Dot.TowerPower : Cards[Owner.Card].Spec(Owner.Form).Fireball.Burn;
-        Strike(int32(&U - Army.GetData()), Power, .7f, nullptr, false, INDEX_NONE, false,
+        const FFixed Power = Tower ? Dot.TowerPower : Cards[Owner.Card].Spec(Owner.Form).Fireball.Burn;
+        Strike(int32(&U - Army.GetData()), Power, FFixed::Percent(70), nullptr, false, INDEX_NONE, false,
                Tower ? nullptr : &Owner, EMageHit::Burn, EDamageKind::NonPhysical, 0, Tower);
         if (U.SpellBurns.IsEmpty()) break; // Immortal can cleanse the whole array.
     }

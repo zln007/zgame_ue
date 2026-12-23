@@ -12,7 +12,7 @@ namespace ZGame
 namespace HandRules
 {
 inline constexpr bool Enabled = ZGAME_CARD_BATTLE != 0;
-inline constexpr int32 MaxCards = 12, MaxSpecialPool = 8, Breakthrough = 5, Scale = 10000;
+inline constexpr int32 MaxCards = 15, MaxSpecialPool = 8, Breakthrough = 5, Scale = 10000;
 inline constexpr int32 ChestChoices = 3;
 inline constexpr int32 MaxTowerSlots = 3;
 // Even a full-hand upgrade on every draw stays below this range at 20 Hz.
@@ -24,6 +24,45 @@ inline constexpr int32 TowerKind(int32 Token)
 }
 inline constexpr bool Drawn(int32 Token) { return Token > 0 && Token < TowerBase; }
 }
+
+// Stable race IDs from property.xlsx, independent of troop selection. Faction towers require the matching castle.
+enum class ECastleRace : int32 { Human = 1, Undead = 2 };
+
+namespace CastleTraits
+{
+// The lobby and saved loadouts use the same ordered set of playable castles.
+inline constexpr ECastleRace Races[] = {ECastleRace::Human, ECastleRace::Undead};
+inline constexpr bool Valid(ECastleRace Race)
+{
+    for (const auto Option : Races)
+        if (Option == Race) return true;
+    return false;
+}
+inline constexpr int32 BuildPrice(ECastleRace Race, int32 Base, bool LegacyWorkshop = false)
+{
+    if (Race != ECastleRace::Human) return Base;
+    // Round the final price up. Replays through hand rule 113 paid 90%.
+    const int32 Percent = LegacyWorkshop ? 90 : 80;
+    return int32((int64(Base) * Percent + 99) / 100);
+}
+inline constexpr int32 SkeletonId = 2001;
+inline constexpr int32 CampInterval = 25 * BattleTime::Hz;
+inline constexpr int32 RetryWindow = 3 * BattleTime::Hz;
+}
+
+struct FHandOdds
+{
+    int32 Rates[4] = {}; // Per-round percentages, or relative weights for pre-118 recordings.
+    int32 LegacyTotal = 0;
+    float Percent(int32 Index) const
+    {
+        if (LegacyTotal) return 100.f * Rates[Index] / LegacyTotal;
+        float Chance = Rates[Index];
+        for (int32 I = UE_ARRAY_COUNT(Rates) - 1; I > Index; --I)
+            Chance *= (100 - Rates[I]) / 100.f;
+        return Chance;
+    }
+};
 
 struct FTowerLoadout
 {
@@ -73,7 +112,25 @@ enum class ESpecialEffect : uint8
     Star, Summon, Convert, Copy, Bombard, Freeze, Camp, Chest, ArrowTower,
     Swap, Alchemy, Pawn, AllIn, Learn, MoveSite, Market, EmptyHand, Dice, Shuffle, Sacrifice, Wild,
     Loan, GoldRush, FreePlay, Recall, Gust, Decoy, LastStand, Wheel, Return, Double, Mobilize, Totem,
-    BlackHole, WhiteHole, SummonNeutral, RefreshBuildings, Fortune
+    BlackHole, WhiteHole, SummonNeutral, RefreshBuildings, Fortune,
+    // Keep the original link's ordinal in the state digest of archived matches.
+    DeathNote, Underdog, BountyFlag, InvertStars, FormationSwap, LegacyLifeLink, Lockdown, SpellPact, LifeLink,
+    ChangeTerrain, LegacyHeavyArmor
+};
+
+// Delayed effects retain cells or stable soldier serials. A note has no end tick until a troop is played.
+struct FHandRuleEffect
+{
+    ESpecialEffect Effect;
+    int32 Side, End, First = INDEX_NONE, Second = INDEX_NONE;
+    int32 Value = 0; // Delay or windup ticks, reward, or maximum link distance.
+    bool Claimed = false; // A capture unlocked the flag, even if the original owner subsequently reclaims it.
+    bool PendingNote() const { return Effect == ESpecialEffect::DeathNote && First == INDEX_NONE; }
+    bool IsLink() const { return Effect == ESpecialEffect::LifeLink || Effect == ESpecialEffect::LegacyLifeLink; }
+    bool HasLink(int32 Serial) const
+    {
+        return IsLink() && (First == Serial || Second == Serial);
+    }
 };
 
 struct FHandZone
@@ -93,16 +150,27 @@ struct FSpecialCard
     bool All = false;
     bool AnyTroop = false; // Unrestricted camp kit, including troops represented by a summon card.
     bool IsChoice() const { return Effect == ESpecialEffect::Chest || Effect == ESpecialEffect::Market; }
-    bool TargetsUnit() const { return Effect == ESpecialEffect::Learn || Effect == ESpecialEffect::Recall; }
+    bool RuleCard() const { return Effect >= ESpecialEffect::DeathNote && Effect <= ESpecialEffect::ChangeTerrain; }
+    bool RuleArea() const
+    {
+        return Effect == ESpecialEffect::Lockdown || Effect == ESpecialEffect::Underdog ||
+               Effect == ESpecialEffect::ChangeTerrain;
+    }
+    bool TargetsUnit() const { return Effect == ESpecialEffect::LegacyLifeLink || Effect == ESpecialEffect::Learn || Effect == ESpecialEffect::Recall; }
     bool TeleportsHome() const { return Effect == ESpecialEffect::BlackHole || Effect == ESpecialEffect::WhiteHole; }
     bool TargetsArea() const { return TeleportsHome() || Effect == ESpecialEffect::Gust || Effect == ESpecialEffect::Totem; }
     bool FriendlyArea() const { return Effect == ESpecialEffect::Totem || Effect == ESpecialEffect::WhiteHole; }
     bool TargetsCell() const
     {
-        return TargetsArea() || Effect == ESpecialEffect::MoveSite || Effect == ESpecialEffect::Decoy ||
-               Effect == ESpecialEffect::SummonNeutral;
+        return RuleArea() || Effect == ESpecialEffect::BountyFlag || Effect == ESpecialEffect::FormationSwap ||
+               TargetsArea() || Effect == ESpecialEffect::MoveSite || Effect == ESpecialEffect::Decoy ||
+               Effect == ESpecialEffect::SummonNeutral || Effect == ESpecialEffect::LifeLink;
     }
-    bool UsesPair() const { return Effect == ESpecialEffect::Swap || Effect == ESpecialEffect::MoveSite; }
+    bool UsesPair() const
+    {
+        return Effect == ESpecialEffect::Swap || Effect == ESpecialEffect::MoveSite ||
+               Effect == ESpecialEffect::LegacyLifeLink || Effect == ESpecialEffect::FormationSwap;
+    }
     bool BuildingKit() const { return Effect == ESpecialEffect::Camp || Effect == ESpecialEffect::ArrowTower; }
     bool Tactic() const { return Effect >= ESpecialEffect::Swap; }
     bool SelectsTroop() const { return TargetMask != 0 && !All; }
@@ -117,11 +185,14 @@ struct FSpecialCard
 struct FHandConfig
 {
     Equipment::FRule EquipmentRules[Equipment::CardCount];
+    int32 HeavyArmorByRank[Equipment::RankCount] = {};
     int32 FrostGuardTicks = 0, DawnDraw = 0;
-    int32 Capacity = 0, Opening = 0, Interval = 0, DrawBonus = 0, CastleBonus = 0;
+    int32 TroopCapacity = 0, Opening = 0, Interval = 0, DrawBonus = 0, CastleBonus = 0;
     int32 FirstSpeedup = 0, SecondSpeedup = 0, SpeedupStep = 0;
-    int32 SpecialCount = 0, SpecialChance = 0, MirrorChance = 0;
+    int32 SpecialCount = 0, SpecialCapacity = 0, SpecialInterval = 0, MirrorChance = 0;
+    int32 TotalCapacity() const { return TroopCapacity + SpecialCapacity; }
     FBuildQuota TowerQuota, MineQuota;
+    int32 TowerBuildTicks = 0;
     TMap<int32, int32> TowerKindLimits; // tower.xlsx kind -> live towers per side
     int32 GuardHP = 0, GuardDefense = 0; // tower.xlsx / 特殊箭塔
     // Hand-mode prices count live mines only. The legacy building mode uses Landscape.json.
@@ -139,6 +210,8 @@ struct FHandConfig
     int32 StarOdds[5][6] = {};
     uint32 Hash = 0;
     bool Load();
+    bool Load(const FString& Text, bool Archive = false);
+    int32 EquipmentCount = Equipment::CardCount;
     // Global battle ticks advance even when a full hand pauses its own draw timer.
     int32 DrawReduction(int32 Tick) const
     {
@@ -172,6 +245,8 @@ struct FHandCard
     // Combined buildings keep their kit rule, or the summon rule for a neutral camp.
     int32 Special = INDEX_NONE;
     int32 RefundGold = 0; // Presentation only. The balance is credited when this card is created.
+    bool NoMirror = false; // A returned rule card cannot recursively mint more mirror copies.
+    int32 OathStars = 0; // Presentation only. Aggregate same-frame losses on the affected troop face.
     bool IsMine() const { return Card == MineId && Special == INDEX_NONE; }
     bool IsSpecial() const { return Special != INDEX_NONE && Card == INDEX_NONE; }
     bool IsBuilding() const { return Special != INDEX_NONE && Card >= 0; }
@@ -218,20 +293,39 @@ struct FBattleHand
     TArray<FHandCard> MineCards; // Separate from capacity. Each wheel prize retains its own reveal tick.
     FSpecialPlay LastSpecial;
     TArray<FWheelSpin> WheelSpins;
-    int32 NextToken = 1, Elapsed = 0;
+    int32 NextToken = 1, Elapsed = 0, SpecialElapsed = 0;
     // One balance per equipped kind. Slots stay fixed throughout a match.
     int32 TowerCredits[HandRules::MaxTowerSlots] = {};
+    int32 NextCastleCamp = CastleTraits::CampInterval;
     int32 RecruitReady = 0;
     int32 Debt = 0, HalfGold = 0, GoldRushEnd = 0, FortuneEnd = 0, FreeEnd = 0, FreeCount = 0, Doubles = 0;
+    int32 LegacyArmyDefense = 0; // Only for replays with the old hand 112 special card.
     TArray<FHandCard> Gifts; // Only guaranteed rewards wait for an open slot. Refills never queue.
-    int32 FreeSlot() const
+    // The first range holds troops and assembled buildings. Only unspent specials use the second.
+    int32 FreeSlot(const FHandConfig& Rules, bool Special = false, int32 Preferred = INDEX_NONE) const
     {
-        for (int32 I = 0; I < HandRules::MaxCards; ++I)
+        const int32 Begin = Special ? Rules.TroopCapacity : 0;
+        const int32 End = Special ? Rules.TotalCapacity() : Rules.TroopCapacity;
+        if (Preferred >= Begin && Preferred < End && Slots[Preferred].Token < 0) return Preferred;
+        for (int32 I = Begin; I < End; ++I)
             if (Slots[I].Token < 0) return I;
         return INDEX_NONE;
     }
+    int32 PoolCount(const FHandConfig& Rules, bool Special, int32 DisplayTick = MAX_int32) const
+    {
+        const int32 Begin = Special ? Rules.TroopCapacity : 0;
+        const int32 End = Special ? Rules.TotalCapacity() : Rules.TroopCapacity;
+        int32 N = 0;
+        for (int32 I = Begin; I < End; ++I)
+            N += Slots[I].Token > 0 && Slots[I].Revealed(DisplayTick);
+        return N;
+    }
+    void ResetIfFull(const FHandConfig& Rules, bool Special)
+    {
+        if (FreeSlot(Rules, Special) < 0) (Special ? SpecialElapsed : Elapsed) = 0;
+    }
     bool FreeTroop(int32 Tick) const { return FreeCount > 0 && Tick < FreeEnd; }
-    FRandomStream Random;
+    FRandomStream Random, SpecialRandom;
     int32 MirroredAt = INDEX_NONE; // Presentation only.
     void AddMine(int32 ArrivalTick)
     {

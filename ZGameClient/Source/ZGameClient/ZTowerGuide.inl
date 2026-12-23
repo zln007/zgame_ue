@@ -112,7 +112,7 @@ void FPaint::TowerGuide(float X, float Y, float Width)
             const bool Active = Slot == I;
             Hit(SX, Y+2, SW, 46, A::TowerSlot, I);
             const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
-            Frame(SX, Y+2, SW, 46, Active ? RGB(0x302d2a) : Ink, Active ? Gold : Hover ? Silver : Line);
+            Frame(SX, Y+2, SW, 46, Active ? Hall::Lake : Ink, Active ? Gold : Hover ? Silver : Line);
             const float CX = SX + SW * .54f;
             if (Base >= 0) Art(TowerIcon(G.Towers[Base]), SX+6, Y+5, 40, 40);
             Text(Base < 0 ? TEXT("空位") : G.Towers[Base]->GetStringField(TEXT("name")),
@@ -130,7 +130,7 @@ void FPaint::TowerGuide(float X, float Y, float Width)
     const bool HasPages = G.TowerRoutes.Num() > Rows;
     const float ListTop = Top + 74*K, Footer = (HasPages ? 166 : 106)*K;
     const float RowH = (Bottom - Footer - ListTop) / Rows;
-    Frame(X, Top, Rail, Bottom-Top, Ink, Line, 10);
+    Board(X,Top,Rail,Bottom-Top);
     Text(TEXT("防御塔图鉴"), X+95*K, Top+37*K, Mobile ? 18 : 24, Paper, 160*K);
     Text(FString::Printf(TEXT("%d 种"), G.TowerRoutes.Num()), X+Rail-47*K, Top+37*K, Mobile ? 15 : 18, Silver, 72*K);
     for (int32 I = ListBase; I < FMath::Min(ListBase+Rows, G.TowerRoutes.Num()); ++I)
@@ -142,20 +142,23 @@ void FPaint::TowerGuide(float X, float Y, float Width)
         Hit(X+3, CY-RowH*.5f, Rail-6, RowH, A::TowerPage, I);
         const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
         if (Active)
-            Frame(X+6, CY-RowH*.5f+4, Rail-12, RowH-8, RGB(0x302d2a), Gold);
+            Frame(X+6, CY-RowH*.5f+4, Rail-12, RowH-8, Hall::Lake, Gold);
         else if (Hover)
             Box(X+6, CY-RowH*.5f+4, Rail-12, RowH-8, RGB(0x212639), 6);
         const float Size = FMath::Min(RowH-20*K, 106*K);
-        Art(TowerIcon(Row), X+16*K, CY-Size/2, Size, Size);
+        const bool Locked = HandRules::Enabled && !G.TowerAllowed(Choice.Kind,H.CastlePresets[H.Preset]);
+        Art(TowerIcon(Row), X+16*K, CY-Size/2, Size, Size,true,Locked ? RGB(0x868696) : L::White);
+        if (Locked) Art(TEXT("common/lobby/lock"),X+12*K,CY+Size*.16f,36*K,36*K);
         const float TX = X+Rail*.678f;
         const int32 Race = Row->GetIntegerField(TEXT("race"));
-        const FString RaceName = Race ? H.CandidateRaces.FindRef(Race) : TEXT("通用");
+        const FString RaceName = Locked ? FString(TEXT("需"))+CastleName(ECastleRace(Race)) :
+            Race ? H.CandidateRaces.FindRef(Race) : TEXT("通用");
         Text(Row->GetStringField(TEXT("name")), TX, CY-20*K, Mobile ? 19 : 25, Active ? Gold : Paper, Rail*.51f);
         const float RaceY = CY+20*K, Badge = Mobile ? 20.f : 26.f;
-        const float Prefix = Race ? Badge+6*K : 0.f;
+        const float Prefix = Race && !Locked ? Badge+6*K : 0.f;
         const float NameW = Text(RaceName, TX+Prefix/2, RaceY, Mobile ? 14 : 18, Silver, Rail*.52f-Prefix);
-        if (Race)
-            Art(FString::Printf(TEXT("card_hd/icons/faction_%d"), Race),
+        if (Prefix>0)
+            Art(Hall::Race(Race),
                 TX-(NameW+Prefix)/2, RaceY-Badge/2, Badge, Badge);
         Box(X+14*K, CY+RowH*.5f, Rail-28*K, 1, Line);
     }
@@ -177,7 +180,7 @@ void FPaint::TowerGuide(float X, float Y, float Width)
 
     const float HeaderH = 86*K, Mid = Top+HeaderH/2;
     const float FlowTop = Top+HeaderH, FlowEnd = Bottom-280*K;
-    Frame(Left, Top, Wide, Bottom-Top, Ink, Line, 10);
+    Board(Left,Top,Wide,Bottom-Top);
     const float TitleX = Left + 164*K;
     Text(Root->GetStringField(TEXT("name")) + TEXT(" · 升级路线"), TitleX, Mid, Mobile ? 21 : 29, Paper, 288*K);
     const auto* Ref = G.TowerTargets[0].Find(Route.Kind);
@@ -195,7 +198,15 @@ void FPaint::TowerGuide(float X, float Y, float Width)
         const bool Remove = Picking && Slot == At;
         const float AX = Right-195*K, AY = Mid-34*K;
         FString Prompt;
-        if (Picking)
+        if (!G.TowerAllowed(Route.Kind,H.CastlePresets[H.Preset]))
+        {
+            Prompt=FString(TEXT("当前 · "))+CastleName(H.CastlePresets[H.Preset]);
+            const auto Required=ECastleRace(Root->GetIntegerField(TEXT("race")));
+            Cap(AX,AY,174*K,68*K,EFinish::Dimmed);
+            Art(TEXT("common/lobby/lock"),AX+7*K,Mid-15*K,30*K,30*K);
+            Text(FString(TEXT("需"))+CastleName(Required),AX+102*K,Mid,20*K,Hall::Cream,128*K,true);
+        }
+        else if (Picking)
         {
             const FString Current = Old < 0 ? TEXT("空位") : G.Towers[Old]->GetStringField(TEXT("name"));
             Prompt = FString::Printf(TEXT("已选第 %d 槽  ·  %s"), Slot+1, *Current);
@@ -221,8 +232,8 @@ void FPaint::TowerGuide(float X, float Y, float Width)
     }
 
     // The backdrop and hit targets stay still when the detail panel opens.
-    Art(TEXT("common/background/tower_workshop"), Left+2, FlowTop, Wide-4, Bottom-FlowTop-3, false);
-    Gradient(Left+2, FlowTop, Wide-4, Bottom-FlowTop-3, RGB(0x101525,.49f), RGB(0x0b0f1d,.39f));
+    Cover(TEXT("common/lobby/vista"),Left+13,FlowTop,Wide-26,Bottom-FlowTop-14);
+    Gradient(Left+13,FlowTop,Wide-26,Bottom-FlowTop-14,RGB(0x152941,.69f),RGB(0x11243a,.93f));
     Box(Left+2, FlowTop, Wide-4, 1.5f, Line);
     const float ForkTop = FlowTop+70*K, ForkH = FlowEnd-18*K-ForkTop;
     const float Axis = ForkTop + ForkH/2;
@@ -288,7 +299,9 @@ void FPaint::TowerGuide(float X, float Y, float Width)
         Seal(Indices[I], CX, Axis, Radius, Hover);
         Text(Row->GetStringField(TEXT("name")), CX, CY+30*K, Mobile ? 19 : 25,
              Indices[I] == Focus ? Gold : Paper, Side*2);
-        Price(CX, CY+66*K, Row->GetIntegerField(TEXT("price")));
+        const int32 BasePrice = Row->GetIntegerField(TEXT("price"));
+        Price(CX, CY+66*K, !I && HandRules::Enabled ?
+            CastleTraits::BuildPrice(H.CastlePresets[H.Preset], BasePrice) : BasePrice);
     }
 
     // Up to three branches get individual arrows. Larger sets share a single
@@ -387,7 +400,7 @@ void FPaint::TowerGuideDetails(int32 Focus, float Left, float Top, float Width, 
     Stat(3, 0, TEXT("攻击类型"), Specs.Skill(3071) ? TEXT("无伤害") : AttackType(Form));
     Stat(3, 1, TEXT("攻击目标"), Form->GetIntegerField(TEXT("target")) == 1 ? TEXT("地面") : TEXT("地面/空中"));
     Stat(4.5f, 0, TEXT("攻击方式"), AttackPattern(Form, Laser != nullptr));
-    const double DPS = Attack * (Laser ? Laser->Param[1] : Speed);
+    const double DPS = Attack * (Laser ? double(Laser->Param[1]) : Speed);
     Stat(4.5f, 1, Laser ? TEXT("发射秒伤") : TEXT("秒伤"), FString::Printf(TEXT("%g"), DPS));
 
     const float TextX = Left+250*K, TextW = Width-270*K;

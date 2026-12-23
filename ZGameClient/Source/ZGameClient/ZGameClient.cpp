@@ -3,9 +3,12 @@
 #include "ZGameClient.h"
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CoreMisc.h"
 #include "Rendering/SlateRenderer.h"
 #include "ZCourtyard.h"
 #endif
@@ -14,24 +17,46 @@ class FZGameClientModule final : public FDefaultGameModuleImpl
 {
 #if WITH_EDITOR
     FDelegateHandle PIEEndedHandle;
+    FDelegateHandle WindowDestroyHandle;
+
+    // Finish Slate's last draw while the game thread still owns the viewport.
+    // Otherwise the render thread can drop the last reference and run FSceneViewport::Destroy.
+    static void FlushViewportDraws()
+    {
+        if (FSlateApplication::IsInitialized())
+        {
+            if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+            {
+                Renderer->FlushCommands();
+                UE_LOG(LogTemp, Verbose, TEXT("ZGameClient flushed Slate before viewport teardown"));
+            }
+        }
+    }
 
     void StartupModule() override
     {
+        // Standalone Game (-game) skips EndPlayMap. This event precedes
+        // UGameEngine::OnGameWindowClosed, which resets SceneViewport.
+        if (IsRunningGame() && FSlateApplication::IsInitialized())
+        {
+            WindowDestroyHandle = FSlateApplication::Get().OnWindowBeingDestroyed().AddLambda([](const SWindow& Window)
+            {
+                if (GEngine && GEngine->GameViewport && GEngine->GameViewport->GetWindow().Get() == &Window)
+                    FlushViewportDraws();
+            });
+        }
+
         PIEEndedHandle = FWorldDelegates::OnPIEEnded.AddLambda([](UGameInstance*)
         {
-            // EndPlayMap still owns the PIE/SIE viewport here. Finish Slate's last window draw
-            // before teardown so its render-thread reference cannot be the last one released.
-            if (FSlateApplication::IsInitialized())
-            {
-                if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
-                    Renderer->FlushCommands();
-            }
+            FlushViewportDraws();
         });
     }
 
     void ShutdownModule() override
     {
         FWorldDelegates::OnPIEEnded.Remove(PIEEndedHandle);
+        if (WindowDestroyHandle.IsValid() && FSlateApplication::IsInitialized())
+            FSlateApplication::Get().OnWindowBeingDestroyed().Remove(WindowDestroyHandle);
     }
 
     // Hot Reload destroys the module instance before replacing its CVar, but

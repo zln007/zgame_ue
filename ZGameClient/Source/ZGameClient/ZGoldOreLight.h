@@ -25,7 +25,7 @@ inline void DrawGoldOreLight(FSurface& Light, FVector Head, FVector Up, float Wi
     {
         Light.Disc(P, DX * W, DY * H, Amber(Energy), Amber(0), Mobile ? 8 : 12);
     };
-    Halo(At(128, 219), 103, 40, (.055f + .093f * Warmth) * (Rich ? 1.45f : 1.f));
+    Halo(At(128, 211), 95, 33, (.055f + .093f * Warmth) * (Rich ? 1.45f : 1.f));
     Halo(Rich ? At(104, 83) : At(118, 94), Rich ? 98 : 68, 76, .026f + .056f * Warmth);
 
     // A small four-point glint with an ivory core and a soft, amber falloff.
@@ -48,9 +48,9 @@ inline void DrawGoldOreLight(FSurface& Light, FVector Head, FVector Up, float Wi
     };
     if (!Rich)
     {
-        Glint(.29f,.76f, 87,39, 23);
-        Glint(1.68f,.62f, 201,150, 17);
-        Glint(2.92f,.69f, 48,111, 19);
+        Glint(.29f,.76f, 83,23, 16);
+        Glint(1.68f,.62f, 211,143, 16);
+        Glint(2.92f,.69f, 40,109, 16);
     }
     else
     {
@@ -75,14 +75,14 @@ inline void DrawGoldOreLight(FSurface& Light, FVector Head, FVector Up, float Wi
             Band(Cursor,Cursor+.12f,.50f,0);
             Band(Cursor-.28f,Cursor-.24f,.13f,.13f);
         };
-        Sweep(.54f, At(87,22),At(195,55),At(48,59),At(126,88), 1.f);
-        Sweep(.64f, At(48,60),At(126,89),At(45,83),At(137,128), .62f);
-        Glint(.10f,.58f, 66,170, 17);
-        Glint(.57f,.70f, 82,28, 25);
-        Glint(1.01f,.86f, 190,56, 31);
-        Glint(2.20f,.75f, 210,165, 20);
-        Glint(3.08f,.82f, 123,91, 24);
-        Glint(3.39f,.48f, 48,63, 13);
+        Sweep(.54f, At(94,18),At(188,52),At(44,66),At(119,92), 1.f);
+        Sweep(.64f, At(44,67),At(119,93),At(43,86),At(116,132), .62f);
+        Glint(.10f,.58f, 66,158, 16);
+        Glint(.57f,.70f, 94,22, 19);
+        Glint(1.01f,.86f, 189,51, 22);
+        Glint(2.20f,.75f, 207,161, 17);
+        Glint(3.08f,.82f, 120,99, 21);
+        Glint(3.39f,.48f, 46,66, 13);
     }
 
     // Tiny drifting flecks only at the shoulders, clear of the income label.

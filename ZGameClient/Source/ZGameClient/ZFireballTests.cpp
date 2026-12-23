@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 
@@ -94,7 +95,7 @@ bool FZFireballTest::RunTest(const FString&)
         const auto& Rules = Spec.Fireball;
         const auto& Target = G.Cards[G.Army[1].Card];
         const int32 Stars = Target.BattleStars(G.Army[1].Side, G.Army[1].Form);
-        const float HP = G.Army[1].HP, Armor = Target.Armor(Stars);
+        const FFixed HP = G.Army[1].HP, Armor = Target.Armor(Stars);
         const int32 Release = 1 + Rules.ReleaseTicks, Landing = Release + Rules.FlightTicks;
         Until(Release - 1);
         if (!TestTrue(TEXT("Casting stays put without firing early"), G.Fireballs.IsEmpty() &&
@@ -110,7 +111,7 @@ bool FZFireballTest::RunTest(const FString&)
         Until(Landing - 1);
         TestTrue(TEXT("Flight never deals early damage"), G.Army[1].HP == HP && G.Impacts.IsEmpty());
         G.Step();
-        const float Direct = Rules.Damage - .8f * Armor;
+        const FFixed Direct = Rules.Damage - .8f * Armor;
         if (!TestTrue(TEXT("Two enemies, one landing and immediate magic damage"),
             G.Fireballs.Num() == 1 && G.Impacts.Num() == 2 && G.Impacts[0].MageHit == EMageHit::Fireball &&
             G.Impacts[1].ContactMs() == Landing * BattleTime::Ms && G.Army[1].HP == HP - Direct &&
@@ -118,9 +119,9 @@ bool FZFireballTest::RunTest(const FString&)
             return false;
         G.Army[0].Fireball.ReadyAt = 100;
         Until(Landing + Rules.BurnTicks);
-        const float NetBurn = Rules.Burn - .7f * Armor - Target.Zombie.Regeneration(Stars, HP);
+        const FFixed NetBurn = Rules.Burn - .7f * Armor - Target.Zombie.Regeneration(Stars, HP);
         TestTrue(TEXT("Three burn ticks include the final second and credit the caster despite regeneration"),
-            FMath::IsNearlyEqual(G.Army[1].HP, HP - Direct - 3 * NetBurn, .001f) &&
+            FixedNear(G.Army[1].HP, HP - Direct - 3 * NetBurn, .001f) &&
             G.Reports[Side][Mage].Damage > Direct * 2 && G.Army[1].SpellBurns.IsEmpty() && G.Fireballs.IsEmpty());
 
         // Compare geometry sampled at the same clock after a seek. No mutable particle state.

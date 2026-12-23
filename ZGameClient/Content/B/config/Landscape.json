@@ -588,7 +588,7 @@
       "rank": 1,
       "faction": "human",
       "hp": 160,
-      "atk": 11,
+      "atk": 8,
       "interval": 1,
       "range": 1,
       "speed": 1.14,
@@ -712,7 +712,7 @@
       ],
       "advStats": {
         "hp": 195,
-        "atk": 12,
+        "atk": 8,
         "knowledge": 0,
         "def": 4,
         "moveSpeed": 1.14,
@@ -1079,7 +1079,7 @@
       "rank": 1,
       "faction": "human",
       "hp": 125,
-      "atk": 16,
+      "atk": 12,
       "interval": 1,
       "range": 1,
       "speed": 1.22,
@@ -1185,7 +1185,7 @@
       ],
       "advStats": {
         "hp": 140,
-        "atk": 20,
+        "atk": 16,
         "knowledge": 0,
         "def": 2,
         "moveSpeed": 1.22,
@@ -1495,7 +1495,7 @@
       "rank": 2,
       "faction": "human",
       "hp": 80,
-      "atk": 25,
+      "atk": 21,
       "interval": 0.7142857142857143,
       "range": 3,
       "speed": 1.3,
@@ -1601,7 +1601,7 @@
       ],
       "advStats": {
         "hp": 80,
-        "atk": 31,
+        "atk": 26,
         "knowledge": 0,
         "def": 1,
         "moveSpeed": 1.3,
@@ -1932,7 +1932,7 @@
       "rank": 2,
       "faction": "human",
       "hp": 110,
-      "atk": 17,
+      "atk": 14,
       "interval": 1,
       "range": 2,
       "speed": 1.22,
@@ -2018,7 +2018,7 @@
       "advMats": 8,
       "advStats": {
         "hp": 110,
-        "atk": 19,
+        "atk": 15,
         "knowledge": 19,
         "def": 1,
         "moveSpeed": 1.35,
@@ -2416,7 +2416,7 @@
       "rank": 3,
       "faction": "human",
       "hp": 150,
-      "atk": 38,
+      "atk": 32,
       "interval": 1,
       "range": 1,
       "speed": 2.1,
@@ -2431,8 +2431,8 @@
       "defense": 1,
       "knowledge": 22,
       "critChance": 0.05,
-      "blastDamage": 126,
-      "blastDamage4": 189,
+      "blastDamage": 114,
+      "blastDamage4": 171,
       "bomber": {
         "attackMul": 2,
         "flatDamage": 50,
@@ -2477,7 +2477,7 @@
       "advMats": 12,
       "advStats": {
         "hp": 150,
-        "atk": 48,
+        "atk": 42,
         "knowledge": 22,
         "def": 1,
         "moveSpeed": 2.35,
@@ -2486,8 +2486,8 @@
         "range": 1,
         "spawnInterval": 4.5,
         "campDuration": 15.5,
-        "blastDamage": 146,
-        "blastDamage4": 219,
+        "blastDamage": 134,
+        "blastDamage4": 201,
         "bomber": {
           "attackMul": 2,
           "flatDamage": 50,
@@ -2775,7 +2775,7 @@
       "rank": 3,
       "faction": "human",
       "hp": 300,
-      "atk": 34,
+      "atk": 28,
       "interval": 0.9523809523809523,
       "range": 1,
       "speed": 3.04,
@@ -2833,7 +2833,7 @@
       "advMats": 30,
       "advStats": {
         "hp": 345,
-        "atk": 37,
+        "atk": 30,
         "knowledge": 0,
         "def": 4,
         "moveSpeed": 3.81,
@@ -3090,11 +3090,11 @@
         },
         {
           "name": "步兵杀手",
-          "detail": "对职业为战士，刺客造成的伤害提升30%",
+          "detail": "对职业为战士，刺客，移动方式为陆地的兵种造成的伤害提升30%",
           "valueRanges": [
             {
-              "start": 16,
-              "end": 18
+              "start": 27,
+              "end": 29
             }
           ]
         }
@@ -3251,7 +3251,7 @@
       "rank": 4,
       "faction": "human",
       "hp": 260,
-      "atk": 18,
+      "atk": 14,
       "interval": 1.4285714285714286,
       "range": 3,
       "speed": 1.14,
@@ -3264,7 +3264,7 @@
       "race": 1,
       "corpse": true,
       "defense": 1,
-      "knowledge": 56,
+      "knowledge": 48,
       "critChance": 0.05,
       "mage": {
         "aura": 0.1,
@@ -3286,7 +3286,7 @@
             "cellTarget": true,
             "mage": {
               "effect": "blizzard",
-              "damage": 28,
+              "damage": 24,
               "seconds": 5,
               "chillSeconds": 4,
               "freezeAfter": 3,
@@ -3321,8 +3321,8 @@
             "cellTarget": true,
             "mage": {
               "effect": "fireball",
-              "damage": 112,
-              "burn": 28,
+              "damage": 96,
+              "burn": 24,
               "seconds": 3
             }
           }
@@ -3362,8 +3362,8 @@
       "advMats": 20,
       "advStats": {
         "hp": 260,
-        "atk": 21,
-        "knowledge": 62,
+        "atk": 16,
+        "knowledge": 54,
         "def": 1,
         "moveSpeed": 1.14,
         "atkSpeed": 0.7,
@@ -3391,7 +3391,7 @@
               "cellTarget": true,
               "mage": {
                 "effect": "blizzard",
-                "damage": 31,
+                "damage": 27,
                 "seconds": 5,
                 "chillSeconds": 4,
                 "freezeAfter": 3,
@@ -3426,8 +3426,8 @@
               "cellTarget": true,
               "mage": {
                 "effect": "fireball",
-                "damage": 124,
-                "burn": 31,
+                "damage": 108,
+                "burn": 27,
                 "seconds": 3
               }
             },
@@ -3443,7 +3443,7 @@
               "cellTarget": true,
               "mage": {
                 "effect": "meteor",
-                "damage": 310,
+                "damage": 270,
                 "count": 8,
                 "minCenterHits": 1
               }
@@ -4042,7 +4042,7 @@
       "rank": 4,
       "faction": "human",
       "hp": 520,
-      "atk": 36,
+      "atk": 30,
       "interval": 1,
       "range": 1,
       "speed": 1.67,
@@ -4116,7 +4116,7 @@
             "kind": 18,
             "duration": 0,
             "active": true,
-            "cooldown": 8,
+            "cooldown": 10,
             "range": 3,
             "targets": "ally",
             "cellTarget": true,
@@ -4156,7 +4156,7 @@
       "advMats": 20,
       "advStats": {
         "hp": 520,
-        "atk": 40,
+        "atk": 33,
         "knowledge": 42,
         "def": 3,
         "moveSpeed": 1.67,
@@ -4224,7 +4224,7 @@
               "kind": 18,
               "duration": 0,
               "active": true,
-              "cooldown": 8,
+              "cooldown": 10,
               "range": 3,
               "targets": "ally",
               "cellTarget": true,
@@ -4381,23 +4381,23 @@
       "raceName": "人族",
       "jobName": "回复",
       "bio": "光落下的时候，没有谁会被丢在原地。",
-      "traitText": "复活  复活:复活目标格内的友军一名，冷却时间 8 秒，施法距离:3",
+      "traitText": "复活  复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:3",
       "advText": "圣光剑  对自身施加圣光剑,持续20秒，冷却时间30秒",
       "traits": [
         {
           "name": "复活",
-          "detail": "复活:复活目标格内的友军一名，冷却时间 8 秒，施法距离:3",
+          "detail": "复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:3",
           "valueRanges": [
             {
               "start": 20,
-              "end": 21
+              "end": 22
             },
             {
-              "start": 29,
-              "end": 30
+              "start": 30,
+              "end": 31
             }
           ],
-          "baseCooldown": 8
+          "baseCooldown": 10
         },
         {
           "name": "圣光剑",
@@ -4680,7 +4680,7 @@
       "rank": 1,
       "faction": "undead",
       "hp": 90,
-      "atk": 12,
+      "atk": 10,
       "interval": 1,
       "range": 1,
       "speed": 1.3,
@@ -4756,7 +4756,7 @@
       ],
       "advStats": {
         "hp": 90,
-        "atk": 13,
+        "atk": 10,
         "knowledge": 0,
         "def": 1,
         "moveSpeed": 1.3,
@@ -5031,7 +5031,7 @@
       "rank": 2,
       "faction": "undead",
       "hp": 200,
-      "atk": 17,
+      "atk": 14,
       "interval": 1.6666666666666667,
       "range": 1,
       "speed": 0.55,
@@ -5493,7 +5493,7 @@
       "rank": 2,
       "faction": "undead",
       "hp": 65,
-      "atk": 16,
+      "atk": 13,
       "interval": 1,
       "range": 2,
       "speed": 1.4,
@@ -5631,7 +5631,7 @@
       ],
       "advStats": {
         "hp": 70,
-        "atk": 18,
+        "atk": 15,
         "knowledge": 8,
         "def": 0,
         "moveSpeed": 1.4,
@@ -5965,16 +5965,16 @@
       "rank": 2,
       "faction": "undead",
       "hp": 130,
-      "atk": 15,
+      "atk": 12,
       "interval": 1.25,
       "range": 1,
       "speed": 1.2,
       "spawnInterval": 3.5,
       "cap": 3,
-      "sprite": "unit_whelp",
+      "sprite": "unit_archer",
       "flying": true,
       "career": 2004,
-      "job": 7,
+      "job": 2,
       "race": 2,
       "corpse": false,
       "defense": 2,
@@ -6071,7 +6071,7 @@
       },
       "advStats": {
         "hp": 155,
-        "atk": 17,
+        "atk": 14,
         "knowledge": 6,
         "def": 3,
         "moveSpeed": 1.2,
@@ -6209,7 +6209,7 @@
         105
       ],
       "raceName": "亡灵",
-      "jobName": "飞行",
+      "jobName": "刺客",
       "bio": "挨打是我的本职，变成石头那几秒算带薪休假。反正石头也不会喊疼。",
       "traitText": "石像  当前生命低于30%变成高防御的石像落在地上，每秒回复最大生命20% 的生命，防御力+10\n无法进行攻击， 5 秒后变回石像鬼，冷却时间 30 秒，触发条件可被AI修改",
       "advText": "石肤  受到的魔法攻击伤害减少50%",
@@ -6432,7 +6432,7 @@
       "rank": 3,
       "faction": "undead",
       "hp": 190,
-      "atk": 25,
+      "atk": 21,
       "interval": 1.0526315789473684,
       "range": 1,
       "speed": 1.45,
@@ -6536,7 +6536,7 @@
       ],
       "advStats": {
         "hp": 190,
-        "atk": 28,
+        "atk": 24,
         "knowledge": 12,
         "def": 2,
         "moveSpeed": 1.45,
@@ -6928,7 +6928,7 @@
       "rank": 3,
       "faction": "undead",
       "hp": 105,
-      "atk": 13,
+      "atk": 10,
       "interval": 1.25,
       "range": 3,
       "speed": 1.14,
@@ -6941,7 +6941,7 @@
       "race": 2,
       "corpse": false,
       "defense": 1,
-      "knowledge": 34,
+      "knowledge": 30,
       "statMul": {
         "hp": 1.15,
         "atk": 1,
@@ -7019,8 +7019,8 @@
       },
       "advStats": {
         "hp": 125,
-        "atk": 14,
-        "knowledge": 39,
+        "atk": 10,
+        "knowledge": 35,
         "def": 1,
         "moveSpeed": 1.14,
         "atkSpeed": 0.8,
@@ -7427,7 +7427,7 @@
       "rank": 4,
       "faction": "undead",
       "hp": 425,
-      "atk": 47,
+      "atk": 40,
       "interval": 1.1111111111111112,
       "range": 1,
       "speed": 1.52,
@@ -7488,7 +7488,7 @@
       },
       "advStats": {
         "hp": 475,
-        "atk": 52,
+        "atk": 44,
         "knowledge": 18,
         "def": 4,
         "moveSpeed": 1.52,
@@ -7894,7 +7894,7 @@
       "rank": 4,
       "faction": "undead",
       "hp": 360,
-      "atk": 33,
+      "atk": 28,
       "interval": 1.25,
       "range": 1,
       "speed": 1.6,
@@ -7986,7 +7986,7 @@
       "advMats": 20,
       "advStats": {
         "hp": 400,
-        "atk": 37,
+        "atk": 31,
         "knowledge": 70,
         "def": 2,
         "moveSpeed": 1.85,
@@ -8609,10 +8609,10 @@
       "speed": 0.7,
       "spawnInterval": 10,
       "cap": 1,
-      "sprite": "unit_archer",
+      "sprite": "unit_skeleton",
       "flying": true,
       "career": 2011,
-      "job": 2,
+      "job": 10,
       "race": 2,
       "corpse": false,
       "defense": 1,
@@ -8636,7 +8636,7 @@
       "scale": 1.6,
       "advScale": 1.6,
       "raceName": "亡灵",
-      "jobName": "刺客",
+      "jobName": "规则系",
       "bio": "又带走一个",
       "reapChance": 0.5,
       "reapRadius": 8,
@@ -8770,6 +8770,222 @@
           [
             -24.5,
             -55
+          ]
+        ]
+      }
+    },
+    {
+      "name": "天秤判官",
+      "rarity": "legend",
+      "rank": 5,
+      "faction": "undead",
+      "hp": 999999,
+      "atk": 1,
+      "interval": 1.4285714285714286,
+      "range": 1,
+      "speed": 0,
+      "spawnInterval": 10,
+      "cap": 1,
+      "sprite": "unit_skeleton",
+      "flying": true,
+      "career": 2012,
+      "job": 10,
+      "race": 2,
+      "corpse": false,
+      "defense": 1,
+      "knowledge": 1,
+      "critChance": 0.01,
+      "id": 2012,
+      "neutral": true,
+      "advName": "天秤判官",
+      "advStats": {
+        "hp": 999999,
+        "atk": 1,
+        "knowledge": 1,
+        "def": 1,
+        "moveSpeed": 0,
+        "atkSpeed": 0.7,
+        "crit": 0,
+        "range": 1,
+        "spawnInterval": 10,
+        "campDuration": 22
+      },
+      "scale": 1.6,
+      "advScale": 1.6,
+      "raceName": "亡灵",
+      "jobName": "规则系",
+      "bio": "我不问旗帜的颜色，只称量两颗心的轻重。秤落下时，强者也会尝到命悬一线的滋味。",
+      "judgment": {
+        "radius": 4,
+        "first": 2,
+        "interval": 4,
+        "windup": 2
+      },
+      "traits": [
+        {
+          "id": 3072,
+          "name": "生命审判",
+          "detail": "登场2秒后，每4秒在自身格及周围4格内，不分敌我，锁定生命百分比最低和最高的两名士兵。2秒后互换生命百分比。无敌、禁疗或离圈则取消。同一判官对每名士兵只换血1次。",
+          "valueRanges": [
+            {
+              "start": 2,
+              "end": 3
+            },
+            {
+              "start": 7,
+              "end": 8
+            },
+            {
+              "start": 16,
+              "end": 17
+            },
+            {
+              "start": 43,
+              "end": 44
+            }
+          ]
+        },
+        {
+          "id": 3058,
+          "name": "虚空体质",
+          "detail": "无法被任何单位选中，闪避一切伤害"
+        }
+      ],
+      "starSkills": [
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        }
+      ],
+      "attackType": 1,
+      "buildingHp": 1000,
+      "campDuration": 1,
+      "dir": "scales_arbiter",
+      "clips": {
+        "idle": [
+          360,
+          360,
+          360,
+          360,
+          360,
+          360
+        ],
+        "run": [],
+        "attack": []
+      },
+      "offsets": [
+        [
+          -0.5,
+          -15.5
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "skillClips": [
+        {
+          "action": "skill/skill5",
+          "slots": [
+            5,
+            6
+          ],
+          "finish": false,
+          "durationMs": [
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            70,
+            60,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70
+          ],
+          "loop": false,
+          "spriteOffset": [
+            -1.5,
+            -14.5
+          ],
+          "releaseMs": 2000
+        }
+      ],
+      "idleLayout": {
+        "width": 52,
+        "height": 52,
+        "footX": 0,
+        "footWidth": 46,
+        "offsets": [
+          [
+            -26,
+            -54
+          ],
+          [
+            -26,
+            -55
+          ],
+          [
+            -28,
+            -52
+          ],
+          [
+            -28,
+            -51
+          ],
+          [
+            -27,
+            -53
+          ],
+          [
+            -26,
+            -54
           ]
         ]
       }
@@ -10382,7 +10598,8 @@
     {
       "id": 105,
       "name": "感染",
-      "sprite": "badges/common/buff_105"
+      "sprite": "badges/common/buff_105",
+      "detail": "每秒扣除10+最大生命*2%的伤害"
     },
     {
       "id": 106,
@@ -10463,6 +10680,12 @@
       "id": 121,
       "name": "天命加身",
       "sprite": "badges/common/buff_121"
+    },
+    {
+      "id": 122,
+      "name": "缄默契约",
+      "sprite": "",
+      "detail": "释放的技能失效，并视为一次释放。"
     }
   ],
   "skills": [

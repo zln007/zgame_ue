@@ -9,8 +9,9 @@ struct FSniperPose
 {
     static constexpr auto TowerPath = TEXT("buildings/abbey/tower_142");
     static constexpr auto GunnerKey = TEXT("sniper_gunner");
-    static constexpr int32 Left = 72, Width = 152, Height = 68, DurationMs = 520;
-    inline static const FVector2D Muzzle{217, 41};
+    static constexpr int32 Left = 36, Width = 192, Height = 98, DurationMs = 520;
+    inline static const FVector2D Muzzle{218, 63};
+    inline static const FVector2D Lens{172, 47};
     int32 Age = INDEX_NONE, Skill = 0;
     float Kick = 0, Angle = 0;
 
@@ -30,6 +31,10 @@ struct FTowerPaint
     FSurface* Wake = nullptr;
 
     static FVector Socket(int32 TowerId, int32 Side, FVector Foot, FVector Right, FVector Up, double Height);
+    // Retain only the completed courses for the collapse animation.
+    FAtlasRect Construction(FSurface& Wall, const FAtlasRect& Art, FSurface& Dust, const FAtlasRect& Smoke,
+                            FVector Base, FVector Look,
+                            float Size, float Width, bool Flip, FLinearColor Hue, float Progress, float Age) const;
     // For Ambient, X and Y are the mirrored right and up vectors of one sprite pixel.
     void Ambient(int32 Id, FVector Head, int32 Cell, float Time, float Alpha,
                  const FSniperPose& Pose, float LaserPower) const;

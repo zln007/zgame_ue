@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
+#include "ZSpearSweep.h"
 #include "ZTable.h"
 
 using namespace ZGame;
@@ -146,8 +147,8 @@ bool FZCombatVisualTest::RunTest(const FString&)
                 const int32 Stars = G.Army[0].Stars(Card);
                 Card.AdvancedSpec.Crit = Card.Crit = Critical ? 1.f : -Card.Spec(Form).Multipliers(Stars).CritBonus;
                 auto Roll = G.Random;
-                Roll.FRand(); // Critical roll precedes the independent pierce roll.
-                const bool Pierce = Roll.FRand() < Card.Spec(Form).PierceChance;
+                Roll.GetUnsignedInt(); // Critical roll precedes the independent pierce roll.
+                const bool Pierce = BattleRandom::Roll(Roll, Card.Spec(Form).PierceChance);
                 G.Army[1].Cooldown = 10;
                 G.Army[1].HP = 100;
                 G.Cards[G.Army[1].Card].Defense = 8;
@@ -155,8 +156,8 @@ bool FZCombatVisualTest::RunTest(const FString&)
                 if (G.Impacts.Num() != 1)
                     return false;
                 const auto& Shot = G.Impacts[0];
-                const float Raw = Card.Spec(Form).AttackPower(Stars) * (Critical ? 1.5f : 1.f);
-                const float Armor = G.Cards[G.Army[1].Card].Armor(4);
+                const FFixed Raw = Card.Spec(Form).AttackPower(Stars) * (Critical ? 1.5f : 1.f);
+                const FFixed Armor = G.Cards[G.Army[1].Card].Armor(4);
                 TestTrue(TEXT("The same independent roll drives defense bypass and the visible shot"),
                          Shot.PierceShot == Pierce && Shot.Critical == Critical && Shot.Amount == Raw - (Pierce ? 0 : Armor) &&
                          G.Army[1].HP == 100 - Shot.Amount && G.Reports[0][G.Army[0].Card].Damage == Shot.Amount);
@@ -320,9 +321,127 @@ bool FZCombatVisualTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZSpearSweepTest, "ZGame.Landscape.Hand.CourageSpear",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZSpearSweepTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 Pike = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1002; });
+    const int32 Victim = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    for (int32 Side : {0, 1})
+    {
+        G.Start(G.MapFor(false), 312, true);
+        G.Auto = G.RedAuto = false;
+        G.Tick = 10;
+        const auto Form = Side ? EUnitForm::Advanced : EUnitForm::Base;
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = 0;
+        G.Loadouts[Side] = {};
+        auto AddVictim = [&]()
+        {
+            if (!G.GMSpawn(1 - Side, Cell, Victim, false).IsEmpty() || G.Army.Last().Cell != Cell) return false;
+            G.Army.Last().Cooldown = 30;
+            G.Army.Last().HandStars = 0;
+            return true;
+        };
+        if (!G.GMSpawn(Side, Cell, Pike, Side == 1).IsEmpty() || !AddVictim()) return false;
+        G.Army[1].HP = 5000;
+        auto Attack = [&]()
+        {
+            G.Impacts.Reset();
+            auto& U = G.Army[0];
+            U.Cooldown = U.Recovery = 0;
+            U.AI.NextDecision = INDEX_NONE;
+            G.Step();
+        };
+        for (int32 I = 0; I < 3; ++I)
+        {
+            Attack();
+            TestTrue(TEXT("Ordinary spear attack"), G.Impacts.Num() == 1 && !G.Impacts[0].SpearSweep);
+        }
+        G.Loadouts[Side].Ids[3] = int32(Equipment::EEffect::CourageSpear);
+        for (int32 I = 1; I <= 6; ++I)
+        {
+            if (I == 6)
+            {
+                if (!AddVictim() || !AddVictim()) return false;
+                G.Army.Last().HP = 1;
+            }
+            Attack();
+            if (!TestTrue(TEXT("One sweep every third swing, even with a lone target"),
+                G.Impacts.Num() == (I == 6 ? 3 : 1) && G.Impacts[0].SpearSweep == (I % 3 == 0)))
+                return false;
+        }
+        const auto& Hit = G.Impacts[0];
+        TestTrue(TEXT("The sweep and lethal splash share the primary contact"),
+            Hit.DelayMs > 0 && Hit.DelayMs == G.Cards[Pike].Spec(Form).ImpactMs &&
+            !G.Impacts[1].SpearSweep && !G.Impacts[2].SpearSweep &&
+            G.Impacts[1].ContactMs() == Hit.ContactMs() && G.Impacts[2].ContactMs() == Hit.ContactMs() &&
+            G.Deaths.Num() == 1 && G.Deaths[0].ContactMs == Hit.ContactMs());
+    }
+    for (bool Reduced : {false, true})
+        for (int32 Ms : {-1, 0, 90, 200, FSpearSweep::DurationMs})
+        {
+            FSurface Ink, Glow;
+            FSpearSweep::Draw(Ink, Glow, FVector::ZeroVector, FVector::RightVector, FVector::UpVector, Ms, Reduced);
+            const bool Visible = Ms >= 0 && Ms < FSpearSweep::DurationMs;
+            TestTrue(TEXT("Trail only visible during follow-through"),
+                !Ink.Indices.IsEmpty() == Visible && !Glow.Indices.IsEmpty() == Visible);
+        }
+    return true;
+}
+
 // Fixed, unsaved preview of two real exchanges. Includes mirrored and airborne victims.
 void AZBattleHUD::CheckCombatFX()
 {
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZSpearSweep")))
+    {
+        if (!TestStep)
+        {
+            Speed = 0;
+            Game.Auto = Game.RedAuto = false;
+            Game.Tick = 0;
+            Game.Army.Reset();
+            Game.IndexArmy();
+            for (int32 Castle : Game.Castle) Game.Tiles[Castle].Cooldown = 30;
+            Table->March.Reset();
+            Table->Scenic = !FParse::Param(FCommandLine::Get(), TEXT("ZSpearHUD"));
+            Table->Zoom = Table->Scenic ? (Mobile ? 3.f : 3.7f) : 1.f;
+            const int32 Mid = (Game.Rows / 2 - 1) * Game.Cols + Game.Cols / 2;
+            Table->Pan = {Table->Centers[Mid].Y, Table->Centers[Mid].X + 20};
+            for (int32 Side : {0, 1})
+            {
+                const int32 Cell = Mid + (Side ? 1 : -1);
+                Game.Loadouts[Side] = {{0, 1, 2, int32(Equipment::EEffect::CourageSpear)}};
+                Game.Tiles[Cell].Terrain = 0;
+                for (int32 Id : {1002, 1001, 2001})
+                {
+                    const int32 Card = Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; });
+                    const bool Pike = Id == 1002;
+                    if (!Game.GMSpawn(Pike ? Side : 1 - Side, Cell, Card, Pike && Side).IsEmpty() ||
+                        Game.Army.Last().Cell != Cell)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("Spear sweep preview needs two open cells on map 101"));
+                        TestStep = INDEX_NONE;
+                        return;
+                    }
+                    auto& U = Game.Army.Last();
+                    U.HandStars = 0;
+                    U.AI.Born = -BattleTime::Hz;
+                    U.Cooldown = Pike ? 0 : 30;
+                    if (Pike) U.Gear.SpearHits = 2;
+                }
+            }
+        }
+        const int32 Frame = TestStep++ - 12;
+        SamplePreview(Frame);
+        if (Frame >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("SpearSweep-%s-%02d.png"),
+                Mobile ? TEXT("Mobile") : TEXT("Desktop"), Frame), true, false);
+        if (Frame == 20) TestStep = INDEX_NONE;
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("ZMelee")))
     {
         // Deliberately leave both duelists in rear slots after their front ranks depart.

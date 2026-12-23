@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 
 namespace ZGame
 {
@@ -132,7 +133,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     Hit.HoldEdge = false;
     TestTrue(TEXT("141 refreshes movement and attack slow at three hexes without stacking"),
         Hit.TowerDebuffs.SlowUntil == G.Tick + 3 * BattleTime::Hz &&
-        FMath::IsNearlyEqual(G.MoveRate(Hit), .8f) && FMath::IsNearlyEqual(G.AttackRate(Hit), .8f));
+        FixedNear(G.MoveRate(Hit), .8f) && FixedNear(G.AttackRate(Hit), .8f));
     Hit.CastingUntil = 5000;
     G.Tick = 8 * BattleTime::Hz - 1;
     G.Step();
@@ -178,7 +179,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         G.TowerTargets[0].Add(1, FAIRef{3}); // Lowest HP in range, neither nearest nor highest HP.
         Unit(1, Base + 5, Pike, 3000);
         const int32 Chosen = Unit(1, Base + 6, Rider, 1000).Serial;
-        const float ExpectedHit = 180.f - G.Armor(G.Army[2]);
+        const FFixed ExpectedHit = 180.f - G.Armor(G.Army[2]);
         G.Random.Initialize(1);
         G.Step();
         TestTrue(TEXT("AI selects an epic at six for triple physical damage, outside basic attack range"),
@@ -215,8 +216,14 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     if (!Build(Base, 1, 0) || !G.Upgrade(0, Base).IsEmpty() || !G.Upgrade(0, Base).IsEmpty()) return false;
     G.Tiles[Base].HP = G.Tiles[Base].MaxHP * .1f;
     if (!G.Upgrade(0, Base, 2).IsEmpty()) return false;
-    TestEqual(TEXT("A damaged archer tower retains its health fraction when upgrading to 142"),
-        G.Tiles[Base].HP, 20.f, .001f);
+    TestFixedEqual(*this, TEXT("A damaged archer tower retains its health fraction when upgrading to 142"),
+        G.Tiles[Base].HP, 20);
+
+    Base = Reset();
+    if (!Build(Base, 1, 0) || !G.Upgrade(0, Base).IsEmpty() || !G.Upgrade(0, Base).IsEmpty()) return false;
+    G.Tiles[Base].HP = FFixed::FromRaw(1);
+    if (!G.Upgrade(0, Base, 2).IsEmpty()) return false;
+    TestEqual(TEXT("A paid upgrade preserves the last unit of health"), G.Tiles[Base].HP.Raw(), int64(1));
 
     Base = Reset();
     if (!Build(Base, 2, 0)) return false;
@@ -286,20 +293,20 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         if (!TestTrue(TEXT("Walking in later attaches a fresh full duration burn"),
             Walker.Cell == Landing && Walker.SpellBurns.Num() == 1 && Walker.SpellBurns[0].Until == Fire.End + 1 &&
             Walker.SpellBurns[0].NextHit == First + 1 && G.BuffIcons(Walker).Contains(G.Buffs.Find(101)))) return false;
-        const float BeforeBurn = Walker.HP;
-        const float Pulse = FMath::Max(1.f, Fire.Power - .7f * G.Armor(Walker));
+        const FFixed BeforeBurn = Walker.HP;
+        const FFixed Pulse = FMath::Max(FFixed(1), Fire.Power - .7f * G.Armor(Walker));
         while (G.Tick < First && G.Winner == -2) G.Step();
-        TestEqual(TEXT("Entry uses its own clock"), Walker.HP, BeforeBurn);
+        TestFixedEqual(*this, TEXT("Entry uses its own clock"), Walker.HP, BeforeBurn);
         G.Step();
         TestTrue(TEXT("Standing inside never resets the pulse or stacks damage"),
-            FMath::IsNearlyEqual(BeforeBurn - Walker.HP, Pulse, .001f) && Walker.SpellBurns.Num() == 1);
+            FixedNear(BeforeBurn - Walker.HP, Pulse, .001f) && Walker.SpellBurns.Num() == 1);
         while (G.Tick < Fire.End && G.Winner == -2) G.Step();
         TestTrue(TEXT("The floor goes out before the late entrant does"),
             G.MortarFires.IsEmpty() && G.Army[0].SpellBurns.IsEmpty() && Walker.SpellBurns.Num() == 1);
         G.Step();
         TestTrue(TEXT("The last pulse resolves and clears the icon"),
             Walker.SpellBurns.IsEmpty() && !G.BuffIcons(Walker).Contains(G.Buffs.Find(101)) &&
-            FMath::IsNearlyEqual(BeforeBurn - Walker.HP, 3 * Pulse, .002f));
+            FixedNear(BeforeBurn - Walker.HP, 3 * Pulse, .002f));
         TestTrue(TEXT("No ignition after the last ember"), Unit(1, Landing, Pike).SpellBurns.IsEmpty());
     }
 
@@ -330,7 +337,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
             Unit(1 - Side, Edge, Pike);
             Unit(Side, Base + Dir, G.PlayerCardCount); // First neutral unit, in the mixed hex.
             const auto& Laser = G.Tiles[Base];
-            const float Pulse = G.Towers[Laser.Tower]->GetNumberField(TEXT("atk")) *
+            const FFixed Pulse = G.Towers[Laser.Tower]->GetNumberField(TEXT("atk")) *
                 G.TowerStats[Laser.Tower].Skill(3024)->Param[1];
             const int32 Start = G.LaserDuration(Base);
             TestTrue(TEXT("Laser charges without a lock and faces the enemy edge"),
@@ -399,23 +406,23 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         Unit(0, Base + 3, Mage);
         Unit(1, Base + 1, Mage);
         Unit(0, Base + 1, Angel);
-        const float Normal = G.EffectiveAttack(G.Army[2]);
-        TestEqual(TEXT("Overlapping magic towers grant +20% once"), G.EffectiveAttack(G.Army[0]), Normal * 1.2f, .001f);
-        TestEqual(TEXT("Arcane Aura includes the second hex"), G.EffectiveAttack(G.Army[1]), Normal * 1.2f, .001f);
+        const FFixed Normal = G.EffectiveAttack(G.Army[2]);
+        TestFixedEqual(*this, TEXT("Overlapping magic towers grant +20% once"), G.EffectiveAttack(G.Army[0]), Normal * 1.2f, .001f);
+        TestFixedEqual(*this, TEXT("Arcane Aura includes the second hex"), G.EffectiveAttack(G.Army[1]), Normal * 1.2f, .001f);
         TestTrue(TEXT("Magic aura excludes distant, hostile and physical attackers and never reduces cooldowns"),
             !G.Auras(G.Army[2]).MagicAttack && !G.Auras(G.Army[3]).MagicAttack && !G.Auras(G.Army[4]).MagicAttack &&
             G.SkillCooldown(G.Army[0], 100) == 100 && G.SkillCooldown(G.Army[4], 100) == 100);
         auto& Ally = G.Army[4];
-        const float Physical = G.EffectiveAttack(Ally);
+        const FFixed Physical = G.EffectiveAttack(Ally);
         Ally.Angel.SwordUntil = G.Tick + 1;
-        TestEqual(TEXT("Enchanted attack receives the aura"), G.EffectiveAttack(Ally), Physical * 1.2f, .001f);
+        TestFixedEqual(*this, TEXT("Enchanted attack receives the aura"), G.EffectiveAttack(Ally), Physical * 1.2f, .001f);
         ++G.Tick;
-        TestEqual(TEXT("Aura ends with the enchantment"), G.EffectiveAttack(Ally), Physical, .001f);
+        TestFixedEqual(*this, TEXT("Aura ends with the enchantment"), G.EffectiveAttack(Ally), Physical, .001f);
         G.Army[0].HandStars = 2;
         TestTrue(TEXT("Mage cooldown aura and tower attack aura work independently"),
-            G.SkillCooldown(G.Army[1], 100) == 90 && FMath::IsNearlyEqual(G.EffectiveAttack(G.Army[1]), Normal * 1.2f));
+            G.SkillCooldown(G.Army[1], 100) == 90 && FixedNear(G.EffectiveAttack(G.Army[1]), Normal * 1.2f));
         G.Tiles[Base].HP = 0;
-        TestEqual(TEXT("Losing the last tower in range removes the bonus"), G.EffectiveAttack(G.Army[1]), Normal, .001f);
+        TestFixedEqual(*this, TEXT("Losing the last tower in range removes the bonus"), G.EffectiveAttack(G.Army[1]), Normal, .001f);
     }
 
     Base = Reset();
@@ -450,11 +457,11 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         Unit(1, Base + 1, Mage);
         const int32 Chosen = Unit(1, Base + 2, Rider).Serial;
         const float Power = 4.f * G.Towers[Spire.Tower]->GetNumberField(TEXT("atk"));
-        const float Damage = Power - .8f * G.Armor(G.Army[1]);
+        const FFixed Damage = Power - .8f * G.Armor(G.Army[1]);
         G.Step();
         TestTrue(TEXT("Disintegrate follows tower AI and deals four times attack as magic damage"),
             G.TowerCues.Num() == 1 && G.TowerCues[0].Skill == 3031 && G.TowerCues[0].Target == Chosen &&
-            G.Army.Num() == 2 && G.Army[0].HP == 3000 && FMath::IsNearlyEqual(G.Army[1].HP, 3000 - Damage, .001f));
+            G.Army.Num() == 2 && G.Army[0].HP == 3000 && FixedNear(G.Army[1].HP, 3000 - Damage, .001f));
         TestEqual(TEXT("Ray cooldown begins on cast"), Spire.TowerState.ReadyAt[0], G.Tick + Cooldown);
         const int32 Rare = Unit(1, Base + 3, Wing).Serial;
         G.Tick += Cooldown - 1;
@@ -498,7 +505,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     Base = Reset();
     if (!Build(Base, 3, 2)) return false;
     Unit(1, Base + 1, Rider);
-    const float FullDefense = G.Armor(G.Army[0]);
+    const FFixed FullDefense = G.Armor(G.Army[0]);
     G.Tick = 12 * BattleTime::Hz - 1;
     G.Step();
     TestTrue(TEXT("Hex and armor curse coexist"), G.Army[0].TowerDebuffs.Frog(G.Tick) &&
@@ -535,18 +542,18 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         for (int32 Offset : {0, 1, 2, 3, 4})
         {
             Moving.Cell = Base + Offset;
-            TestEqual(TEXT("Gravity slows movement through the second ring only"),
+            TestFixedEqual(*this, TEXT("Gravity slows movement through the second ring only"),
                       G.MoveRate(Moving), Offset <= 2 ? .6f : 1.f, .001f);
-            TestEqual(TEXT("Gravity does not slow attacks"), G.AttackRate(Moving), 1.f);
+            TestFixedEqual(*this, TEXT("Gravity does not slow attacks"), G.AttackRate(Moving), 1.f);
         }
-        TestEqual(TEXT("Flying enemies are slowed"), G.TowerAuras(G.Army[1]).Gravity, .4f, .001f);
-        TestEqual(TEXT("Invincible soldier ignores gravity"), G.TowerAuras(G.Army[2]).Gravity, 0.f);
-        TestEqual(TEXT("Friendly soldier ignores gravity"), G.TowerAuras(G.Army[3]).Gravity, 0.f);
-        TestEqual(TEXT("Friendly mage also receives the inherited +20% bonus"), G.TowerAuras(G.Army[3]).MagicAttack, .2f, .001f);
+        TestFixedEqual(*this, TEXT("Flying enemies are slowed"), G.TowerAuras(G.Army[1]).Gravity, .4f, .001f);
+        TestFixedEqual(*this, TEXT("Invincible soldier ignores gravity"), G.TowerAuras(G.Army[2]).Gravity, 0.f);
+        TestFixedEqual(*this, TEXT("Friendly soldier ignores gravity"), G.TowerAuras(G.Army[3]).Gravity, 0.f);
+        TestFixedEqual(*this, TEXT("Friendly mage also receives the inherited +20% bonus"), G.TowerAuras(G.Army[3]).MagicAttack, .2f, .001f);
         {
-            TGuardValue<float> ShortGravity(Stats.Skills[0].Param[0], 1.f);
-            TestEqual(TEXT("Gravity uses its own radius"), G.TowerAuras(G.Army[1]).Gravity, 0.f);
-            TestEqual(TEXT("Shorter gravity does not shrink the friendly aura"), G.TowerAuras(G.Army[3]).MagicAttack, .2f, .001f);
+            TGuardValue<FFixed> ShortGravity(Stats.Skills[0].Param[0], 1.f);
+            TestFixedEqual(*this, TEXT("Gravity uses its own radius"), G.TowerAuras(G.Army[1]).Gravity, 0.f);
+            TestFixedEqual(*this, TEXT("Shorter gravity does not shrink the friendly aura"), G.TowerAuras(G.Army[3]).MagicAttack, .2f, .001f);
         }
         G.Tick = Due - 2;
         G.Step();
@@ -560,7 +567,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         TestTrue(TEXT("Execution does not damage soldiers, wards or buildings"),
             G.Impacts.IsEmpty() && G.Reports[1][Pike].Taken == 0 && G.Reports[1][Wing].Taken == 0 &&
             EnemyTower.HP == EnemyTower.MaxHP && Site.TowerState.ReadyAt[1] == Due + Hole->Cooldown);
-        TestEqual(TEXT("Magic aura persists while Black Hole recharges"), G.TowerAuras(G.Army[1]).MagicAttack, .2f, .001f);
+        TestFixedEqual(*this, TEXT("Magic aura persists while Black Hole recharges"), G.TowerAuras(G.Army[1]).MagicAttack, .2f, .001f);
         G.Tick = Due + Hole->Cooldown - 1;
         G.Step();
         TestTrue(TEXT("Black Hole reaches the third hex beyond both auras"),
@@ -575,9 +582,9 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         TestTrue(TEXT("Ready gate fires when an enemy becomes eligible"), Count(3071) == 1 && G.Kills[0] == 4);
         if (!Build(Base + G.Cols, 3, 3)) return false;
         Moving.Cell = Base;
-        TestEqual(TEXT("Overlapping gravity auras do not stack"), G.MoveRate(Moving), .6f, .001f);
+        TestFixedEqual(*this, TEXT("Overlapping gravity auras do not stack"), G.MoveRate(Moving), .6f, .001f);
         G.Tiles[Base].HP = G.Tiles[Base + G.Cols].HP = 0;
-        TestEqual(TEXT("Gravity ends immediately after destruction"), G.MoveRate(Moving), 1.f, .001f);
+        TestFixedEqual(*this, TEXT("Gravity ends immediately after destruction"), G.MoveRate(Moving), 1.f, .001f);
     }
 
     Base = Reset();
@@ -600,26 +607,26 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         Unit(0, Base + 2, Pike);
         Unit(0, Base + 3, Pike);
         Unit(1, Base + 1, Pike);
-        const float Normal = G.Armor(G.Army[0]);
+        const FFixed Normal = G.Armor(G.Army[0]);
         if (!Build(Base, 4, 0) || !Build(Base - 1, 4, 2)) return false;
         TestEqual(TEXT("The defense aura has a two-hex radius"), G.TowerAuraRadius(G.Tiles[Base]), 2);
         for (int32 I : {0, 1, 2})
-            TestEqual(TEXT("3060 grants defense once, including the source and outer ring"),
+            TestFixedEqual(*this, TEXT("3060 grants defense once, including the source and outer ring"),
                       G.Armor(G.Army[I]), Normal * 1.2f, .001f);
         TestTrue(TEXT("Outside the aura and hostile soldiers keep their armor"),
                  G.Armor(G.Army[3]) == Normal && G.Armor(G.Army[4]) == Normal);
         auto Moving = G.Army[2];
         Moving.Next = Base + 3;
-        TestEqual(TEXT("Reserving a destination does not change armor"), G.Armor(Moving), Normal * 1.2f, .001f);
+        TestFixedEqual(*this, TEXT("Reserving a destination does not change armor"), G.Armor(Moving), Normal * 1.2f, .001f);
         Moving.Cell = Moving.Next;
         Moving.Next = INDEX_NONE;
-        TestEqual(TEXT("Moving beyond the second ring ends the aura"), G.Armor(Moving), Normal);
+        TestFixedEqual(*this, TEXT("Moving beyond the second ring ends the aura"), G.Armor(Moving), Normal);
         Moving.Side = NeutralSide;
         Moving.Cell = Base;
-        TestEqual(TEXT("Neutral troops receive no tower aura"), G.TowerAuras(Moving).Defense, 0.f);
+        TestFixedEqual(*this, TEXT("Neutral troops receive no tower aura"), G.TowerAuras(Moving).Defense, 0.f);
         G.Tiles[Base].HP = 0;
-        TestEqual(TEXT("Another tower still covers the first ring"), G.Armor(G.Army[1]), Normal * 1.2f, .001f);
-        TestEqual(TEXT("No lingering defense after the last source falls"), G.Armor(G.Army[2]), Normal);
+        TestFixedEqual(*this, TEXT("Another tower still covers the first ring"), G.Armor(G.Army[1]), Normal * 1.2f, .001f);
+        TestFixedEqual(*this, TEXT("No lingering defense after the last source falls"), G.Armor(G.Army[2]), Normal);
         TestEqual(TEXT("A destroyed tower has no range overlay"), G.TowerAuraRadius(G.Tiles[Base]), INDEX_NONE);
     }
 
@@ -627,9 +634,9 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     if (!Build(Base, 4, 1) || !Build(Base + 3, 2, 0, 1)) return false;
     Unit(0, Base + 2, Pike);
     const float Shell = G.Towers[G.Tiles[Base + 3].Tower]->GetNumberField(TEXT("atk"));
-    const float ProtectedArmor = G.Armor(G.Army[0]);
+    const FFixed ProtectedArmor = G.Armor(G.Army[0]);
     G.Step();
-    TestEqual(TEXT("Cannon damage uses the soldier's boosted defense"),
+    TestFixedEqual(*this, TEXT("Cannon damage uses the soldier's boosted defense"),
               3000.f - G.Army[0].HP, Shell - ProtectedArmor, .001f);
 
     for (bool Hand : {false, true})
@@ -654,8 +661,8 @@ bool FZTowerSkillsTest::RunTest(const FString&)
             Site.TowerState.ReadyAt[0] == G.Tick + 10 * BattleTime::Hz);
         if (G.Impacts.IsEmpty()) return false;
         const auto& Shot = G.Impacts.Last();
-        const float Expected = Attack * (Shot.Critical ? 1.5f : 1.f) - G.Armor(G.Army[2]);
-        TestEqual(TEXT("Engaging an ally no longer increases tower damage"), Shot.Amount, Expected, .001f);
+        const FFixed Expected = Attack * (Shot.Critical ? 1.5f : 1.f) - G.Armor(G.Army[2]);
+        TestFixedEqual(*this, TEXT("Engaging an ally no longer increases tower damage"), Shot.Amount, Expected, .001f);
 
         constexpr int32 HealCooldown = 13 * BattleTime::Hz;
         G.Tick = HealCooldown - 2;
@@ -691,7 +698,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
         G.Impacts[0].Target == G.Army[0].Serial && G.Impacts[1].Target == G.Army[1].Serial &&
         G.Impacts[2].Target == G.Army[2].Serial && G.Impacts[3].Target == G.Army[0].Serial);
     const float Bolt = G.Towers[G.Tiles[Base].Tower]->GetNumberField(TEXT("atk"));
-    TestEqual(TEXT("Cavalry bonus and half armor on basic bolt"), G.Impacts.Last().Amount,
+    TestFixedEqual(*this, TEXT("Cavalry bonus and half armor on basic bolt"), G.Impacts.Last().Amount,
         Bolt * 1.3f * (G.Impacts.Last().Critical ? 1.5f : 1.f) - G.Armor(G.Army[0]) * .5f, .001f);
 
     Base = Reset();
@@ -712,11 +719,11 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     Unit(1, Base + 2, Pike);
     G.TowerTargets[0].Add(5, FAIRef{8}); // Farthest, not the first soldier in Army.
     const int32 Focus = G.Army[1].Serial;
-    const float PerShot = 40.f * .3f - G.Armor(G.Army[1]) * .8f;
+    const FFixed PerShot = 40.f * .3f - G.Armor(G.Army[1]) * .8f;
     G.Step();
     TestTrue(TEXT("All six soul bolts follow the AI choice and apply magic armor separately"),
         Bone.TowerState.Souls == 0 && Count(3066) == 6 && G.Army[0].HP == 3000 &&
-        FMath::IsNearlyEqual(G.Army[1].HP, 3000 - 6 * PerShot, .002f) &&
+        FixedNear(G.Army[1].HP, 3000 - 6 * PerShot, .002f) &&
         !G.TowerCues.ContainsByPredicate([&](const FTowerCue& Cue) { return Cue.Skill == 3066 && Cue.Target != Focus; }));
     Bone.TowerState.Souls = 6;
     G.Army[1].HP = 1;
@@ -758,7 +765,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     Probe.Fear = {};
     TestTrue(TEXT("Cleansing timed fear leaves the aura intact"), FearAt(Probe).FromAura());
     Bell.TowerState.Souls = 3;
-    const float Original = G.MaxHP(G.Army[1]);
+    const FFixed Original = G.MaxHP(G.Army[1]);
     G.Tick = 14 * BattleTime::Hz - 1;
     auto Twin = G;
     G.Step();

@@ -1,7 +1,8 @@
 // The atlas contains signed distances from the joined silhouettes, in board units.
 // All material detail is in world space, independent of the camera and grid ownership.
 float2 origin = float2(.41,.54);
-float2 p = (UV - origin)*574.0;
+// The sand and courtyard use different UVs. The mask follows the board in both.
+float2 p = float2(BoardPosition.y, -BoardPosition.x);
 float4 sdf = (Texture2DSample(Distances,DistancesSampler, p / max(1.0, WorldSize) + .5) - .5)*96.0;
 float3 stone = Texture2DSample(Art,ArtSampler,UV).rgb * Tint.rgb;
 if (max(max(sdf.x,sdf.y),max(sdf.z,sdf.w)) < -27.0) return stone;

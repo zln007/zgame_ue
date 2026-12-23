@@ -1,4 +1,4 @@
-"""UE editor commandlet to compile the continuous courtyard surface."""
+"""UE editor commandlet to compile the continuous battlefield surface."""
 from pathlib import Path
 import unreal as ue
 e = ue.MaterialEditingLibrary
@@ -12,21 +12,24 @@ def make(name, mobile):
     def node(cls,x,y):
         return e.create_material_expression(m,cls,x,y)
     s = node(ue.MaterialExpressionCustom,-410,0)
-    s.set_editor_property('description','Contiguous courtyard terrain')
+    s.set_editor_property('description','Contiguous battlefield terrain')
     s.set_editor_property('output_type',ue.CustomMaterialOutputType.CMOT_FLOAT3)
     s.set_editor_property('code',Path(__file__).with_name('shore.hlsl').read_text())
     ports=[]
     maps=['Art','FrostMap','CoalMap','MireMap','Distances']
-    for n in maps+['UV','Tint','WorldSize']:
+    inputs=maps+['UV','Tint','WorldSize','BoardPosition']
+    for n in inputs:
         v=ue.CustomInput()
         v.set_editor_property('input_name',n)
         ports.append(v)
     s.set_editor_property('inputs',ports)
-    for j,n in enumerate(maps+['UV','Tint','WorldSize']):
+    for j,n in enumerate(inputs):
         if n in maps:
             tex=node(ue.MaterialExpressionTextureObjectParameter,-800,j*180)
             tex.set_editor_property('texture',ue.load_asset('/Engine/EngineResources/WhiteSquareTexture'))
             tex.set_editor_property('parameter_name',n)
+        elif n=='BoardPosition':
+            tex=node(ue.MaterialExpressionLocalPosition,-800,j*180)
         elif n=='WorldSize':
             tex=node(ue.MaterialExpressionScalarParameter,-800,j*180)
             tex.set_editor_property('parameter_name',n)

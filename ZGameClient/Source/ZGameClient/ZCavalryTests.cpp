@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 
 using namespace ZGame;
 
@@ -25,17 +26,17 @@ bool FZHumanPassivesTest::RunTest(const FString&)
             for (int32 Stars = 0; Stars <= 4; ++Stars)
             {
                 const auto& Level = Levels[Stars]->AsObject();
-                const float Attack = Spec.Attack * Level->GetNumberField(TEXT("atk"));
+                const FFixed Attack = Spec.Attack * Level->GetNumberField(TEXT("atk"));
                 const int32 Job = Level->GetIntegerField(TEXT("targetJob"));
-                TestEqual(TEXT("Passive health"), Spec.MaxHP(Stars), float(Spec.HP * Level->GetNumberField(TEXT("hp"))), .001f);
-                TestEqual(TEXT("Passive defense"), Spec.Armor(Stars), float(Spec.Defense * Level->GetNumberField(TEXT("def"))), .001f);
-                TestEqual(TEXT("Passive move"), Spec.MoveScale(Stars), float(Level->GetNumberField(TEXT("speed"))), .001f);
-                TestEqual(TEXT("No job bonus against buildings"), Spec.AttackPower(Stars), Attack, .001f);
-                TestEqual(TEXT("Only the selected job gets the multiplier"), Spec.AttackPower(Stars, false, Job),
+                TestFixedEqual(*this, TEXT("Passive health"), Spec.MaxHP(Stars), float(Spec.HP * Level->GetNumberField(TEXT("hp"))), .001f);
+                TestFixedEqual(*this, TEXT("Passive defense"), Spec.Armor(Stars), float(Spec.Defense * Level->GetNumberField(TEXT("def"))), .001f);
+                TestFixedEqual(*this, TEXT("Passive move"), Spec.MoveScale(Stars), float(Level->GetNumberField(TEXT("speed"))), .001f);
+                TestFixedEqual(*this, TEXT("No job bonus against buildings"), Spec.AttackPower(Stars), Attack, .001f);
+                TestFixedEqual(*this, TEXT("Only the selected job gets the multiplier"), Spec.AttackPower(Stars, false, Job),
                           float(Attack * Level->GetNumberField(TEXT("jobMul"))), .001f);
-                TestEqual(TEXT("Crit adds percentage points"), Spec.CritChance(Stars),
+                TestFixedEqual(*this, TEXT("Crit adds percentage points"), Spec.CritChance(Stars),
                           float(Spec.Crit + Level->GetNumberField(TEXT("critBonus"))), .001f);
-                TestEqual(TEXT("Attack reach includes range skill"), Spec.AttackRange(Stars),
+                TestFixedEqual(*this, TEXT("Attack reach includes range skill"), Spec.AttackRange(Stars),
                           float(Spec.Range + Level->GetNumberField(TEXT("rangeBonus"))), .001f);
             }
         }
@@ -56,11 +57,11 @@ bool FZHumanPassivesTest::RunTest(const FString&)
         G.Cards[Guard].Crit = 0;
         if (!G.GMSpawn(0, Cell, Guard, false).IsEmpty() || !G.GMSpawn(1, Cell, Target, true).IsEmpty()) return false;
         G.Army[1].Cooldown = 30;
-        const float Before = G.Army[1].HP;
-        const float Raw = G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1]);
-        const float Taken = G.Cards[Target].AdvancedSpec.Multipliers(4).PhysicalTaken;
+        const FFixed Before = G.Army[1].HP;
+        const FFixed Raw = G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1]);
+        const FFixed Taken = G.Cards[Target].AdvancedSpec.Multipliers(4).PhysicalTaken;
         G.Step();
-        TestEqual(TEXT("Physical mitigation applies after armor"), Before - G.Army[1].HP, FMath::Max(1.f, Raw * Taken), .001f);
+        TestFixedEqual(*this, TEXT("Physical mitigation applies after armor"), Before - G.Army[1].HP, FMath::Max(FFixed(1), Raw * Taken), .001f);
     }
     return true;
 }
@@ -81,23 +82,26 @@ bool FZTowerPassivesTest::RunTest(const FString&)
             const int32 Cell = G.Cols / 2 - 1;
             const int32 Tower = G.TowerRoot(Kind);
             const auto& Row = G.Towers[Tower];
-            const int32 Id = Kind == 1 && Bonus ? 2004 : 1001;
+            const int32 Id = Kind == 1 ? 2004 : 1001;
             const int32 Victim = G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; });
             if (Victim < 0 || !G.GMBuild(0, Cell, ESite::Tower, Tower).IsEmpty() ||
                 !G.GMSpawn(1, Cell + 1, Victim, false).IsEmpty()) return false;
             auto& U = G.Army[0];
             U.HandStars = 0;
             U.Cooldown = 30;
+            // 3001 targets job 7. Compare the actual flying assassin with a job-7 control.
+            if (Kind == 1 && Bonus)
+                G.Cards[Victim].JobId = 7;
             if (Kind == 3)
                 G.Cards[Victim].Defense = Bonus ? 5.f : 2.f;
             G.Tiles[Cell].Cooldown = 0;
             const float Power = Row->GetNumberField(TEXT("atk")) * (Kind == 1 && Bonus ? Row->GetNumberField(TEXT("bonusMul")) : 1.);
-            const float Defense = G.Armor(U) * (Kind == 3 ? .8f : 1.f);
-            const float Before = U.HP;
+            const FFixed Defense = G.Armor(U) * (Kind == 3 ? .8f : 1.f);
+            const FFixed Before = U.HP;
             G.Step();
             if (G.Impacts.IsEmpty()) return false;
-            const float Hit = FMath::Max(1.f, Power * (G.Impacts[0].Critical ? 1.5f : 1.f) - Defense);
-            TestEqual(TEXT("Only arrows retain the job multiplier. Insight no longer increases damage against armor."),
+            const FFixed Hit = FMath::Max(FFixed(1), Power * (G.Impacts[0].Critical ? 1.5f : 1.f) - Defense);
+            TestFixedEqual(*this, TEXT("Only arrows retain the job multiplier. Insight no longer increases damage against armor."),
                       Before - G.Army[0].HP, Hit, .001f);
         }
     return true;
@@ -112,11 +116,11 @@ bool FZCavalryTest::RunTest(const FString&)
     if (!TestTrue(TEXT("Load cavalry table"), G.Load()))
         return false;
     auto Find = [&](int32 Id) { return G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; }); };
-    const int32 Rider = Find(1006), Pike = Find(1002), Archer = Find(1003);
-    if (Rider < 0 || Pike < 0 || Archer < 0)
+    const int32 Rider = Find(1006), Pike = Find(1002), Archer = Find(1003), Gargoyle = Find(2004);
+    if (Rider < 0 || Pike < 0 || Archer < 0 || Gargoyle < 0)
         return false;
     auto& Card = G.Cards[Rider];
-    auto Near = [](float A, float B) { return FMath::IsNearlyEqual(A, B, .001f); };
+    auto Near = [](FFixed A, FFixed B) { return FixedNear(A, B, .001f); };
     int32 Cell = 0;
     auto Reset = [&](int32 Stars)
     {
@@ -133,16 +137,16 @@ bool FZCavalryTest::RunTest(const FString&)
             Tile.Cooldown = 100;
         }
     };
-    auto Duel = [&](bool Advanced, int32 Enemy, bool Fortified = false)
+    auto Duel = [&](bool Advanced, int32 Enemy, bool EnemyAdvanced = false)
     {
-        if (!G.GMSpawn(0, Cell, Rider, Advanced).IsEmpty() || !G.GMSpawn(1, Cell, Enemy, Fortified).IsEmpty())
+        if (!G.GMSpawn(0, Cell, Rider, Advanced).IsEmpty() || !G.GMSpawn(1, Cell, Enemy, EnemyAdvanced).IsEmpty())
             return false;
         G.Army[1].HP = 1000;
         G.Army[1].Cooldown = 100;
         return true;
     };
 
-    const float RiderPower = Card.Attack * 1.15f;
+    const FFixed RiderPower = Card.Attack * 1.15f;
     for (int32 Stars = 1; Stars <= 4; ++Stars)
     {
         Reset(Stars);
@@ -152,7 +156,7 @@ bool FZCavalryTest::RunTest(const FString&)
         TestTrue(TEXT("Four stars alone do not promote the rider"), Card.BattleForm(0, EUnitForm::Standard) == EUnitForm::Base);
         G.Army[0].ChargeTicks = 10;
         G.Step();
-        const float Power = RiderPower * (Stars == 4 ? 1.3f : 1.f);
+        const FFixed Power = RiderPower * (Stars == 4 ? 1.3f : 1.f);
         TestTrue(TEXT("Attack boost, assassin bonus and interruption of a short run"),
                  G.Army[0].ChargeTicks == 0 && Near(1000 - G.Army[1].HP, Power - G.Cards[Archer].Defense));
 
@@ -170,9 +174,31 @@ bool FZCavalryTest::RunTest(const FString&)
     {
         Reset(4);
         const auto& C = Card.Spec(Royal ? EUnitForm::Advanced : EUnitForm::Base);
-        const float Power = C.Attack * 1.15f;
+        const FFixed Power = C.Attack * 1.15f;
         const int32 Ticks = BattleTime::FromTenths(Royal ? 20 : 25);
         const float Speed = Royal ? 3.f : 2.f, Damage = Royal ? 2.5f : 2.f;
+        TestFixedEqual(*this, TEXT("1054 excludes flying warriors"), C.AttackPower(4, false, 1, true), Power);
+        for (bool Obsidian : {false, true})
+            for (bool Charge : {false, true})
+            {
+                Reset(4);
+                if (!Duel(Royal, Gargoyle, Obsidian)) return false;
+                G.Army[0].ChargeTicks = Charge ? Ticks : 0;
+                const FFixed Defense = G.Armor(G.Army[1]);
+                G.Step();
+                TestFixedEqual(*this, TEXT("1054 excludes flying assassins but preserves charge"),
+                               1000 - G.Army[1].HP, Power * (Charge ? Damage : 1.f) - Defense);
+            }
+
+        Reset(4);
+        if (!Duel(Royal, Gargoyle)) return false;
+        G.Army[1].StoneStart = G.Tick;
+        G.Army[1].StoneUntil = G.Tick + BattleTime::Hz;
+        G.Step();
+        TestFixedEqual(*this, TEXT("Stone form changes armor without changing movement type"),
+                       1000 - G.Army[1].HP, Power - G.Armor(G.Army[1]));
+
+        Reset(4);
         if (!G.GMSpawn(0, Cell - 8, Rider, Royal).IsEmpty())
             return false;
         int32 Moved = 0;
@@ -180,7 +206,7 @@ bool FZCavalryTest::RunTest(const FString&)
         {
             const auto& U = G.Army[0];
             const int32 Start = U.Cell;
-            const float Progress = U.Progress;
+            const FFixed Progress = U.Progress;
             G.Step();
             if (U.Cell != Start || U.Progress > Progress)
                 ++Moved;
@@ -201,12 +227,12 @@ bool FZCavalryTest::RunTest(const FString&)
             return false;
         G.Army[0].ChargeTicks = Ticks;
         G.Step();
-        const float Armor = G.Cards[Pike].Armor(4);
+        const FFixed Armor = G.Cards[Pike].Armor(4);
         TestTrue(TEXT("Warrior bonus and charge stack once, with the finisher's contact time"),
                  G.Army[0].ChargeTicks == INDEX_NONE && G.Army[0].ChargeFinish &&
                  Near(1000 - G.Army[1].HP, Power * Damage * 1.3f - Armor) &&
                  G.Impacts.Num() == 1 && G.Impacts[0].DelayMs == 190);
-        const float HP = G.Army[1].HP;
+        const FFixed HP = G.Army[1].HP;
         for (int32 I = 0; I < BattleTime::FromTenths(15) && G.Army[1].HP == HP; ++I)
             G.Step();
         TestTrue(TEXT("Follow-up is an ordinary strike, keeping the job bonus"),
@@ -226,7 +252,7 @@ bool FZCavalryTest::RunTest(const FString&)
         if (!G.GMBuild(1, Cell + 1, ESite::Mine).IsEmpty() || !G.GMSpawn(0, Cell, Rider, Royal).IsEmpty())
             return false;
         G.Army[0].ChargeTicks = Ticks;
-        const float Before = G.Tiles[Cell + 1].HP;
+        const FFixed Before = G.Tiles[Cell + 1].HP;
         G.Step();
         TestTrue(TEXT("Buildings take charge but no infantry bonus"), Near(Before - G.Tiles[Cell + 1].HP, Power * Damage));
     }

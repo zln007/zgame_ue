@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -208,15 +209,15 @@ bool FZBasicAttackTest::RunTest(const FString&)
                 G.Army[1].HandStars = 0;
                 G.Army[1].Cooldown = 30;
             }
-            const float Power = G.EffectiveAttack(G.Army[0]);
-            const float Before = Building ? G.Tiles[Keep].HP : G.Army[1].HP;
-            const float Damage = Building
+            const FFixed Power = G.EffectiveAttack(G.Army[0]);
+            const FFixed Before = Building ? G.Tiles[Keep].HP : G.Army[1].HP;
+            const FFixed Damage = Building
                 ? Power * (Kind == EDamageKind::Siege ? 2.f : Kind == EDamageKind::Magic ? .5f : 1.f)
                 : Kind == EDamageKind::Siege ? Power * .5f : Power - (Kind == EDamageKind::Magic ? 4.f : 5.f);
             G.Step();
-            TestEqual(TEXT("Basic hit applies the target multiplier once"),
+            TestFixedEqual(*this, TEXT("Basic hit applies the target multiplier once"),
                       Before - (Building ? G.Tiles[Keep].HP : G.Army[1].HP), Damage, .001f);
-            TestEqual(TEXT("Damage report agrees with HP loss"), G.Reports[0][Guard].Damage, Damage, .001f);
+            TestFixedEqual(*this, TEXT("Damage report agrees with HP loss"), G.Reports[0][Guard].Damage, Damage, .001f);
         }
     }
     return true;
@@ -277,28 +278,28 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         Add(Spirit, 1);
         G.Step();
         TestTrue(TEXT("An uncast blade cannot hit a ghost"), !G.Army[0].Oni.BladeActive(G.Tick) && G.Impacts.IsEmpty());
-        G.Programs[0].Reset();
+        // Test the blade explicitly. A general would otherwise awaken before enchanting.
+        G.Programs[0].FindChecked(2010).Rules.Add({1, {2}, {}, {}, {}, {{1, 5}, {3}}});
         G.Army[0].SealUntil = G.Tick + 2 * BattleTime::DecisionPeriod;
         NextDecision();
         TestFalse(TEXT("Seal blocks the blade cast"), G.Army[0].Oni.BladeActive(G.Tick));
         NextDecision();
-        TestTrue(TEXT("Default AI casts 3045 once"), G.Army[0].Oni.BladeActive(G.Tick) && G.Army[0].AI.Last == EAIIntent::Cast);
-        // Isolate the blade from the general's separate awakening and split orders.
-        G.Programs[0].Add(2010).Rules.Add({1, {2}, {}, {}, {}, {{1, 5}, {3}}});
-        const float BladeHit = FMath::Min(G.Army[1].HP, 2 * G.Cards[Oni].Spec(G.Army[0].Form).Attack);
+        TestTrue(TEXT("Directed blade casts once after seal expires"), G.Army[0].Oni.BladeActive(G.Tick) &&
+                 G.Army[0].AI.Last == EAIIntent::Cast && !G.Army[0].Oni.MaskReady && !G.Army[0].Oni.SplitReady);
+        const FFixed BladeHit = FMath::Min(G.Army[1].HP, 2 * G.Cards[Oni].Spec(G.Army[0].Form).Attack);
         NextDecision();
         TestTrue(TEXT("Buff 114 converts the next attack and does not consume another turn"),
                  G.Impacts.Num() == 1 && G.Impacts[0].Amount == BladeHit);
     }
     constexpr int32 SealEnd = 1 + 6 * BattleTime::Hz, Ready = 1 + 10 * BattleTime::Hz;
-    const float SpiritLife = G.Cards[Spirit].HP * 1.1f;
+    const FFixed SpiritLife = G.Cards[Spirit].HP * 1.1f;
     for (int32 Stars = 1; Stars <= 4; ++Stars)
     {
         Reset(Stars);
         Add(Spirit, 0).Cooldown = 0;
         Add(Guard, 1, 1);
         G.Step();
-        TestEqual(TEXT("Life boost applies once"), G.Army[0].HP, SpiritLife, .001f);
+        TestFixedEqual(*this, TEXT("Life boost applies once"), G.Army[0].HP, SpiritLife, .001f);
         if (Stars >= 3)
         {
             TestTrue(TEXT("Default AI casts seal before the basic attack"), G.Army[0].SealReady == Ready &&
@@ -311,7 +312,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         const auto& E = G.Impacts.Last();
         TestTrue(TEXT("Basic hand releases at 195 ms"), E.Projectile == EAttackProjectile::GhostFire &&
                  E.LaunchMs() == E.Tick * BattleTime::Ms + 195 && !E.InFlight(E.ContactMs()));
-        TestEqual(TEXT("Second star improves magic attack before 80% armor"), E.Amount,
+        TestFixedEqual(*this, TEXT("Second star improves magic attack before 80% armor"), E.Amount,
                   G.Cards[Spirit].Attack * (Stars >= 2 ? 1.1f : 1.f) - .8f * G.Cards[Guard].Armor(4), .001f);
         TestTrue(TEXT("Drain only after unlock"), E.SoulDrain == (Stars == 4) &&
                  G.Army[0].SealReady == (Stars == 4 ? Ready - BattleTime::Hz : Stars == 3 ? Ready : 0));
@@ -353,7 +354,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("Seal blocks the spell but permits a magical basic attack"), G.Army[1].Sealed(1) &&
              G.Army[1].BlizzardCell < 0 && G.Impacts.Num() == 1 && G.Impacts[0].Projectile == EAttackProjectile::MageOrb);
-    TestEqual(TEXT("Typed nonphysical damage doubled"), G.Army[0].HP,
+    TestFixedEqual(*this, TEXT("Typed nonphysical damage doubled"), G.Army[0].HP,
               SpiritLife - 2 * G.Cards[Mage].Attack, .001f);
     G.Army[1].SealUntil = 1 + BattleTime::DecisionPeriod;
     G.Army[1].Recovery = 0;
@@ -395,7 +396,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         return false;
     G.Army[1].ShieldUntil = 10;
     G.Step();
-    TestEqual(TEXT("Double before ward"), G.Army[0].HP,
+    TestFixedEqual(*this, TEXT("Double before ward"), G.Army[0].HP,
               SpiritLife + 20 - 2 * float(G.Towers[Tower.Tower]->GetNumberField(TEXT("atk"))), .001f);
 
     for (bool Advanced : {false, true})
@@ -409,7 +410,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         T.Bomber.BlastAt = 5;
         T.Home = At - 2;
         T.Ward = {10, 10, 60};
-        const float Life = T.HP;
+        const FFixed Life = T.HP;
         G.Step();
         if (!TestEqual(TEXT("Only the ghost dies"), G.Army.Num(), 3))
             return false;

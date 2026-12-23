@@ -18,13 +18,13 @@ bool FZombieRules::Load(const FRow& Row, bool Advanced)
     DiseaseSlot = Z->GetIntegerField(TEXT("diseaseSlot"));
     RegenSlot = Z->GetIntegerField(TEXT("regenSlot"));
     InfectFlat = Z->GetNumberField(TEXT("infectFlat"));
-    InfectFraction = Z->GetNumberField(TEXT("infectMaxHpPercent")) / 100.;
-    AttackMul = 1. - Z->GetNumberField(TEXT("attackDownPercent")) / 100.;
+    InfectFraction = FFixed(Z->GetNumberField(TEXT("infectMaxHpPercent"))) / 100;
+    AttackMul = 1 - FFixed(Z->GetNumberField(TEXT("attackDownPercent"))) / 100;
     const FRow* Regen = nullptr;
     if (!Z->TryGetObjectField(TEXT("regen"), Regen))
         return false;
     RegenFlat = (*Regen)->GetNumberField(TEXT("flat"));
-    RegenFraction = (*Regen)->GetNumberField(TEXT("maxHpPercent")) / 100.;
+    RegenFraction = FFixed((*Regen)->GetNumberField(TEXT("maxHpPercent"))) / 100;
     return InfectTicks > 0 && DiseaseTicks > 0 && (!Advanced || AuraTicks > 0) &&
            DiseaseSlot >= 1 && DiseaseSlot <= 4 && RegenSlot >= 1 && RegenSlot <= 4 &&
            InfectFlat >= 0 && InfectFraction >= 0 && InfectFraction <= 1 && AttackMul >= 0 && AttackMul <= 1 &&
@@ -67,14 +67,15 @@ FString FBattle::CastDeathBook(int32 Side, int32 Cell)
     Source.Form = EUnitForm::Base;
     Source.Cell = Cell;
     Source.Side = Side;
-    const auto& Params = HandConfig.EquipmentRules[int32(Equipment::EEffect::DeathBook)].Params;
+    const int32 Duration = BattleTime::FromSeconds(ActiveParam(Side, Equipment::EEffect::DeathBook, 1));
+    const FFixed Damage = ActiveParam(Side, Equipment::EEffect::DeathBook, 0);
     for (int32 I = 0; I < Army.Num(); ++I)
     {
         auto& Target = Army[I];
         if (Target.Side == Side || Target.HP <= 0 || Target.Invincible(Tick) || Distance(Cell, Target.Cell) > 1)
             continue;
-        Infect(Source, Target, Tick, BattleTime::FromSeconds(Params[1]));
-        Strike(I, Params[0], 0.f, nullptr, false, INDEX_NONE, false, nullptr, EMageHit::None, EDamageKind::Untyped);
+        Infect(Source, Target, Tick, Duration);
+        Strike(I, Damage, 0, nullptr, false, INDEX_NONE, false, nullptr, EMageHit::None, EDamageKind::Untyped);
     }
     ResolveBlasts();
     return {};
@@ -123,7 +124,7 @@ void FBattle::TickZombieEffects(FSoldier& U)
     {
         Dot.NextHit += BattleTime::Hz;
         const auto& Owner = Dot.Owner;
-        const float Damage = Cards[Owner.Card].Spec(Owner.Form).Zombie.Damage(MaxHP(U));
+        const FFixed Damage = Cards[Owner.Card].Spec(Owner.Form).Zombie.Damage(MaxHP(U));
         // A detached source credits its original side even after death. The pulse cannot proc another hit.
         Strike(int32(&U - Army.GetData()), Damage, 0, nullptr, false, INDEX_NONE, false, &Owner, EMageHit::Infection,
                EDamageKind::Untyped);
@@ -138,7 +139,7 @@ void FBattle::TickZombieEffects(FSoldier& U)
     {
         const auto& Card = Cards[U.Card];
         const auto& Rules = Card.Spec(U.Form).Zombie;
-        const float Gain = Rules.Regeneration(U.Stars(Card), MaxHP(U));
+        const FFixed Gain = Rules.Regeneration(U.Stars(Card), MaxHP(U));
         if (Gain > 0)
             Heal(U, Gain, false);
     }

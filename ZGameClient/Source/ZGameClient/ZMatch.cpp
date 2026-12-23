@@ -30,6 +30,7 @@ bool FMatchInput::Valid(const FBattle& Game, int32 TileCount) const
 void FMatchSetup::Capture(const FBattle& Game, int32 SeedValue)
 {
     *this = {};
+    ReplayRules = Game.ReplayRules;
     HandMode = Game.HandMode;
     Config = Game.MatchHash(HandMode);
     MapId = Game.MapId;
@@ -39,6 +40,7 @@ void FMatchSetup::Capture(const FBattle& Game, int32 SeedValue)
         Auto[Side] = Game.Automatic(Side);
         if (HandMode)
         {
+            CastleRaces[Side] = Game.CastleRaces[Side];
             Loadouts[Side] = Game.Loadouts[Side];
             TowerSets[Side] = Game.TowerSets[Side];
         }
@@ -51,10 +53,26 @@ void FMatchSetup::Capture(const FBattle& Game, int32 SeedValue)
         Levels.Add({C.Id, C.Stars, C.Advanced});
 }
 
+bool FMatchSetup::ValidChoices(const FBattle& Game) const
+{
+    for (int32 Side : {0, 1})
+    {
+        if (!Game.ValidTowerTargets(TowerTargets[Side])) return false;
+        if (!HandMode) continue;
+        if (!CastleTraits::Valid(CastleRaces[Side]) || !Loadouts[Side].Valid()) return false;
+        for (int32 Id : Loadouts[Side].Ids)
+            if (Id >= Game.HandConfig.EquipmentCount) return false;
+        // Recorded before tower affinity was enforced. Never apply this exception to a new match.
+        if (!(Legacy() ? Game.ValidTowers(TowerSets[Side]) : Game.ValidTowers(TowerSets[Side], CastleRaces[Side])))
+            return false;
+    }
+    return true;
+}
+
 bool FMatchSetup::Apply(FBattle& Game) const
 {
     const int32 Index = Game.Maps.IndexOfByPredicate([&](const FRow& R) { return R->GetIntegerField(TEXT("id")) == MapId; });
-    if (Config != Game.MatchHash(HandMode) || Index < 0 || Levels.Num() != Game.PlayerCardCount)
+    if (Config != Game.MatchHash(HandMode) || Index < 0 || Levels.Num() != Game.PlayerCardCount || !ValidChoices(Game))
         return false;
     TArray<int32> Slots[2];
     TMap<int32, FAIProgram> Verified[2];
@@ -62,9 +80,7 @@ bool FMatchSetup::Apply(FBattle& Game) const
     {
         for (int32 Id : Deck[Side])
             Slots[Side].Add(Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; }));
-        if (!Game.ValidDeck(Slots[Side]) || !Game.ValidTowerTargets(TowerTargets[Side]) ||
-            (HandMode && (!Loadouts[Side].Valid() || !Game.ValidTowers(TowerSets[Side]))))
-            return false;
+        if (!Game.ValidDeck(Slots[Side], ReplayRules)) return false;
         Verified[Side] = Programs[Side];
         for (auto& Entry : Verified[Side])
             if (!Game.AI.Validate(Entry.Value))
@@ -84,12 +100,13 @@ bool FMatchSetup::Apply(FBattle& Game) const
     for (int32 Side : {0, 1})
     {
         Game.Deck[Side] = MoveTemp(Slots[Side]);
+        Game.CastleRaces[Side] = CastleRaces[Side];
         Game.Loadouts[Side] = Loadouts[Side];
         Game.TowerSets[Side] = TowerSets[Side];
         Game.Programs[Side] = MoveTemp(Verified[Side]);
         Game.TowerTargets[Side] = TowerTargets[Side];
     }
-    Game.Start(Index, Seed, HandMode);
+    Game.Start(Index, Seed, HandMode, ReplayRules);
     Game.Auto = Auto[0];
     Game.RedAuto = Auto[1];
     return true;
@@ -97,7 +114,9 @@ bool FMatchSetup::Apply(FBattle& Game) const
 
 void FMatchSession::Begin(const FBattle& Game, int32 Seed)
 {
+    EndPlayback();
     Tape = {};
+    Tape.Sources = Game.Sources;
     Tape.Setup.Capture(Game, Seed);
     Debt = 0;
     Error.Reset();
@@ -107,11 +126,50 @@ void FMatchSession::Begin(const FBattle& Game, int32 Seed)
 
 bool FMatchSession::Replay(FBattle& Game, FMatchTape&& Source)
 {
-    if (Source.Hashes.IsEmpty() || !Source.Setup.Apply(Game))
+    TUniquePtr<FBattle> Restored;
+    if (Source.Hashes.IsEmpty() || !Source.Resolve(Game, Restored, Game.WithArtLoaded) ||
+        !Source.Setup.Apply(Restored ? *Restored : Game))
         return false;
+    if (Restored) Game = MoveTemp(*Restored);
     Begin(Game, Source.Setup.Seed);
     Tape = MoveTemp(Source);
     Playback = true;
+    Remember(Game);
+    return true;
+}
+
+void FMatchSession::EndPlayback()
+{
+    Playback = false;
+    Goal.Reset();
+    Checkpoints.Reset();
+}
+
+void FMatchSession::Remember(const FBattle& Game)
+{
+    // Keep the opening state and a bounded cache. Source data and JSON are immutable and shared.
+    if (!Playback || (Game.Tick != -BattleTime::Countdown && Game.Tick % (5 * BattleTime::Hz))) return;
+    if (Checkpoints.ContainsByPredicate([&](const FCheckpoint& C){ return C.State->Tick == Game.Tick; })) return;
+    if (Checkpoints.Num() >= 8) Checkpoints.RemoveAt(1, 1, EAllowShrinking::No);
+    Checkpoints.Add({Cursor, MakeShared<FBattle>(Game)});
+}
+
+bool FMatchSession::Seek(FBattle& Game, int32 Target)
+{
+    if (!Playback || !Error.IsEmpty() || Checkpoints.IsEmpty()) return false;
+    Target = FMath::Clamp(Target, -BattleTime::Countdown, LastTick());
+    const FCheckpoint* Best = nullptr;
+    for (const auto& C : Checkpoints)
+        if (C.State->Tick <= Target && (!Best || C.State->Tick > Best->State->Tick)) Best = &C;
+    if (!Best) return false;
+    if (Target < Game.Tick || Best->State->Tick > Game.Tick)
+    {
+        Game = *Best->State;
+        FrameBegin = Cursor = Best->Cursor;
+    }
+    Debt = 0;
+    Goal.Reset();
+    if (Game.Tick != Target) Goal = Target;
     return true;
 }
 
@@ -135,7 +193,7 @@ void FMatchSession::Flush(FBattle& Game)
         FString Result;
         switch (C.Input.Op)
         {
-        case EMatchOp::PlayCard: Result = Game.PlayCard(C.Side, A, B); break;
+        case EMatchOp::PlayCard: Result = Game.PlayCard(C.Side, A, B, C.Tick); break;
         case EMatchOp::MergeCards: Result = Game.MergeCards(C.Side, A, B); break;
         case EMatchOp::UseSpecial: Result = Game.UseSpecial(C.Side, A, B, C.Tick); break;
         case EMatchOp::AimSpecial: Result = Game.AimSpecial(C.Side, A, B, INDEX_NONE, C.Tick); break;
@@ -144,7 +202,7 @@ void FMatchSession::Flush(FBattle& Game)
             break;
         case EMatchOp::DiscardSpecial: Result = Game.DiscardSpecial(C.Side, A); break;
         case EMatchOp::Recruit: Result = Game.Recruit(C.Side); break;
-        case EMatchOp::ChooseChest: Result = Game.ChooseChest(C.Side, A, B); break;
+        case EMatchOp::ChooseChest: Result = Game.ChooseChest(C.Side, A, B, C.Tick); break;
         case EMatchOp::Build: Result = Game.Build(C.Side, A, B); break;
         case EMatchOp::Upgrade: Result = Game.Upgrade(C.Side, A, B); break;
         case EMatchOp::SellTower: Result = Game.SellTower(C.Side, A, B); break;
@@ -168,16 +226,25 @@ bool FMatchSession::Commit(FBattle& Game, const uint32* Expected)
     Game.Step();
     const uint32 Hash = Game.StateHash();
     if (Expected && Hash != *Expected)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Frame divergence map=%d seed=%d tick=%d expected=%08x actual=%08x"),
+               Tape.Setup.MapId, Tape.Setup.Seed, Game.Tick, *Expected, Hash);
         return Fail(Game.Tick);
+    }
     if (Playback)
     {
         if ((Game.Winner != -2) != (Game.Tick + BattleTime::Countdown == Tape.Hashes.Num()) ||
-            (Game.Winner != -2 && Cursor != Tape.Inputs.Num()))
+            (Game.Winner != -2 && (Cursor != Tape.Inputs.Num() ||
+             (Tape.Winner != -2 && Game.Winner != Tape.Winner))))
             return Fail(Game.Tick);
     }
     else
+    {
         Tape.Hashes.Add(Hash);
-    if (OnFrame)
+        Tape.Winner = Game.Winner;
+    }
+    if (Playback) Remember(Game);
+    if (OnFrame && !Seeking())
         OnFrame(Game, MakeArrayView(Tape.Inputs).Slice(FrameBegin, Cursor - FrameBegin), Hash);
     FrameBegin = Cursor;
     Counts[0] = Counts[1] = 0;
@@ -210,6 +277,20 @@ bool FMatchSession::Receive(FBattle& Game, int32 Tick, TConstArrayView<FMatchCom
 
 void FMatchSession::Advance(FBattle& Game, double Seconds, double Speed)
 {
+    if (Seeking())
+    {
+        // Check every replayed frame, even on a paused seek. Wall time only budgets work for this render.
+        const double Stop = FPlatformTime::Seconds() + .006;
+        do
+        {
+            if (!Step(Game) || Game.Tick >= Goal.GetValue())
+            {
+                Goal.Reset();
+                break;
+            }
+        } while (FPlatformTime::Seconds() < Stop);
+        return;
+    }
     if (Seconds <= 0 || Speed <= 0 || !FMath::IsFinite(Seconds * Speed) || !Error.IsEmpty())
         return;
     Debt += Seconds * Speed;

@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 
@@ -150,7 +151,7 @@ bool FZSkillBuildingTest::RunTest(const FString&)
         if (Site != ESite::Mine)
             G.Programs[0].Add(1007).Rules.Add({1, {2}, {}, {{28, 6, 1}}, {Site == ESite::Camp ? 9 : 17}, {{1, 6}}});
         G.Tiles[Target].Cooldown = 100;
-        const float Before = G.Tiles[Target].HP;
+        const FFixed Before = G.Tiles[Target].HP;
         const int32 Serial = G.Army[0].Serial;
         G.Army[0].Cooldown = 100;
         G.Step();
@@ -159,9 +160,9 @@ bool FZSkillBuildingTest::RunTest(const FString&)
             return false;
         for (int32 I = 2; I < Contact; ++I)
             G.Step();
-        TestEqual(TEXT("No damage before contact"), G.Tiles[Target].HP, Before);
+        TestFixedEqual(*this, TEXT("No damage before contact"), G.Tiles[Target].HP, Before);
         G.Step();
-        const float Lost = FMath::Min(Before, Rules.Damage);
+        const FFixed Lost = FMath::Min(Before, Rules.Damage);
         TestTrue(TEXT("First meteor deals one credited building hit"), G.Tiles[Target].HP == Before - Lost &&
             G.Reports[0][Mage].Damage == Lost && G.Impacts.ContainsByPredicate([&](const FImpact& E)
             { return E.Source == Serial && E.To == Target && E.Amount == Lost && E.MageHit == EMageHit::Meteor; }));
@@ -170,7 +171,7 @@ bool FZSkillBuildingTest::RunTest(const FString&)
     const int32 Castle = G.Castle[1], Friendly = Cell - 1, Enemy = Cell + 1;
     if (!G.GMBuild(0, Friendly, ESite::Mine).IsEmpty() || !G.GMBuild(1, Enemy, ESite::Mine).IsEmpty())
         return false;
-    const float MineHP = G.Tiles[Enemy].HP, KeepHP = G.Tiles[Castle].HP;
+    const FFixed MineHP = G.Tiles[Enemy].HP, KeepHP = G.Tiles[Castle].HP;
     const FMageSource Owner{42, 0, Mage, Cell, EUnitForm::Advanced};
     // A stale projectile may arrive after the cell has changed hands or the caster has died.
     for (int32 At : {Castle, Friendly, Cell})
@@ -186,7 +187,7 @@ bool FZSkillBuildingTest::RunTest(const FString&)
     Body.BuildingDamageMask = 0;
     G.Meteors.Add({Owner, Enemy, 1, 2});
     G.Step();
-    TestEqual(TEXT("Disabled meteor skips even a direct hit"), G.Tiles[Enemy].HP, MineHP);
+    TestFixedEqual(*this, TEXT("Disabled meteor skips even a direct hit"), G.Tiles[Enemy].HP, MineHP);
     Body.BuildingDamageMask = 1 << (FFireballRules::Slot - 1);
     G.Tiles[Enemy].HP = 1;
     G.Fireballs.Add({Owner, Enemy, 2, 3});
@@ -354,8 +355,8 @@ bool FZMageTest::RunTest(const FString&)
             const auto& Shot = G.Impacts[0];
             TestTrue(TEXT("Orb windup and travel"), Shot.LaunchMs() == G.Tick * BattleTime::Ms + C.ImpactMs &&
                 Shot.FlightMs() == 150 && !Shot.InFlight(Shot.ContactMs()));
-            const float Attack = G.Cards[Mage].Spec(G.Army[0].Form).Attack * (WithTower ? 1.2f : 1.f);
-            TestEqual(TEXT("Only the tower aura boosts orb power before magic armor"), Shot.Amount,
+            const FFixed Attack = G.Cards[Mage].Spec(G.Army[0].Form).Attack * (WithTower ? 1.2f : 1.f);
+            TestFixedEqual(*this, TEXT("Only the tower aura boosts orb power before magic armor"), Shot.Amount,
                 Attack * (Shot.Critical ? 1.5f : 1.f) - .8f * G.Cards[G.Army[1].Card].Armor(4), .001f);
         }
     return true;

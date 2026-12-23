@@ -5,6 +5,7 @@ namespace ZGame
 bool FBattle::CanAimUnit(int32 Side, ESpecialEffect Effect, const FSoldier& U) const
 {
     if (U.OnTower() || U.HP <= 0 || !IsPlayerCard(U.Card)) return false;
+    if (Effect == ESpecialEffect::LegacyLifeLink) return CanLinkLegacy(U);
     if (Effect == ESpecialEffect::Learn) return U.Side != Side;
     return Effect == ESpecialEffect::Recall && U.Side == Side;
 }
@@ -21,7 +22,8 @@ bool FBattle::CanMoveSite(int32 Side, int32 From, int32 To) const
 {
     if (!Tiles.IsValidIndex(From)) return false;
     const auto& Site = Tiles[From];
-    if (Site.Side != Side || Site.Garrisoned() || Site.Site == ESite::Castle || Site.Site == ESite::Empty || Site.HP <= 0) return false;
+    if (Site.Side != Side || Site.Garrisoned() || Site.CastleCamp() ||
+        Site.Site == ESite::Castle || Site.Site == ESite::Empty || Site.HP <= 0) return false;
     if (To == INDEX_NONE) return true;
     if (!Tiles.IsValidIndex(To)) return false;
     const auto& Dest = Tiles[To];
@@ -38,6 +40,7 @@ void FBattle::MoveSite(int32 From, int32 To)
     auto& B = Tiles[To];
     // Move only the building. Terrain, standing troops and edge reservations belong to their cells.
     B.Side = A.Side;
+    UpdateFlags(To, B.Side);
     B.Ruin = false;
     B.CampExpired = false;
     B.Marker = INDEX_NONE;
@@ -93,6 +96,7 @@ void FBattle::PushEnemies(int32 Side, int32 Center)
         Relocate(U, *Next);
         U.AI.NextDecision = INDEX_NONE;
     }
+    CheckLinks();
 }
 
 bool FBattle::TeleportHome(int32 Side, int32 Center, bool White, int32 Start)
@@ -132,6 +136,7 @@ bool FBattle::TeleportHome(int32 Side, int32 Center, bool White, int32 Start)
         U.AI.NextDecision = INDEX_NONE;
         Moved = true;
     }
+    if (Moved) CheckLinks();
     return Moved;
 }
 
@@ -154,7 +159,7 @@ int32 FBattle::PickBombardCell(int32 Side)
         }
         if (Priority == Best) Candidates.Add(I);
     }
-    return Candidates[Hands[Side].Random.RandHelper(Candidates.Num())];
+    return Candidates[BattleRandom::Index(Hands[Side].Random, Candidates.Num())];
 }
 
 void FBattle::TickHandEffects()
@@ -164,10 +169,13 @@ void FBattle::TickHandEffects()
         auto& Hand = Hands[Side];
         if (!Hand.WheelSpins.IsEmpty() && Tick >= Hand.WheelSpins[0].Start + FWheelSpin::Duration)
             Hand.WheelSpins.RemoveAt(0, 1, EAllowShrinking::No);
-        while (!Hand.Gifts.IsEmpty() && Hand.Count() < HandConfig.Capacity)
+        // Preserve order within each pool without blocking the other pool's pending prizes.
+        for (int32 I = 0; I < Hand.Gifts.Num();)
         {
-            GrantReward(Side, Hand.Gifts[0]);
-            Hand.Gifts.RemoveAt(0, 1, EAllowShrinking::No);
+            if (GrantReward(Side, Hand.Gifts[I]) >= 0)
+                Hand.Gifts.RemoveAt(I, 1, EAllowShrinking::No);
+            else
+                ++I;
         }
     }
     HandZones.RemoveAll([&](const FHandZone& Zone)
@@ -177,7 +185,7 @@ void FBattle::TickHandEffects()
         if (Zone.Effect == ESpecialEffect::Totem && Age > 0 && Tick <= Zone.End && Age % BattleTime::Hz == 0)
             for (auto& U : Army)
                 if (U.Side == Zone.Side && U.HP > 0 && Distance(U.Cell, Zone.Cell) <= 1)
-                    Heal(U, MaxHP(U) * (Zone.Power / 100.f));
+                    Heal(U, MaxHP(U) * Zone.Power / 100);
         return Tick >= Zone.End;
     });
 }
@@ -204,7 +212,7 @@ bool FBattle::AttackDecoy(FSoldier& U)
         return true;
     }
     // Like a building, the puppet can be struck from an adjacent tile. It never captures or blocks a cell.
-    if (Range > FMath::Max(1.f, Spec.Range))
+    if (Range > FMath::Max(FFixed(1), Spec.Range))
     {
         const int32 Step = Route(U, Best->Cell, 1, true);
         if (Step >= 0 && !MovementLocked(U) && Spec.Speed > 0)
@@ -214,7 +222,7 @@ bool FBattle::AttackDecoy(FSoldier& U)
         }
         return true;
     }
-    if (U.Cooldown <= .0001f && !U.Recovery)
+    if (U.Cooldown <= 0 && !U.Recovery)
     {
         U.InterruptCharge();
         U.Cooldown = Spec.Interval;
@@ -250,8 +258,8 @@ int32 FBattle::ReturnFallen(int32 Side, const FSpecialCard& Rule, int32 Start, b
         auto& U = Army.Last();
         U.RaisedAt = Start;
         U.ExpiresAt = Start + Rule.Params[2] * BattleTime::Hz;
-        U.HP = MaxHP(U) * Rule.Params[1] / 100.f;
-        U.AI.Revived = true;
+        U.HP = MaxHP(U) * Rule.Params[1] / 100;
+        OnRevived(U);
         U.RevealHealth(Tick);
         Revivals.Add({At, Tick, Side});
         if (Body >= 0) Fallen.RemoveAt(Body, 1, EAllowShrinking::No);

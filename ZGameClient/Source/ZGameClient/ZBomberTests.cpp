@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 
 using namespace ZGame;
 
@@ -88,7 +89,7 @@ bool FZBomberTest::RunTest(const FString&)
         G.Step();
         TestTrue(TEXT("Freeze breaks the run"), !G.Army[0].Bomber.RunTicks && G.MoveRate(G.Army[0]) == 0);
         G.Step();
-        TestEqual(TEXT("Thaw starts a fresh run"), G.MoveRate(G.Army[0]), Base);
+        TestFixedEqual(*this, TEXT("Thaw starts a fresh run"), G.MoveRate(G.Army[0]), Base);
     }
 
     Reset(3);
@@ -98,10 +99,10 @@ bool FZBomberTest::RunTest(const FString&)
     for (int32 N = 0; N < 3; ++N)
         if (!G.GMBuild(N == 2 ? 0 : 1, Ring[N], ESite::Mine).IsEmpty())
             return false;
-    const float MineHP = G.Tiles[Ring[0]].HP;
-    const float BaseBlast = Card.Attack * 2 + 50;
-    const float UpgradedBlast = BaseBlast * 1.5f;
-    const float AdvancedBlast = (Adv.Attack * 2 + 50) * 1.5f;
+    const FFixed MineHP = G.Tiles[Ring[0]].HP;
+    const FFixed BaseBlast = Card.Attack * 2 + 50;
+    const FFixed UpgradedBlast = BaseBlast * 1.5f;
+    const FFixed AdvancedBlast = (Adv.Attack * 2 + 50) * 1.5f;
     const int32 Source = Spawn(0, Cell, Id);
     const int32 Friend = Spawn(0, Cell, Target);
     const int32 Outside = Spawn(1, Ring[3], Target);
@@ -130,7 +131,7 @@ bool FZBomberTest::RunTest(const FString&)
     const int32 Immune = Spawn(1, Cell, Target);
     G.Army.Last().ShieldUntil = 100;
     Steps(1 + Card.Bomber.ImpactTicks);
-    const float AfterWard = BaseBlast * .5f - 20;
+    const FFixed AfterWard = BaseBlast * .5f - 20;
     TestTrue(TEXT("Siege scales before ward absorption, respects invincibility and reports only HP lost"),
              HP(Protected) == 500 - AfterWard && HP(Immune) == 500 && G.Reports[0][Id].Damage == AfterWard);
     Card.AttackType = EDamageKind::Siege;
@@ -157,16 +158,16 @@ bool FZBomberTest::RunTest(const FString&)
     G.Army.Last().HandStars = 4;
     const int32 AuraTarget = Spawn(1, Cell, Target);
     G.Step();
-    const float AuraHit = (Adv.Attack * 1.3f * 2 + 50) * 1.5f * .5f;
+    const FFixed AuraHit = (Adv.Attack * 1.3f * 2 + 50) * 1.5f * .5f;
     TestTrue(TEXT("Death blast retains the batch's +30% attack aura before the four-star bonus"),
-             !G.Soldier(AuraSource) && G.TerminalAttacks.Num() == 2 && FMath::IsNearlyEqual(HP(AuraTarget), 500 - AuraHit, .001f));
+             !G.Soldier(AuraSource) && G.TerminalAttacks.Num() == 2 && FixedNear(HP(AuraTarget), 500 - AuraHit, .001f));
 
     for (int32 Stars : {3, 4})
     {
         Reset(Stars);
         const int32 Keep = G.Castle[1];
         const int32 Near = G.Tiles[Keep].Adjacent[0];
-        const float Before = G.Tiles[Keep].HP;
+        const FFixed Before = G.Tiles[Keep].HP;
         if (Stars == 4)
             G.Programs[0].Add(Card.Id).Rules.Add({1, {2}, {}, {}, {FAIRef::EnemyCastle}, {{FAIRef::FocusAttack}}});
         const int32 Bomber = Spawn(0, Near, Id);
@@ -175,11 +176,11 @@ bool FZBomberTest::RunTest(const FString&)
             G.Army[0].AimCell == Keep && G.Army[0].Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks &&
             (Stars != 4 || G.Army[0].AI.Selected.Cell == Keep));
         Steps(Card.Bomber.ImpactTicks - 1);
-        TestEqual(TEXT("Castle takes no damage during windup"), G.Tiles[Keep].HP, Before);
+        TestFixedEqual(*this, TEXT("Castle takes no damage during windup"), G.Tiles[Keep].HP, Before);
         G.Step();
         if (!TestEqual(TEXT("Detonate once on the castle"), G.TerminalAttacks.Num(), 1))
             return false;
-        const float Damage = Stars == 3 ? BaseBlast * 2 : UpgradedBlast * (G.TerminalAttacks[0].SplashCell == Keep ? 3 : 2);
+        const FFixed Damage = Stars == 3 ? BaseBlast * 2 : UpgradedBlast * (G.TerminalAttacks[0].SplashCell == Keep ? 3 : 2);
         TestTrue(TEXT("Siege damage and any rolled splash count towards the castle hit"),
             !G.Soldier(Bomber) && G.Tiles[Keep].HP == Before - Damage && G.Reports[0][Id].Damage == Damage);
         G.Programs[0].Remove(Card.Id);
@@ -228,7 +229,7 @@ bool FZBomberTest::RunTest(const FString&)
         TestTrue(TEXT("Four-star upgrade replaces the base hit"), HP(Center) == 500 - UpgradedBlast * .5f && G.Impacts.Num() == 2);
         for (const auto& U : G.Army)
             if (U.Cell != Cell)
-                TestEqual(TEXT("Neighbor splash and siege multipliers stack once"),
+                TestFixedEqual(*this, TEXT("Neighbor splash and siege multipliers stack once"),
                           U.HP, U.Cell == Splash ? 500 - UpgradedBlast * .25f : 500.f);
     }
 
@@ -244,7 +245,7 @@ bool FZBomberTest::RunTest(const FString&)
     if (!TestEqual(TEXT("Voluntary 3052 does not also trigger a death blast"), G.TerminalAttacks.Num(), 1))
         return false;
     for (int32 N : Ring)
-        TestEqual(TEXT("The selected building receives the additional splash"),
+        TestFixedEqual(*this, TEXT("The selected building receives the additional splash"),
                   G.Tiles[N].HP, 1000.f - AdvancedBlast * (N == G.TerminalAttacks[0].SplashCell ? 3.f : 2.f));
 
     for (bool Advanced : {false, true})
@@ -267,10 +268,10 @@ bool FZBomberTest::RunTest(const FString&)
     G.Army[0].Frost.Until = 10 * BattleTime::Hz;
     G.Army[0].Ward = {500, 500, 100};
     Steps(BattleTime::Hz - G.Tick - 1);
-    TestEqual(TEXT("Countdown is excluded from life loss"), HP(Timed), 172.5f);
+    TestFixedEqual(*this, TEXT("Countdown is excluded from life loss"), HP(Timed), 172.5f);
     G.Step();
     TestTrue(TEXT("Every full second costs 18 percent of max HP even through a ward"),
-             FMath::IsNearlyEqual(HP(Timed), 141.45f, .001f) && G.Army[0].Ward.Amount == 500);
+             FixedNear(HP(Timed), 141.45f, .001f) && G.Army[0].Ward.Amount == 500);
     Steps(5 * BattleTime::Hz);
     TestTrue(TEXT("Decay causes one blast even without enemies"), !G.Soldier(Timed) && G.Kills[1] == 0 &&
              G.TerminalAttacks.Num() == 1 && Ring.Contains(G.TerminalAttacks[0].SplashCell) && G.Deaths.IsEmpty());

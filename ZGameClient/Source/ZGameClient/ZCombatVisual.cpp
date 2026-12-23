@@ -59,7 +59,7 @@ void FHitVisual::Observe(const FImpact& E, int32 NowMs)
     const int32 Age = NowMs - E.ContactMs();
     if (Age < 0)
     {
-        Pending += E.Amount;
+        Pending += float(E.Amount);
         return;
     }
     // An arrow released on the same tick can arrive after a melee reaction has finished.

@@ -14,7 +14,7 @@ bool FVampireRules::Load(const FRow& Row, bool Advanced)
     Slot = R.GetIntegerField(TEXT("slot"));
     Range = R.GetIntegerField(TEXT("range"));
     DamageMul = R.GetNumberField(TEXT("knowledgeMul"));
-    SwarmHeal = R.GetNumberField(TEXT("healPercent")) / 100;
+    SwarmHeal = FFixed(R.GetNumberField(TEXT("healPercent"))) / 100;
     Duration = BattleTime::FromSeconds(R.GetNumberField(TEXT("duration")));
     Cooldown = BattleTime::FromSeconds(R.GetNumberField(TEXT("cooldown")));
     CastTicks = BattleTime::FromTenths(R.GetIntegerField(TEXT("castTenths")));
@@ -23,7 +23,7 @@ bool FVampireRules::Load(const FRow& Row, bool Advanced)
         return false;
     if (Advanced)
     {
-        Revive = (*Immortal)->GetNumberField(TEXT("healMaxHpPercent")) / 100;
+        Revive = FFixed((*Immortal)->GetNumberField(TEXT("healMaxHpPercent"))) / 100;
         ReviveCooldown = BattleTime::FromSeconds((*Immortal)->GetNumberField(TEXT("cooldown")));
         if (Revive <= 0 || Revive > 1 || ReviveCooldown <= 0)
             return false;
@@ -90,8 +90,8 @@ void FBattle::ResolveSwarms()
             continue;
         B.Next += BattleTime::Hz;
         const auto Owner = B.Owner; // A lethal bite can clear the target's status during Strike.
-        const float Amount = Strike(I, B.Damage, 0, nullptr, false, INDEX_NONE, false, &Owner,
-                                    EMageHit::BatSwarm, EDamageKind::Untyped);
+        const FFixed Amount = Strike(I, B.Damage, 0, nullptr, false, INDEX_NONE, false, &Owner,
+                                    EMageHit::BatSwarm, EDamageKind::Untyped).Amount;
         if (auto* Source = Army.FindByPredicate([&](const FSoldier& S) { return S.Serial == Owner.Serial; }))
             Heal(*Source, Amount * Cards[Owner.Card].Spec(Owner.Form).Vampire.SwarmHeal, false);
     }
@@ -102,12 +102,15 @@ bool FBattle::TryImmortal(FSoldier& U, int32 ContactMs)
     const auto& Rules = Cards[U.Card].Spec(U.Form).Vampire;
     if (Rules.Revive <= 0 || Tick < U.ReviveReady)
         return false;
+    BreakLink(U);
     U.RevivedMs = ContactMs;
     U.TowerDebuffs = {};
-    U.HP = FMath::Max(1.f, MaxHP(U) * Rules.Revive);
-    U.ReviveReady = StartCooldown(U, 6, Rules.ReviveCooldown);
+    U.HP = FMath::Max(FFixed(1), MaxHP(U) * Rules.Revive);
+    U.ReviveReady = SpendCooldown(U, 6, Rules.ReviveCooldown); // Passive rebirth is not a cast.
     U.Bats = {};
     U.Ward = {};
+    U.Gear.Earring = U.Gear.Guard = U.Gear.Feather = U.Gear.Entry = {};
+    U.Gear.WaxUntil = 0;
     U.Infection = {};
     U.Curse = {};
     U.Fear = {};
@@ -124,7 +127,7 @@ bool FBattle::TryImmortal(FSoldier& U, int32 ContactMs)
     U.ShieldUntil = U.CastingUntil = U.SkillSlot = U.Recovery = 0;
     U.AttackAge = 10;
     U.AI = {};
-    U.AI.Revived = true;
+    OnRevived(U);
     U.RevealHealth(Tick);
     SyncTerrain(U);
     return true;

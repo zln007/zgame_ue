@@ -10,6 +10,7 @@ class UZLandscapeUI : public UUserWidget
     GENERATED_BODY()
   public:
     UPROPERTY(Transient) TObjectPtr<AZBattleHUD> HUD;
+    bool IsMouseGesture() const { return MouseButton.IsValid(); }
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling,
                               FSlateWindowElementList& List, int32 Layer, const FWidgetStyle& Style,
                               bool Enabled) const override;

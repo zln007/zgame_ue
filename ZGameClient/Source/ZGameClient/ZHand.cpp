@@ -8,9 +8,13 @@ namespace ZGame
 bool FHandConfig::Load()
 {
     FString Text;
+    return FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("B/config/Hand.rules"))) && Load(Text);
+}
+
+bool FHandConfig::Load(const FString& Text, bool Archive)
+{
     FRow Root;
-    if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("B/config/Hand.rules"))) ||
-        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root) return false;
+    if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root) return false;
     using FValues = TArray<TSharedPtr<FJsonValue>>;
     auto Read = [](const FValues& Values, auto& Out, int32 Max)
     {
@@ -45,10 +49,16 @@ bool FHandConfig::Load()
         Quota = {int32(Opening), int32(Ms) / BattleTime::Ms, int32(Limit)};
         return true;
     };
+    // Pre-116 recordings embed a hand table without a construction delay.
+    if (Archive && !Root->HasField(TEXT("towerBuildMs"))) TowerBuildTicks = 0;
+    else if (!ReadTime(TEXT("towerBuildMs"), TowerBuildTicks, 0)) return false;
     int32 Base = 0;
     double RefundRate = 0;
-    if (!Root->TryGetNumberField(TEXT("capacity"), Capacity) || Capacity < 2 || Capacity > HandRules::MaxCards ||
-        !Root->TryGetNumberField(TEXT("opening"), Opening) || Opening < 1 || Opening > Capacity ||
+    if (!Root->TryGetNumberField(TEXT("troopCapacity"), TroopCapacity) || TroopCapacity < 2 ||
+        TroopCapacity >= HandRules::MaxCards ||
+        !Root->TryGetNumberField(TEXT("specialCapacity"), SpecialCapacity) || SpecialCapacity < 1 ||
+        SpecialCapacity > HandRules::MaxCards - TroopCapacity ||
+        !Root->TryGetNumberField(TEXT("opening"), Opening) || Opening < 1 || Opening > TroopCapacity ||
         !ReadTime(TEXT("baseMs"), Base, BattleTime::Ms) || !ReadTime(TEXT("bonusMs"), DrawBonus, 0) ||
         !ReadTime(TEXT("frostGuardMs"), FrostGuardTicks, BattleTime::Ms) ||
         !Root->TryGetNumberField(TEXT("dawnDraw"), DawnDraw) || DawnDraw <= 0 ||
@@ -64,8 +74,7 @@ bool FHandConfig::Load()
         !Root->TryGetArrayField(TEXT("specials"), Pool) ||
         !Root->TryGetNumberField(TEXT("specialCount"), SpecialCount) || SpecialCount < 0 ||
         SpecialCount > HandRules::MaxSpecialPool || SpecialCount > Pool->Num() ||
-        !Root->TryGetNumberField(TEXT("specialChance"), SpecialChance) || SpecialChance < 0 ||
-        SpecialChance > HandRules::Scale ||
+        !ReadTime(TEXT("specialIntervalMs"), SpecialInterval, BattleTime::Ms) ||
         !Root->TryGetNumberField(TEXT("mirrorChance"), MirrorChance) || MirrorChance < 0 ||
         MirrorChance > HandRules::Scale ||
         !ReadQuota(TEXT("towerQuota"), TowerQuota) || !ReadQuota(TEXT("mineQuota"), MineQuota) ||
@@ -76,7 +85,7 @@ bool FHandConfig::Load()
         RefundRate < 0 || RefundRate > 9999 || RefundRate != int32(RefundRate) ||
         !Root->TryGetNumberField(TEXT("initialGold"), InitialGold) || InitialGold < 0 || InitialGold > 100000 ||
         !Root->TryGetArrayField(TEXT("capturedTowerKinds"), Captured) ||
-        !Root->TryGetArrayField(TEXT("rarity"), Ranks) || !Read(*Ranks, Rarity, 100000) ||
+        !Root->TryGetArrayField(TEXT("rarity"), Ranks) || !Read(*Ranks, Rarity, Archive ? 100000 : 100) ||
         !Root->TryGetArrayField(TEXT("cost"), Costs) || !Read(*Costs, Cost, 9999) ||
         !Root->TryGetArrayField(TEXT("starOdds"), Rows) || Rows->Num() != 5) return false;
     const FRow* Guard = nullptr;
@@ -86,7 +95,12 @@ bool FHandConfig::Load()
         return false;
     const FRow* EquipmentData = nullptr;
     if (!Root->TryGetObjectField(TEXT("equipment"), EquipmentData)) return false;
-    for (int32 Id = 0; Id < Equipment::CardCount; ++Id)
+    // Embedded hand tables through 101 end at March Boots, through 112 at Yomi Bracers.
+    EquipmentCount = Equipment::CardCount;
+    if (Archive && !(*EquipmentData)->HasField(TEXT("53"))) EquipmentCount = int32(Equipment::EEffect::SoulHelm);
+    if (Archive && !(*EquipmentData)->HasField(TEXT("52"))) EquipmentCount = int32(Equipment::EEffect::HeavyArmor);
+    if (Archive && !(*EquipmentData)->HasField(TEXT("19"))) EquipmentCount = int32(Equipment::EEffect::SoulFlute);
+    for (int32 Id = 0; Id < EquipmentCount; ++Id)
     {
         if (!Equipment::IsCard(Id)) continue;
         const FRow* Row = nullptr;
@@ -101,6 +115,34 @@ bool FHandConfig::Load()
             double Value;
             if (!(*Params)[I]->TryGetNumber(Value) || Value < 0 || Value > 100000) return false;
             Rule.Params[I] = Value;
+        }
+        const int32 Sheet = Equipment::Cards[Id].SheetId;
+        if (Sheet >= 53)
+        {
+            const int32 Count = Sheet == 53 || Sheet == 54 || Sheet == 59 ? 2 : 1;
+            if (Rule.Set != Equipment::UndeadCourt + (Sheet - 53) / 3 || Params->Num() != Count) return false;
+        }
+        // Earlier recordings only exported growth for equipment 53–61.
+        if (!Archive || Sheet >= 53 || (*Row)->HasField(TEXT("growth")))
+        {
+            const FValues* Growth = nullptr;
+            if (!(*Row)->TryGetArrayField(TEXT("growth"), Growth) || Growth->Num() != Params->Num()) return false;
+            for (int32 I = 0; I < Growth->Num(); ++I)
+            {
+                double Step;
+                if (!(*Growth)[I]->TryGetNumber(Step) || FMath::Abs(Step) > 100000) return false;
+                Rule.Growth[I] = Step;
+                const auto Last = Rule.At(I, Equipment::RankCount);
+                if (Last < 0 || Last > 100000 ||
+                    (Sheet == 54 && (Last <= 0 || Last > 100 || Rule.Params[I] <= 0 || Rule.Params[I] > 100))) return false;
+            }
+        }
+        if (Id == int32(Equipment::EEffect::HeavyArmor))
+        {
+            const FValues* Defense = nullptr;
+            if (Rule.Set || Params->Num() != 1 || !(*Row)->TryGetArrayField(TEXT("defenseByRank"), Defense) ||
+                !Read(*Defense, HeavyArmorByRank, 100000) || HeavyArmorByRank[0] != Rule.Params[0]) return false;
+            for (int32 Value : HeavyArmorByRank) if (Value <= 0) return false;
         }
     }
     Specials.Reset();
@@ -159,6 +201,12 @@ bool FHandConfig::Load()
                 {TEXT("BlackHole"), E::BlackHole}, {TEXT("WhiteHole"), E::WhiteHole},
                 {TEXT("SummonNeutral"), E::SummonNeutral}, {TEXT("RefreshBuildings"), E::RefreshBuildings},
                 {TEXT("Fortune"), E::Fortune}, {TEXT("ArrowTower"), E::ArrowTower},
+                {TEXT("DeathNote"), E::DeathNote}, {TEXT("Underdog"), E::Underdog},
+                {TEXT("BountyFlag"), E::BountyFlag}, {TEXT("InvertStars"), E::InvertStars},
+                {TEXT("FormationSwap"), E::FormationSwap}, {TEXT("LifeLink"), E::LifeLink},
+                {TEXT("Lockdown"), E::Lockdown}, {TEXT("SpellPact"), E::SpellPact},
+                {TEXT("ChangeTerrain"), E::ChangeTerrain},
+                {TEXT("HeavyArmor"), E::LegacyHeavyArmor},
             };
             const auto* Effect = Tactics.Find(Action);
             const FValues* Args = nullptr;
@@ -168,6 +216,26 @@ bool FHandConfig::Load()
                 !(*Row)->TryGetStringField(TEXT("label"), Card.Label) ||
                 !(*Row)->TryGetStringField(TEXT("detail"), Card.Detail)) return false;
             Card.Effect = *Effect;
+            if (*Effect == E::LegacyHeavyArmor && (!Archive || Card.Params[0] < 1 || Card.Params[0] > 999 ||
+                Card.Params[1] < 1 || Card.Params[1] % Card.Params[0] || Card.Params[2])) return false;
+            if (Card.Effect == E::ChangeTerrain)
+            {
+                const int32 Ground = Card.Params[0];
+                if ((Ground != 101 && Ground != 103 && Ground != 104) || Card.Params[1] || Card.Params[2])
+                    return false;
+                Card.Icon = FString::Printf(TEXT("card_hd/icons/skill_terrain%d"), Ground);
+            }
+            else if (Card.RuleCard())
+            {
+                const int32 A = Card.Params[0], B = Card.Params[1], C = Card.Params[2];
+                // Pre-110 swaps also stored maximum range and castle exclusion radius.
+                const bool LegacySwap = Archive && *Effect == E::FormationSwap && B > 0;
+                // Pre-109 tapes embed [seconds, distance]. Live links only have a distance.
+                if (Archive && *Effect == E::LifeLink && B > 0) Card.Effect = E::LegacyLifeLink;
+                if ((*Effect == E::InvertStars ? A != 0 : A < 1 || A > (Card.Effect == E::LifeLink ? 99 : 180)) ||
+                    (*Effect == E::BountyFlag ? B < 1 : (LegacySwap || Card.Effect == E::LegacyLifeLink) ? B < 1 || B > 99 : B != 0) ||
+                    (LegacySwap ? C < 1 || C > 99 : C != 0)) return false;
+            }
             if (*Effect == E::Fortune && (Card.Params[0] < 1 || Card.Params[0] > 180 ||
                 Card.Params[1] || Card.Params[2])) return false;
             if (*Effect == E::ArrowTower && (Card.Params[0] < 1 || Card.Params[0] > 99 ||
@@ -175,7 +243,7 @@ bool FHandConfig::Load()
             const bool Troop = *Effect == E::ArrowTower || *Effect == E::Swap || *Effect == E::Alchemy || *Effect == E::Dice ||
                 *Effect == E::Sacrifice || *Effect == E::Wild || *Effect == E::Pawn;
             if (Card.TargetMask != (Troop ? 15 : 0)) return false;
-            if (*Effect != E::ArrowTower) Card.Icon = TEXT("card_hd/icons/skill_") + Action.ToLower();
+            if (*Effect != E::ArrowTower && Card.Icon.IsEmpty()) Card.Icon = TEXT("card_hd/icons/skill_") + Action.ToLower();
             Specials.Add(MoveTemp(Card));
             continue;
         }
@@ -212,20 +280,22 @@ bool FHandConfig::Load()
     OverflowGoldPerStar = int32(RefundRate);
     Interval = Base - DrawBonus;
     Hash = FCrc::StrCrc32(*Text);
-    return Rarity[0] + Rarity[1] + Rarity[2] + Rarity[3] > 0;
+    return Archive ? Rarity[0] + Rarity[1] + Rarity[2] + Rarity[3] > 0 : Rarity[CommonRank - 1] == 100;
 }
 
 // Keep translated text outside the battle configuration hash. Resolve numbers once per load.
-bool FBattle::LoadEquipmentText()
+bool FBattle::LoadEquipmentText(const TArray<FRow>& UnitRows)
 {
-    FString Text;
     FRow Root;
-    if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("B/config/Equipment.rules"))) ||
-        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root) return false;
+    if (!Sources || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Sources->Equipment), Root) || !Root)
+        return false;
     const FRow *Labels = nullptr, *Sets = nullptr;
     if (!Root->TryGetObjectField(TEXT("cards"), Labels) || !Root->TryGetObjectField(TEXT("sets"), Sets)) return false;
+    TMap<int32, FRow> Units;
+    for (const auto& Unit : UnitRows)
+        Units.Add(Unit->GetIntegerField(TEXT("id")), Unit);
     EquipmentBuffs.Reset();
-    for (int32 Id = 0; Id < Equipment::CardCount; ++Id)
+    for (int32 Id = 0; Id < HandConfig.EquipmentCount; ++Id)
     {
         if (!Equipment::IsCard(Id)) continue;
         const auto& Def = Equipment::Cards[Id];
@@ -237,12 +307,53 @@ bool FBattle::LoadEquipmentText()
             !(*Row)->TryGetStringField(TEXT("active"), Copy.Active) || Copy.Active.IsEmpty() == Def.Active() ||
             !(*Row)->TryGetStringField(TEXT("passive"), Copy.Passive) || Copy.Passive.IsEmpty() == Def.Passive ||
             !(*Row)->TryGetArrayField(TEXT("ranks"), Ranks) || Ranks->Num() != Equipment::RankCount) return false;
+        // Old recordings have no bindings. Both forms share a single career ID.
+        Copy.BoundUnitIds.Reset();
+        Copy.ExclusiveLabel.Reset();
+        if ((*Row)->HasField(TEXT("boundUnitIds")))
+        {
+            const TArray<TSharedPtr<FJsonValue>>* Bound = nullptr;
+            if (!(*Row)->TryGetArrayField(TEXT("boundUnitIds"), Bound)) return false;
+            TArray<FString> Names;
+            for (const auto& Value : *Bound)
+            {
+                int32 UnitId;
+                if (!Value->TryGetNumber(UnitId) || Copy.BoundUnitIds.Contains(UnitId)) return false;
+                const FRow* Unit = Units.Find(UnitId);
+                if (!Unit) return false;
+                Copy.BoundUnitIds.Add(UnitId);
+                Names.Add((*Unit)->GetStringField(TEXT("name")));
+                if (Bound->Num() == 1)
+                {
+                    FString Advanced;
+                    if ((*Unit)->TryGetStringField(TEXT("advName"), Advanced) && !Advanced.IsEmpty())
+                        Names.AddUnique(Advanced);
+                }
+            }
+            if (!Names.IsEmpty())
+                Copy.ExclusiveLabel = FString::Join(Names, TEXT("、")) + TEXT("专属");
+        }
         for (int32 I = 0; I < Ranks->Num(); ++I)
         {
             auto& Rank = Copy.Ranks[I];
             if (!(*Ranks)[I]->TryGetObject(Row) || !(*Row)->TryGetStringField(TEXT("active"), Rank.Active) ||
                 !(*Row)->TryGetStringField(TEXT("passive"), Rank.Passive) ||
                 Rank.Active.IsEmpty() == Def.Active() || Rank.Passive.IsEmpty() == Def.Passive) return false;
+            Rank.ActiveSummary.Reset();
+            Rank.PassiveSummary.Reset();
+            (*Row)->TryGetStringField(TEXT("activeSummary"), Rank.ActiveSummary);
+            (*Row)->TryGetStringField(TEXT("passiveSummary"), Rank.PassiveSummary);
+            auto& Tip = Rank.PassiveTip;
+            Tip = {};
+            if ((*Row)->HasField(TEXT("passiveTip")))
+            {
+                const FRow* Link = nullptr;
+                if (!(*Row)->TryGetObjectField(TEXT("passiveTip"), Link) ||
+                    !(*Link)->TryGetNumberField(TEXT("id"), Tip.Id) || Tip.Id <= 0 ||
+                    !(*Link)->TryGetStringField(TEXT("word"), Tip.Word) || Tip.Word.IsEmpty() ||
+                    !Rank.Passive.Contains(Tip.Word) ||
+                    !(*Link)->TryGetStringField(TEXT("detail"), Tip.Detail) || Tip.Detail.IsEmpty()) return false;
+            }
         }
         if (const int32 Set = HandConfig.EquipmentRules[Id].Set)
         {
@@ -257,20 +368,48 @@ bool FBattle::LoadEquipmentText()
     return true;
 }
 
-FBuildOdds FBattle::HandOdds(int32 Side) const
+void FBattle::BrotherhoodLoss(const FSoldier& Unit)
 {
-    FBuildOdds Odds;
+    if (!HasSet(Unit.Side, Equipment::Brotherhood)) return;
+    auto IsBrother = [this](int32 Card)
+    {
+        const int32 Id = Cards[Card].Id;
+        return Id == 1001 || Id == 1002 || Id == 1003;
+    };
+    if (!IsBrother(Unit.Card)) return;
+    auto& Hand = Hands[Unit.Side];
+    for (auto& C : Hand.Slots)
+    {
+        if (C.Token <= 0 || !C.IsTroop() || C.Advanced() || !IsBrother(C.Card)) continue;
+        // Upgrade the held deal in place, including duplicates. It is neither a new draw nor a merge.
+        C.Level = HandConfig.MergeLevel(C.Level + 1);
+        C.OathStars = C.ArrivalTick == Tick ? C.OathStars + 1 : 1;
+        C.ArrivalTick = FMath::Max(C.ArrivalTick, Tick);
+        C.FromMerge = true;
+        C.RefundGold = 0;
+    }
+}
+
+FHandOdds FBattle::HandOdds(int32 Side) const
+{
+    FHandOdds Odds;
     for (int32 Id : Deck[Side])
     {
         const int32 Rank = Cards[Id].Rank - 1;
-        Odds.Weights[Rank] = HandConfig.Rarity[Rank];
+        Odds.Rates[Rank] = HandConfig.Rarity[Rank];
     }
-    for (int32 W : Odds.Weights) Odds.Total += W;
-    if (!Odds.Total)
+    if (FlexibleDeck(ReplayRules))
+    {
+        // Every playable deck has a common. Missing higher ranks take no roll.
+        Odds.Rates[CommonRank - 1] = 100;
+        return Odds;
+    }
+    for (int32 W : Odds.Rates) Odds.LegacyTotal += W;
+    if (!Odds.LegacyTotal)
     {
         // A custom deck may contain only ranks with a zero configured weight.
-        for (int32 Id : Deck[Side]) ++Odds.Weights[Cards[Id].Rank - 1];
-        Odds.Total = Deck[Side].Num();
+        for (int32 Id : Deck[Side]) ++Odds.Rates[Cards[Id].Rank - 1];
+        Odds.LegacyTotal = Deck[Side].Num();
     }
     return Odds;
 }
@@ -323,34 +462,31 @@ void FBattle::RefreshBuildQuotas(int32 Side)
         Hand.AddMine(Tick);
 }
 
-void FBattle::DrawCard(int32 Side)
+void FBattle::RefillHand(int32 Side)
 {
     auto& Hand = Hands[Side];
-    const int32 I = Hand.FreeSlot();
-    if (I < 0 || I >= HandConfig.Capacity) return;
-    Hand.Elapsed = 0;
-    auto& Slot = Hand.Slots[I];
-    // Opening deals roll only the troop and its stars. Refills first roll the card type.
-    if (Tick >= 0)
+    if (Hand.FreeSlot(HandConfig) >= 0 && ++Hand.Elapsed >= DrawInterval(Side))
     {
-        const int32 SpecialChance = SpecialPool.IsEmpty() ? 0 : HandConfig.SpecialChance;
-        const int32 Roll = Hand.Random.RandRange(1, HandRules::Scale);
-        if (Roll <= SpecialChance)
-        {
-            const int32 Special = SpecialAtRoll(Hand.Random.RandRange(1, SpecialWeight()));
-            Slot = {Hand.NextToken++, INDEX_NONE, 0, Tick, false, Special};
-            return;
-        }
+        Hand.Elapsed = 0;
+        DrawTroop(Side);
     }
-    Slot = DealTroop(Side);
+    // Both clocks may expire on the same tick. A full range consumes no time or random rolls.
+    if (!SpecialPool.IsEmpty() && Hand.FreeSlot(HandConfig, true) >= 0 &&
+        ++Hand.SpecialElapsed >= HandConfig.SpecialInterval)
+    {
+        Hand.SpecialElapsed = 0;
+        const int32 Kind = SpecialAtRoll(BattleRandom::Range(Hand.SpecialRandom, 1, SpecialWeight()));
+        GrantReward(Side, {INDEX_NONE, INDEX_NONE, 0, Tick, false, Kind});
+    }
 }
 
-FHandCard FBattle::DealTroop(int32 Side)
+void FBattle::DrawTroop(int32 Side)
 {
     auto& Hand = Hands[Side];
+    if (Hand.FreeSlot(HandConfig) < 0) return;
     const int32 Card = RollTroop(Side);
-    const int32 Level = HandConfig.DrawLevel(Cards[Card].DrawTier(Side), Hand.Random.RandRange(1, HandRules::Scale));
-    return {Hand.NextToken++, Card, Level, Tick};
+    const int32 Level = HandConfig.DrawLevel(Cards[Card].DrawTier(Side), BattleRandom::Range(Hand.Random, 1, HandRules::Scale));
+    GrantReward(Side, {INDEX_NONE, Card, Level, Tick});
 }
 
 FString FBattle::Recruit(int32 Side)
@@ -360,13 +496,11 @@ FString FBattle::Recruit(int32 Side)
         return FString::Printf(TEXT("开战 %g 秒后可招募兵牌，出兵另付费"), HandConfig.RecruitUnlock * BattleTime::Step);
     auto& Hand = Hands[Side];
     if (Tick < Hand.RecruitReady) return TEXT("紧急招募冷却中");
-    const int32 Slot = Hand.FreeSlot();
-    if (Slot < 0 || Slot >= HandConfig.Capacity) return TEXT("手牌已满");
+    if (Hand.FreeSlot(HandConfig) < 0) return TEXT("兵牌已满");
     if (Gold[Side] < HandConfig.RecruitCost) return TEXT("金币不足");
     Gold[Side] -= HandConfig.RecruitCost;
     Hand.RecruitReady = Tick + HandConfig.RecruitCooldown;
-    Hand.Slots[Slot] = DealTroop(Side);
-    if (Hand.Count() == HandConfig.Capacity) Hand.Elapsed = 0;
+    DrawTroop(Side);
     return {};
 }
 
@@ -374,8 +508,6 @@ FString FBattle::GMAddHandCard(const FHandCard& Choice)
 {
     if (!HandMode || Winner != -2) return TEXT("请在手牌战场使用");
     auto& Hand = Hands[0];
-    const int32 Count = Hand.Count();
-    if (!Choice.IsMine() && Count >= HandConfig.Capacity) return TEXT("手牌已满");
     if (Choice.Level < 0 || Choice.Level > HandRules::Breakthrough ||
         ((Choice.IsSpecial() || Choice.IsMine()) ? Choice.Level != 0 : !IsPlayerCard(Choice.Card)) ||
         (Choice.Special != INDEX_NONE && !HandConfig.Specials.IsValidIndex(Choice.Special)))
@@ -392,16 +524,59 @@ FString FBattle::GMAddHandCard(const FHandCard& Choice)
         const FHandCard Kit{INDEX_NONE, INDEX_NONE, 0, INDEX_NONE, false, Choice.Special};
         if (!CanMakeBuilding(Kit, {INDEX_NONE, Choice.Card, Choice.Level})) return TEXT("该兵牌不满足合成条件");
     }
-    for (int32 I = 0; I < HandConfig.Capacity; ++I)
+    // A manual grant never consumes a draw roll or replaces an existing token.
+    if (GrantReward(0, {INDEX_NONE, Choice.Card, Choice.Level, Tick, false, Choice.Special}) < 0)
+        return Choice.IsSpecial() ? TEXT("特殊牌已满") : TEXT("兵牌已满");
+    GMUsed = true;
+    return {};
+}
+
+void FBattle::CreateTemporaryCamp(int32 Side, int32 Cell, int32 Card, int32 Level, int32 Rule)
+{
+    CreateSite(Side, Cell, ESite::Camp, Card, false);
+    auto& Site = Tiles[Cell];
+    Site.CampRule = Rule;
+    Site.CampStars = FMath::Min(4, Level);
+    Site.Level = Level == HandRules::Breakthrough ? 2 : 1;
+}
+
+int32 FBattle::CastleCampCell(int32 Side) const
+{
+    // Prefer the inner ring, then the front of that ring. Scan order breaks ties by cell ID.
+    int32 Best = INDEX_NONE, Ring = 3, Front = MAX_int32;
+    for (int32 Cell = 0; Cell < Tiles.Num(); ++Cell)
     {
-        if (Hand.Slots[I].Token > 0) continue;
-        // A manual grant never consumes a draw roll or replaces an existing token.
-        Hand.Slots[I] = {Hand.NextToken++, Choice.Card, Choice.Level, Tick, false, Choice.Special};
-        if (Count + 1 == HandConfig.Capacity) Hand.Elapsed = 0;
-        GMUsed = true;
-        return {};
+        const auto& T = Tiles[Cell];
+        if (T.Side != Side || T.Terrain || T.Site != ESite::Empty || T.Occupied()) continue;
+        const int32 Near = Distance(Cell, Castle[Side]);
+        if (Near > 2 || Near > Ring) continue;
+        const int32 Far = Distance(Cell, Castle[1 - Side]);
+        if (Near == Ring && Far >= Front) continue;
+        Best = Cell;
+        Ring = Near;
+        Front = Far;
     }
-    return TEXT("手牌已满");
+    return Best;
+}
+
+void FBattle::TickCastle(int32 Side)
+{
+    auto& Next = Hands[Side].NextCastleCamp;
+    if (CastleRaces[Side] != ECastleRace::Undead || Tick < Next || Tiles[Castle[Side]].HP <= 0) return;
+
+    // A blocked placement can retry for three seconds without shifting later cycles.
+    const int32 Phase = Tick % CastleTraits::CampInterval;
+    Next = Tick - Phase + CastleTraits::CampInterval;
+    const int32 Cell = CastleCampCell(Side);
+    if (Cell == INDEX_NONE)
+    {
+        if (Phase < CastleTraits::RetryWindow) Next = Tick + BattleTime::Hz;
+        return;
+    }
+    const int32 Card = Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == CastleTraits::SkeletonId; });
+    if (!IsPlayerCard(Card)) return;
+    // Snapshot the unlocked hand tier, including breakthrough, without drawing or consuming a card.
+    CreateTemporaryCamp(Side, Cell, Card, Cards[Card].DrawTier(Side), FTile::CastleCampRule);
 }
 
 int32 FBattle::HandCost(int32 Side, int32 Token) const
@@ -410,10 +585,10 @@ int32 FBattle::HandCost(int32 Side, int32 Token) const
     {
         const int32 Root = TowerRoot(Kind);
         if (Root < 0 || TowerSets[Side].Find(Kind) < 0) return INDEX_NONE;
-        return Towers[Root]->GetIntegerField(TEXT("price"));
+        return CastleTraits::BuildPrice(CastleRaces[Side], Towers[Root]->GetIntegerField(TEXT("price")), LegacyWorkshop());
     }
     const auto* C = Hands[Side].Find(Token);
-    if (C && C->IsMine()) return HandConfig.MineCost(BuiltMines(Side));
+    if (C && C->IsMine()) return MineBuildPrice(Side, BuiltMines(Side));
     if (C && (C->IsSpecial() || (C->IsBuilding() && !IsPlayerCard(C->Card)) ||
               (C->IsTroop() && Hands[Side].FreeTroop(Tick)))) return 0;
     return C ? HandConfig.Cost[Cards[C->Card].Rank - 1] : INDEX_NONE;
@@ -431,7 +606,7 @@ FTowerStatus FBattle::TowerStatus(int32 Side, int32 Kind) const
         if (!T.TowerState.GMPlaced) ++Status.TotalCount;
         if (!Kind || Towers[T.Tower]->GetIntegerField(TEXT("kind")) != Kind) continue;
         if (!T.TowerState.GMPlaced) ++Status.KindCount;
-        if (T.Level < 4 && Status.UpgradeCell == INDEX_NONE)
+        if (T.Level < 4 && Status.UpgradeCell == INDEX_NONE && !TowerBuilding(T))
             Status.UpgradeCell = I;
     }
     const int32 Slot = Kind ? TowerSets[Side].Find(Kind) : INDEX_NONE;
@@ -449,12 +624,12 @@ FString FBattle::TowerLimitMessage(int32 Side, int32 Kind) const
     return FString::Printf(TEXT("该塔种额度不足，%d 秒后补充"), HandConfig.TowerQuota.SecondsUntilNext(Tick));
 }
 
-bool FBattle::CanDrop(int32 Side, int32 Token, int32 Cell) const
+bool FBattle::CanDrop(int32 Side, int32 Token, int32 Cell, int32 CommandTick) const
 {
     if (!HandMode || Tick < 0 || Winner != -2 || (Side != 0 && Side != 1) || !Tiles.IsValidIndex(Cell))
         return false;
     const auto& T = Tiles[Cell];
-    if (T.Terrain || T.Site != ESite::Empty) return false;
+    if (T.Terrain || T.Site != ESite::Empty || DropLocked(Cell, CommandTick == INDEX_NONE ? Tick : CommandTick)) return false;
     // Troops and towers can reclaim home tiles. Away from home we must still control the tile.
     const bool Home = T.InitialSide == Side;
     if (!Home && T.Side != Side) return false;
@@ -473,11 +648,15 @@ bool FBattle::CanDrop(int32 Side, int32 Token, int32 Cell) const
 
 bool FBattle::RollMirror(int32 Side)
 {
-    return HandMode && HandConfig.MirrorChance > 0 && Loadouts[Side].Has(Equipment::EEffect::Mirror) &&
-           Hands[Side].Random.RandRange(1, HandRules::Scale) <= HandConfig.MirrorChance;
+    constexpr auto Mirror = Equipment::EEffect::Mirror;
+    const int32 Rank = HandMode ? Loadouts[Side].PassiveRank(Mirror) : 0;
+    if (!Rank) return false;
+    const auto Bonus = HandConfig.EquipmentRules[int32(Mirror)].Bonus(0, Rank);
+    const int32 Chance = HandConfig.MirrorChance + (Bonus * HandRules::Scale / 100).Round();
+    return Chance > 0 && BattleRandom::Range(Hands[Side].Random, 1, HandRules::Scale) <= Chance;
 }
 
-FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell)
+FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell, int32 CommandTick)
 {
     if (!HandMode || Tick < 0 || Winner != -2 || (Side != 0 && Side != 1)) return TEXT("当前不能出牌");
     const int32 Price = HandCost(Side, Token);
@@ -487,8 +666,10 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell)
     if (Kind && Tiles.IsValidIndex(Cell) && Tiles[Cell].Side == Side &&
         Tiles[Cell].InitialSide == 1 - Side && !HandConfig.CapturedTowerKinds.Contains(Kind))
         return TEXT("该塔只能建在己方本土");
-    if (!CanDrop(Side, Token, Cell))
+    const int32 AtTick = CommandTick == INDEX_NONE ? Tick : CommandTick;
+    if (!CanDrop(Side, Token, Cell, AtTick))
     {
+        if (Tiles.IsValidIndex(Cell) && DropLocked(Cell, AtTick)) return TEXT("封关期间无法在此出兵或建造");
         if (Kind) return TowerStatus(Side, Kind).CanBuild() ? TEXT("请选择可建塔的无人空地") : TowerLimitMessage(Side, Kind);
         const auto* C = Hands[Side].Find(Token);
         if (C && C->IsMine()) return TEXT("金矿需要己方无人空地");
@@ -520,27 +701,33 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell)
             Guard.HP = Tiles[At].HP;
         }
         else if (Slot.IsBuilding())
-        {
-            CreateSite(Side, At, ESite::Camp, Slot.Card, false);
-            auto& Site = Tiles[At];
-            Site.CampRule = Slot.Special;
-            Site.CampStars = FMath::Min(4, Slot.Level);
-            Site.Level = Slot.Advanced() ? 2 : 1;
-        }
+            CreateTemporaryCamp(Side, At, Slot.Card, Slot.Level, Slot.Special);
         else
             Place(Side, At, Slot.Card, INDEX_NONE, Slot.Advanced() ? EUnitForm::Advanced : EUnitForm::Base,
                   FMath::Min(4, Slot.Level));
     };
     Deploy(Cell);
+    // Only the original hand deployment can carry a soul. Mirror, camp and revived soldiers start false.
+    if (Index >= 0 && Hand.Slots[Index].IsTroop() && HasSet(Side, Equipment::SoulFerry))
+        Army.Last().Gear.Direct = true;
     // Only the original tower was paid for. A mirror starts at zero until upgraded.
     if (Kind) Tiles[Cell].TowerState.SpentGold = Price;
-    if (Index >= 0 && Hand.Slots[Index].IsTroop() && Hand.FreeTroop(Tick)) --Hand.FreeCount;
+    if (Index >= 0 && Hand.Slots[Index].IsTroop())
+    {
+        if (Hand.FreeTroop(Tick)) --Hand.FreeCount;
+        for (auto& R : RuleEffects)
+            if (R.Side == Side && R.PendingNote())
+            {
+                R.First = Hand.Slots[Index].Level;
+                R.End = AtTick + R.Value;
+            }
+    }
     // Recheck capacity, reservations and tower quotas after the first deployment, before consuming the token.
     // The spent card is still in the stack here, so it reserves the extra mine's slot.
     const bool Mine = !Kind && Index == INDEX_NONE;
     if (RollMirror(Side) && (!Mine || BuiltMines(Side) + Hand.Mines() <= HandConfig.MineQuota.Limit))
     {
-        auto Legal = [&](int32 At) { return CanDrop(Side, Token, At); };
+        auto Legal = [&](int32 At) { return CanDrop(Side, Token, At, AtTick); };
         const int32* Extra = Legal(Cell) ? &Cell : Tiles[Cell].Adjacent.FindByPredicate(Legal);
         if (Extra)
         {
@@ -595,17 +782,19 @@ FString FBattle::MergeCards(int32 Side, int32 From, int32 To)
         if (!CanMakeBuilding(Source, Target))
             return HandConfig.Specials[Kit].Effect == ESpecialEffect::ArrowTower
                 ? TEXT("请选择攻击范围大于1的刺客兵牌") : TEXT("请选符合品阶的兵牌合成兵营");
-        const auto& Troop = KitFirst ? Target : Source;
+        const auto Troop = KitFirst ? Target : Source;
+        // A regular kit replaces its troop in either drag direction. Two specials need a troop slot.
+        if (Troop.IsSpecial() && Hand.FreeSlot(HandConfig) < 0) return TEXT("兵牌已满，请先腾出一格");
+        Source = {};
+        Target = {};
         if (Troop.IsSpecial())
         {
-            // Keep the summon rule so every wave gets the same lifetime as a direct play.
             const int32 Card = PlayerCardCount + HandConfig.Specials[Troop.Special].NeutralIndex;
             RegisterNeutralUnits();
-            Target = {Hand.NextToken++, Card, HandRules::Breakthrough, Tick, true, Troop.Special};
+            GrantReward(Side, {INDEX_NONE, Card, HandRules::Breakthrough, Tick, true, Troop.Special}, B);
         }
         else
-            Target = {Hand.NextToken++, Troop.Card, Troop.Level, Tick, true, Kit};
-        Source = {};
+            GrantReward(Side, {INDEX_NONE, Troop.Card, Troop.Level, Tick, true, Kit}, KitFirst ? B : A);
         return {};
     }
     if (Source.IsBuilding() && Target.IsBuilding()) return TEXT("两张建筑卡不能合成");
@@ -639,15 +828,15 @@ TArray<FHandCard> FBattle::ChestOptions(int32 Side, int32 Token) const
     // Reopening, intervening draws and network latency must never reroll a deal. Only the choice is recorded.
     FRandomStream Stream(HashCombine(uint32(Hand.Random.GetInitialSeed()), uint32(Token)));
     for (int32 I = 0; I < HandRules::ChestChoices; ++I)
-        Pool.Swap(I, Stream.RandRange(I, Pool.Num() - 1));
+        Pool.Swap(I, BattleRandom::Range(Stream, I, Pool.Num() - 1));
     Pool.SetNum(HandRules::ChestChoices, EAllowShrinking::No);
     for (auto& C : Pool)
         if (C.IsTroop())
-            C.Level = HandConfig.DrawLevel(Cards[C.Card].DrawTier(Side), Stream.RandRange(1, HandRules::Scale));
+            C.Level = HandConfig.DrawLevel(Cards[C.Card].DrawTier(Side), BattleRandom::Range(Stream, 1, HandRules::Scale));
     return Pool;
 }
 
-FString FBattle::ChooseChest(int32 Side, int32 Token, int32 Choice)
+FString FBattle::ChooseChest(int32 Side, int32 Token, int32 Choice, int32 CommandTick)
 {
     const auto Options = ChestOptions(Side, Token);
     if (!Options.IsValidIndex(Choice)) return TEXT("宝箱或选项已失效");
@@ -671,13 +860,15 @@ FString FBattle::ChooseChest(int32 Side, int32 Token, int32 Choice)
                 continue;
             }
             if (!Market && I != Choice) continue;
-            const int32 Slot = GrantReward(Side, Options[I], Preferred, Market);
+            const int32 Slot = GrantReward(Side, Options[I], Preferred, Market || Pass == 0);
             Preferred = INDEX_NONE;
             if (Slot >= 0) Play.Hits |= 1 << Slot;
+            else if (Pass == 0) Play.Hits |= 1 << Source; // Guaranteed prize queued.
             else if (!Market && Pass == 1)
                 Hand.MirroredAt = PreviousMirror;
         }
     }
+    CollectPact(Side, Play.Special, CommandTick == INDEX_NONE ? Tick : CommandTick);
     return {};
 }
 
@@ -710,7 +901,7 @@ FString FBattle::UseSpecial(int32 Side, int32 Token, int32 TargetToken, int32 Co
     }
     else if (Rule.TargetMask)
     {
-        for (int32 I = 0; I < HandConfig.Capacity; ++I)
+        for (int32 I = 0; I < HandConfig.TotalCapacity(); ++I)
         {
             if (!CanTargetTroop(Rule, Hand.Slots[I])) continue;
             if (Rule.BuildingKit()) return TEXT("请先与高亮兵牌合成");
@@ -718,6 +909,9 @@ FString FBattle::UseSpecial(int32 Side, int32 Token, int32 TargetToken, int32 Co
             Targets.Add(I);
         }
     }
+    const bool NeedsSlot = Rule.Effect == ESpecialEffect::Summon ||
+        (Rule.Effect == ESpecialEffect::Copy && !Targets.IsEmpty());
+    if (NeedsSlot && Hand.FreeSlot(HandConfig) < 0) return TEXT("兵牌已满，请先腾出一格");
     auto& Play = Hand.LastSpecial;
     Play = {Tick, Source, Special};
     // A valid play consumes the card even if the deck or current hand has no eligible target.
@@ -738,6 +932,7 @@ FString FBattle::UseSpecial(int32 Side, int32 Token, int32 TargetToken, int32 Co
                 Meteors.Add({Owner, Cell, Launch, Launch + BattleTime::FromTenths(5), Rule.Damage});
             }
         Play.Hits = 1 << Source;
+        CollectPact(Side, Special, Start);
         return {};
     }
     if (Rule.Effect == ESpecialEffect::Freeze)
@@ -757,6 +952,7 @@ FString FBattle::UseSpecial(int32 Side, int32 Token, int32 TargetToken, int32 Co
         }
         SnowStart = Start;
         SnowEnd = FMath::Max(SnowEnd, End);
+        CollectPact(Side, Special, Start);
         return {};
     }
     TArray<int32, TInlineAllocator<DeckSize>> Choices;
@@ -771,16 +967,16 @@ FString FBattle::UseSpecial(int32 Side, int32 Token, int32 TargetToken, int32 Co
         Hand.Slots[Slot] = {Hand.NextToken++, Card, Level, Tick, Rule.Effect == ESpecialEffect::Star};
         Play.Hits |= 1 << Slot;
     };
-    auto Pick = [&](const auto& List) { return List[Hand.Random.RandRange(0, List.Num() - 1)]; };
+    auto Pick = [&](const auto& List) { return List[BattleRandom::Range(Hand.Random, 0, List.Num() - 1)]; };
     if (Rule.Effect != ESpecialEffect::Summon && Targets.IsEmpty())
         return TEXT("手中没有符合条件的兵牌，特殊牌已丢弃");
-    // Card-generating effects need a second empty slot. Never overwrite a different card.
+    // Only upgrades and the first reforge replace a target in place.
     auto Apply = [&](int32 Output, bool Repeat)
     {
         if (Rule.Effect == ESpecialEffect::Summon)
         {
             const int32 Card = Pick(Choices);
-            Deal(Output, Card, HandConfig.DrawLevel(Cards[Card].DrawTier(Side), Hand.Random.RandRange(1, HandRules::Scale)));
+            Deal(Output, Card, HandConfig.DrawLevel(Cards[Card].DrawTier(Side), BattleRandom::Range(Hand.Random, 1, HandRules::Scale)));
             return true;
         }
         bool Applied = false;
@@ -796,39 +992,42 @@ FString FBattle::UseSpecial(int32 Side, int32 Token, int32 TargetToken, int32 Co
                 Deal(Repeat ? Output : I, Pick(Choices), C.Level);
             else
             {
-                Play.Source = I; // The copy travels from the chosen troop to the spent special's slot.
+                Play.Source = I; // The copy travels from the chosen troop to a free troop slot.
                 Deal(Output, C.Card, C.Level);
             }
             Applied = true;
         }
         return Applied;
     };
-    Apply(Source, false);
+    Apply(NeedsSlot ? Hand.FreeSlot(HandConfig) : Source, false);
     const int32 PreviousMirror = Hand.MirroredAt;
     const int32 Plays = SpecialPlays(Side);
     for (int32 N = 1; N < Plays; ++N)
     {
-        int32 Output = Source;
-        if (Rule.Effect == ESpecialEffect::Summon || Rule.Effect == ESpecialEffect::Copy ||
-            (Rule.Effect == ESpecialEffect::Convert && N > 1)) Output = Hand.FreeSlot();
-        if (Output < 0 || Output >= HandConfig.Capacity || !Apply(Output, true))
+        const int32 Output = NeedsSlot || Rule.Effect == ESpecialEffect::Convert ? Hand.FreeSlot(HandConfig) : Source;
+        if (Output < 0 || !Apply(Output, true))
         {
             if (N == 1) Hand.MirroredAt = PreviousMirror;
             break;
         }
-        if (Hand.Count() == HandConfig.Capacity) Hand.Elapsed = 0;
     }
+    Hand.ResetIfFull(HandConfig, false);
+    CollectPact(Side, Special, Start);
     return {};
 }
 
 void FBattle::PlayComputerHand(int32 Side)
 {
     auto& Hand = Hands[Side];
+    const int32 Troops = Hand.PoolCount(HandConfig, false);
+    const bool TroopsFull = Troops == HandConfig.TroopCapacity;
+    const bool SpecialsFull = Hand.FreeSlot(HandConfig, true) < 0;
     for (const auto& C : Hand.Slots)
     {
         if (!C.IsSpecial()) continue;
         const auto& Rule = HandConfig.Specials[C.Special];
-        if (Rule.Effect == ESpecialEffect::SummonNeutral)
+        if (TroopsFull && (Rule.Effect == ESpecialEffect::Summon || Rule.Effect == ESpecialEffect::Copy)) continue;
+        if (!TroopsFull && Rule.Effect == ESpecialEffect::SummonNeutral)
         {
             for (const auto& Kit : Hand.Slots)
                 if (CanMakeBuilding(Kit, C)) return (void)MergeCards(Side, Kit.Token, C.Token);
@@ -838,7 +1037,7 @@ void FBattle::PlayComputerHand(int32 Side)
         if (Rule.Tactic())
         {
             if (AutoTactic(Side, C)) return;
-            if (Hand.Count() == HandConfig.Capacity) return (void)DiscardSpecial(Side, C.Token);
+            if (SpecialsFull) return (void)DiscardSpecial(Side, C.Token);
             continue;
         }
         if (Rule.SelectsTroop())
@@ -847,7 +1046,7 @@ void FBattle::PlayComputerHand(int32 Side)
             int32 BestLevel = INDEX_NONE;
             for (const auto& T : Hand.Slots)
             {
-                if (!CanTargetTroop(Rule, T)) continue;
+                if ((TroopsFull && T.IsSpecial()) || !CanTargetTroop(Rule, T)) continue;
                 const int32 Level = T.IsSpecial() ? HandRules::Breakthrough : T.Level;
                 if (Level <= BestLevel) continue;
                 Best = &T;
@@ -858,7 +1057,7 @@ void FBattle::PlayComputerHand(int32 Side)
                 if (IsBuildingKit(C)) return (void)MergeCards(Side, C.Token, Best->Token);
                 return (void)UseSpecial(Side, C.Token, Best->Token);
             }
-            if (Hand.Count() < HandConfig.Capacity) continue;
+            if (!SpecialsFull || (TroopsFull && Rule.BuildingKit())) continue;
         }
         return (void)UseSpecial(Side, C.Token);
     }
@@ -876,6 +1075,24 @@ void FBattle::PlayComputerHand(int32 Side)
         }
         return Best;
     };
+    // A pending note records the very next deployment. Choose the most advantageous level
+    // before merging troops away or waiting for the usual reserve of two cards.
+    if (RuleEffects.ContainsByPredicate([&](const FHandRuleEffect& R) { return R.Side == Side && R.PendingNote(); }))
+    {
+        int32 Pick = INDEX_NONE, At = INDEX_NONE, Score = MIN_int32;
+        for (const auto& C : Hand.Slots)
+        {
+            if (!C.IsTroop() || Gold[Side] < HandCost(Side, C.Token)) continue;
+            const int32 Cell = BestCell(C.Token);
+            if (Cell < 0) continue;
+            int32 Gain = -Cards[C.Card].Rank;
+            for (const auto& U : Army)
+                if (U.Side != NeutralSide && !U.OnTower() && U.HP > 0 && FieldLevel(U) == C.Level)
+                    Gain += (U.Side == Side ? -1 : 1) * Cards[U.Card].Rank;
+            if (Gain > Score) { Pick = C.Token; At = Cell; Score = Gain; }
+        }
+        if (Pick >= 0) return (void)PlayCard(Side, Pick, At);
+    }
     for (const auto& C : Hand.Slots)
     {
         if (!C.IsBuilding()) continue;
@@ -889,8 +1106,8 @@ void FBattle::PlayComputerHand(int32 Side)
     if (Hand.Mines())
     {
         const int32 Built = BuiltMines(Side);
-        const int32 Price = HandConfig.MineCost(Built);
-        if (Gold[Side] >= Price && (!Built || Hand.Count() == HandConfig.Capacity ||
+        const int32 Price = MineBuildPrice(Side, Built);
+        if (Gold[Side] >= Price && (!Built || TroopsFull ||
             (Population(Side) > 0 && (Built < 2 || Gold[Side] >= Price + HandConfig.Cost[0]))))
         {
             const int32 Token = Hand.MineCards[0].Token;
@@ -904,7 +1121,7 @@ void FBattle::PlayComputerHand(int32 Side)
                 return (void)MergeCards(Side, A.Token, B.Token);
 
     // Spend spare gold on the deployed towers, using the same build and upgrade checks as a player.
-    if (Population(Side) > 0 && Hand.Count() <= 2)
+    if (Population(Side) > 0 && Troops <= 2)
     {
         const int32 Reserve = FMath::Max(HandConfig.Cost[0], HandConfig.Cost[1]);
         for (int32 Kind : TowerSets[Side].Kinds)
@@ -929,7 +1146,7 @@ void FBattle::PlayComputerHand(int32 Side)
         }
     }
     // Keep two options for the next draw only while the front is manned.
-    if (Population(Side) > 0 && Hand.Count() <= FMath::Min(HandConfig.Capacity - 1, 2) && Tick < BattleTime::Limit - 10 * BattleTime::Hz)
+    if (Population(Side) > 0 && !TroopsFull && Troops <= 2 && Tick < BattleTime::Limit - 10 * BattleTime::Hz)
         return;
     const FHandCard* Best = nullptr;
     int32 BestAt = INDEX_NONE;

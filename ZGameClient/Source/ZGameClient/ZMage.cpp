@@ -85,12 +85,15 @@ FBattle::FAuras FBattle::AurasAt(const FSoldier& Unit) const
     return Bonus;
 }
 
-int32 FBattle::SkillCooldown(const FSoldier& U, int32 Ticks) const
+int32 FBattle::SkillCooldown(const FSoldier& U, int32 Ticks, int32 Slot) const
 {
-    const auto& S = Cards[U.Card].Spec(U.Form).Mage;
+    const auto& Spec = Cards[U.Card].Spec(U.Form);
+    const auto& S = Spec.Mage;
     // Snapshot all reductions before gaining the new mark. Round only the final duration.
-    const float Scale = (1.f - ArcaneAura(U)) * (1.f - U.Mage.Marks(Tick) * S.PerMark);
-    return FMath::Max(0, FMath::CeilToInt(Ticks * Scale - .0001f));
+    FFixed Scale = (1 - ArcaneAura(U)) * (1 - U.Mage.Marks(Tick) * S.PerMark);
+    if (Slot == FOniRules::Split && Spec.Oni.Enabled() && ReplayRules != EReplayRules::Hand102)
+        Scale *= 1 - Passive(U.Side, Equipment::EEffect::YomiMask) / 100;
+    return FMath::Max(0, (Ticks * Scale).Ceil());
 }
 
 void FBattle::AddMageMark(FSoldier& U)
@@ -172,7 +175,7 @@ bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
     const int32 ReadyAt = Storm ? U.BlizzardReady : Fire ? U.Fireball.ReadyAt : Pull ? Cast.TeleportReady : Cast.MeteorReady;
     if (Tick < ReadyAt)
         return false;
-    const float Range = Storm ? C.Blizzard.Range : Fire ? C.Fireball.Range : C.Mage.Range;
+    const FFixed Range = Storm ? C.Blizzard.Range : Fire ? C.Fireball.Range : C.Mage.Range;
     FAIAbility Options{Slot, ReadyAt, 0, Range, !Pull};
     MageTargets(U, Options);
     const auto Want = Directed ? Order.Target : FAITarget{};
@@ -211,6 +214,8 @@ bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
         return TryBlizzard(U, Cell);
     if (Fire)
         return TryFireball(U, Cell);
+    if (BlockedByContract(U, Slot, Pull ? C.Mage.TeleportCD : C.Mage.MeteorCD,
+                          Pull ? Cast.TeleportReady : Cast.MeteorReady)) return false;
     U.Recovery = C.Fireball.CastTicks;
     Cast.Start = Tick;
     Cast.Slot = Slot;
@@ -302,7 +307,7 @@ void FBattle::ResolveMageCasts()
                     if (Tiles[N].IsEnemySkillBuilding(Owner.Side))
                         Targets.Add(N);
         }
-        const int32 Cell = Targets.IsEmpty() ? Volley.Center : Targets[MeteorRandom.RandHelper(Targets.Num())];
+        const int32 Cell = Targets.IsEmpty() ? Volley.Center : Targets[BattleRandom::Index(MeteorRandom, Targets.Num())];
         Meteors.Add({Owner, Cell, Tick, Tick + Rules.Fall});
         Volley.Next += Rules.Spacing;
         ++Volley.Launched;
@@ -334,10 +339,12 @@ void FBattle::ResolveMageCasts()
         }
         const auto& Rules = Cards[M.Owner.Card].Spec(M.Owner.Form).Mage;
         // 1056 deals chaos damage, independent of the mage's basic attack.
-        StrikeSkillBuilding(M.Owner, FMageRules::Meteor, M.Cell, Rules.Damage, EDamageKind::NonPhysical, EMageHit::Meteor);
+        if (!M.FrostPower)
+            StrikeSkillBuilding(M.Owner, FMageRules::Meteor, M.Cell, Rules.Damage, EDamageKind::NonPhysical, EMageHit::Meteor);
         for (int32 I : Tiles[M.Cell].Occupants)
             if (Army[I].HP > 0 && Army[I].Side != M.Owner.Side)
-                Strike(I, Rules.Damage, 0, nullptr, false, M.Owner.Cell, false, &M.Owner, EMageHit::Meteor, EDamageKind::NonPhysical);
+                Strike(I, M.FrostPower > 0 ? M.FrostPower : Rules.Damage, 0, nullptr, false, M.Owner.Cell, false,
+                       &M.Owner, EMageHit::Meteor, EDamageKind::NonPhysical);
     }
     // Resolve this tick's impacts before aiming the next hand shot. In-flight shots keep their cell.
     for (auto& M : Meteors)

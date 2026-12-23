@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "ZBattleFixed.h"
 
 namespace ZGame
 {
@@ -74,7 +75,7 @@ struct FAITarget
     EAITarget Kind = EAITarget::None;
     int32 Id = INDEX_NONE, Cell = INDEX_NONE; // Serial for units, construction tick for buildings.
     int32 Index = INDEX_NONE; // Cache only. Validate the serial after compaction.
-    float Distance = 0;
+    FFixed Distance = 0;
 };
 struct FAIOrder
 {
@@ -102,7 +103,7 @@ struct FAIState
 struct FAIAbility
 {
     int32 Slot, ReadyAt, Cooldown;
-    float Range;
+    FFixed Range;
     bool Cell;
     bool DefaultReady = true;
     TArray<int32, TInlineAllocator<4>> Eligible;
@@ -132,6 +133,9 @@ struct FUnitBrain
     FPool Enemies;
     bool Scanned = false;
     void Gather();
+    void GatherAbilities();
+    bool HigherAutomatic(int32 Slot) const;
+    bool EligibleCell(const FAIAbility& Skill, int32 Cell) const;
     void Scan();
     bool Valid(FAITarget& T) const;
     bool Matches(const FAIRef& Ref, int32 Cell) const;
@@ -143,6 +147,6 @@ struct FUnitBrain
     FAITarget Pick(const FAIRef& Ref, const FAIAbility* Skill = nullptr, bool Attack = false);
     FAIOrder Resolve(const FAIRule& Rule, const FAIRef& Action);
     FAIOrder Fallback();
-    FAIOrder Record(int32 Index, const FAIOrder& Order);
+    FAIOrder Record(int32 Index, const FAIOrder& Order, int32 Action = INDEX_NONE);
 };
 }

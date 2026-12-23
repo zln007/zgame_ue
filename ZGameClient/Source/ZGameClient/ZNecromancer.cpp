@@ -2,6 +2,16 @@
 
 namespace ZGame
 {
+namespace
+{
+void ConsiderCell(const FBattle& G, int32 Origin, int32 Candidate, int32& Best)
+{
+    const int32 D = G.Distance(Origin, Candidate);
+    if (Best < 0 || D < G.Distance(Origin, Best) || (D == G.Distance(Origin, Best) && Candidate < Best))
+        Best = Candidate;
+}
+}
+
 bool FNecromancerRules::Load(const FRow& Row)
 {
     const FRow* Data = nullptr;
@@ -12,11 +22,11 @@ bool FNecromancerRules::Load(const FRow& Row)
     RaiseCooldown = BattleTime::FromSeconds(R.GetNumberField(TEXT("raiseCooldown")));
     CurseCooldown = BattleTime::FromSeconds(R.GetNumberField(TEXT("curseCooldown")));
     Duration = BattleTime::FromSeconds(R.GetNumberField(TEXT("duration")));
-    DefenseDown = R.GetNumberField(TEXT("defenseDown")) / 100.;
+    DefenseDown = FFixed(R.GetNumberField(TEXT("defenseDown"))) / 100;
     BlastMultiplier = R.GetNumberField(TEXT("blastMultiplier"));
     BlastCooldown = BattleTime::FromSeconds(R.GetNumberField(TEXT("blastCooldown")));
     PoisonTicks = BattleTime::FromSeconds(R.GetNumberField(TEXT("poisonSeconds")));
-    PoisonFraction = R.GetNumberField(TEXT("poisonMaxHpPercent")) / 100.;
+    PoisonFraction = FFixed(R.GetNumberField(TEXT("poisonMaxHpPercent"))) / 100;
     KingCooldown = BattleTime::FromSeconds(R.GetNumberField(TEXT("kingCooldown")));
     return Range > 0 && RaiseCooldown > 0 && CurseCooldown > 0 && Duration > 0 && DefenseDown > 0 &&
            BlastMultiplier > 0 && BlastCooldown > 0 && PoisonTicks > 0 && PoisonFraction > 0 && PoisonFraction <= 1 &&
@@ -50,6 +60,49 @@ bool FBattle::HasLivingKing(int32 Caster) const
     return Caster >= 0 && Army.ContainsByPredicate([Caster](const FSoldier& T) { return T.KingSummoner == Caster && T.HP > 0; });
 }
 
+// Probe without reserving bodies or spending cooldowns. The AI and the cast must agree.
+int32 FBattle::NecromancerAutoSlot(const FSoldier& U, const FAIOrder& Order, int32& Cell) const
+{
+    const auto& Card = Cards[U.Card];
+    const auto& Spec = Card.Spec(U.Form);
+    const auto& Rules = Spec.Necromancer;
+    const int32 Stars = U.Stars(Card);
+    const auto& Cast = U.Necromancer;
+    Cell = INDEX_NONE;
+    const auto CanSummon = [&]()
+    {
+        return Tick >= Cast.KingReady && Spec.AllowsCast(Rules.King, Stars, Order) &&
+            !HasLivingKing(U.Serial) && SummonCell(U.Side, U.Cell) >= 0;
+    };
+    if (RankedSkills() && CanSummon())
+    {
+        Cell = U.Cell;
+        return Rules.King;
+    }
+    const bool Curse = Tick >= Cast.CurseReady && Spec.AllowsCast(Rules.Curse, Stars, Order);
+    const bool Blast = Tick >= Cast.BlastReady && Spec.AllowsCast(Rules.Blast, Stars, Order);
+    if (Curse || Blast)
+    {
+        for (const auto& T : Army)
+            if (T.Side != U.Side && T.HP > 0 && !T.Invincible(Tick) && Distance(U.Cell, T.Cell) <= Spec.Range)
+                ConsiderCell(*this, U.Cell, T.Cell, Cell);
+        if (Cell >= 0)
+            return Blast && (RankedSkills() || !Curse) ? Rules.Blast : Rules.Curse;
+        if (Blast && Spec.CanDamageBuildings(Rules.Blast))
+            for (int32 I = 0; I < Tiles.Num(); ++I)
+                if (Tiles[I].IsEnemySkillBuilding(U.Side) && Distance(U.Cell, I) <= Spec.Range)
+                    ConsiderCell(*this, U.Cell, I, Cell);
+        if (Cell >= 0)
+            return Rules.Blast;
+    }
+    if (!RankedSkills() && CanSummon())
+    {
+        Cell = U.Cell;
+        return Rules.King;
+    }
+    return 0;
+}
+
 bool FBattle::TryNecromancerCast(FSoldier& U, const FAIOrder& Order)
 {
     if (U.Sealed(Tick) || MovementLocked(U) || (U.Next >= 0 && !U.HoldEdge))
@@ -60,21 +113,16 @@ bool FBattle::TryNecromancerCast(FSoldier& U, const FAIOrder& Order)
     const int32 Stars = U.Stars(Card);
     auto& Cast = U.Necromancer;
     int32 Slot = 0, Cell = INDEX_NONE;
-    auto Consider = [&](int32 Candidate)
-    {
-        const int32 D = Distance(U.Cell, Candidate);
-        if (Cell < 0 || D < Distance(U.Cell, Cell) || (D == Distance(U.Cell, Cell) && Candidate < Cell))
-            Cell = Candidate;
-    };
     if (Spec.AllowsCast(Rules.Raise, Stars, Order) && Tick >= Cast.RaiseReady)
     {
         FAIAbility Options{Rules.Raise, 0, 0, Rules.Range, true};
         RaiseTargets(U, Options);
         for (int32 Candidate : Options.Cells)
             if (Order.Target.Kind == EAITarget::None || Candidate == Order.Target.Cell)
-                Consider(Candidate);
+                ConsiderCell(*this, U.Cell, Candidate, Cell);
         if (Cell < 0)
             return false;
+        if (BlockedByContract(U, Rules.Raise, Rules.RaiseCooldown, Cast.RaiseReady)) return false;
         // Reserve exactly one body, even on a hex with multiple casualties.
         for (auto& F : Fallen)
             if (F.Cell == Cell && F.ReservedBy < 0)
@@ -90,34 +138,18 @@ bool FBattle::TryNecromancerCast(FSoldier& U, const FAIOrder& Order)
         Slot = Rules.Raise;
         Cast.RaiseReady = StartCooldown(U, Slot, Rules.RaiseCooldown);
     }
-    const bool Curse = Tick >= Cast.CurseReady && Spec.AllowsCast(Rules.Curse, Stars, Order);
-    const bool Blast = Tick >= Cast.BlastReady && Spec.AllowsCast(Rules.Blast, Stars, Order);
-    if (!Slot && (Curse || Blast))
+    else
     {
-        for (const auto& T : Army)
-            if (T.Side != U.Side && T.HP > 0 && !T.Invincible(Tick) && Distance(U.Cell, T.Cell) <= Spec.Range)
-                Consider(T.Cell);
-        const bool CurseTarget = Curse && Cell >= 0;
-        if (Cell < 0 && Blast && Spec.CanDamageBuildings(Rules.Blast))
-            for (int32 I = 0; I < Tiles.Num(); ++I)
-                if (Tiles[I].IsEnemySkillBuilding(U.Side) && Distance(U.Cell, I) <= Spec.Range)
-                    Consider(I);
-        if (Cell >= 0)
-        {
-            Slot = CurseTarget ? Rules.Curse : Rules.Blast;
-            int32& ReadyTick = CurseTarget ? Cast.CurseReady : Cast.BlastReady;
-            ReadyTick = StartCooldown(U, Slot, CurseTarget ? Rules.CurseCooldown : Rules.BlastCooldown);
-        }
+        Slot = NecromancerAutoSlot(U, Order, Cell);
+        if (!Slot)
+            return false;
+        if (Slot == Rules.King)
+            Cast.KingReady = StartCooldown(U, Slot, Rules.KingCooldown);
+        else if (Slot == Rules.Blast)
+            Cast.BlastReady = StartCooldown(U, Slot, Rules.BlastCooldown);
+        else
+            Cast.CurseReady = StartCooldown(U, Slot, Rules.CurseCooldown);
     }
-    if (!Slot && Tick >= Cast.KingReady && Spec.AllowsCast(Rules.King, Stars, Order) &&
-        !HasLivingKing(U.Serial) && SummonCell(U.Side, U.Cell) >= 0)
-    {
-        Slot = Rules.King;
-        Cell = U.Cell;
-        Cast.KingReady = StartCooldown(U, Slot, Rules.KingCooldown);
-    }
-    if (!Slot)
-        return false;
     U.AimCell = Cast.Cell = Cell;
     U.PlaySkill(Slot, Tick);
     U.CastingUntil = Tick + Rules.CastTicks;
@@ -130,7 +162,7 @@ void FBattle::ReleasePoisonBlast(const FSoldier& U, int32 Center)
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
     const auto& Rules = Spec.Necromancer;
-    const float Damage = Spec.KnowledgeAt(U.Stars(Card)) * Rules.BlastMultiplier;
+    const FFixed Damage = Spec.KnowledgeAt(U.Stars(Card)) * Rules.BlastMultiplier;
     const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
     auto HitCell = [&](int32 Cell)
     {
@@ -140,8 +172,9 @@ void FBattle::ReleasePoisonBlast(const FSoldier& U, int32 Center)
             auto& T = Army[I];
             if (T.HP <= 0 || T.Side == U.Side || T.Invincible(Tick))
                 continue;
-            Strike(I, Damage, 0, nullptr, false, U.Cell, false, &Owner, EMageHit::PoisonBlast, EDamageKind::Untyped);
-            if (T.HP <= 0 || T.RevivedMs == Tick * BattleTime::Ms)
+            const auto Result = Strike(I, Damage, 0, nullptr, false, U.Cell, false, &Owner,
+                                       EMageHit::PoisonBlast, EDamageKind::Untyped);
+            if (T.HP <= 0 || Result.Revived)
                 continue;
             auto& Dot = T.SpellPoison;
             // Buff 104 refreshes without stacking or postponing the next pulse.
@@ -162,7 +195,7 @@ void FBattle::TickSpellPoison(FSoldier& U)
     if (Tick >= Dot.NextHit)
     {
         const auto Owner = Dot.Owner;
-        const float Damage = MaxHP(U) * Cards[Owner.Card].Spec(Owner.Form).Necromancer.PoisonFraction;
+        const FFixed Damage = MaxHP(U) * Cards[Owner.Card].Spec(Owner.Form).Necromancer.PoisonFraction;
         Dot.NextHit += BattleTime::Hz;
         if (U.Poison.Active(Tick))
             U.Poison.NextHit = Dot.NextHit;
@@ -234,6 +267,10 @@ void FBattle::SpawnSummons()
                 Fallen[Body].ReservedBy = INDEX_NONE;
             continue;
         }
+        FFallenUnit Soul{};
+        const bool Carry = Raise && Fallen[Body].Direct && Fallen[Body].Side == S.Side &&
+                           HasSet(S.Side, Equipment::SoulFerry);
+        if (Carry) Soul = Fallen[Body];
         int32 Tier = HandRules::Breakthrough;
         if (Raise)
         {
@@ -250,8 +287,14 @@ void FBattle::SpawnSummons()
         auto& Unit = Army.Last();
         if (!Raise)
             Unit.KingSummoner = S.Caster;
+        if (Carry)
+        {
+            Unit.Gear.Soul = Soul;
+            Unit.Gear.Soul.ReservedBy = INDEX_NONE;
+            Unit.Gear.SoulUntil = Tick + 8 * BattleTime::Hz;
+        }
         Unit.SummonedAt = Tick;
-        Unit.AI.Revived = Raise;
+        if (Raise) OnRevived(Unit);
         Unit.RevealHealth(Tick);
     }
     PendingSummons.Reset();

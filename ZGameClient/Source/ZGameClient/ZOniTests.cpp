@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -190,7 +191,7 @@ bool FZOniTest::RunTest(const FString&)
         TestTrue(TEXT("An immediate follow-up hit takes priority over the ritual"),
             Card.Sample(Caster, false, 0, Caster.MotionMs(G.Tick), 0).Strike);
         const auto& T = G.Army[1];
-        const float AfterHit = 100.f - (Card.Attack - .8f * G.Armor(T));
+        const FFixed AfterHit = 100.f - (Card.Attack - .8f * G.Armor(T));
         TestTrue(TEXT("Magic strike, one stack and star-gated curse"),
             T.HP == AfterHit && T.Yomi.Stacks == 1 && T.BlocksHeal(G.Tick) == (Stars == 3) &&
             G.BuffIcons(T).Contains(G.Buffs.Find(110)) == (Stars == 3) &&
@@ -209,7 +210,7 @@ bool FZOniTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("Unenchanted blink scales attack before defense and applies only curse"),
         G.Army[0].Cell == At + Distance && !G.Army[1].Yomi.Stacks &&
-        FMath::IsNearlyEqual(G.Army[1].HP, 500.f - (Card.AttackPower(3) * BaseRules.BlinkPower - G.Armor(G.Army[1])), .001f) &&
+        FixedNear(G.Army[1].HP, 500.f - (Card.AttackPower(3) * BaseRules.BlinkPower - G.Armor(G.Army[1])), .001f) &&
         G.Army[1].NoHealUntil == G.Tick + BaseRules.CurseTicks && G.Impacts.Last().MageHit == EMageHit::BlinkSlash);
     Advance(BaseRules.CurseTicks - 1);
     TestTrue(TEXT("Independent 110 lasts until its configured expiry"), G.Army[1].BlocksHeal(G.Tick));
@@ -230,18 +231,18 @@ bool FZOniTest::RunTest(const FString&)
     TestTrue(TEXT("Reapplying flame resets the lifetime but keeps the next pulse"),
         G.Army[1].Yomi.Until == G.Tick + BaseRules.YomiDuration && G.Army[1].Yomi.Next == FirstPulse);
     Advance(FirstPulse - G.Tick);
-    const float MagicArmor = G.Armor(G.Army[1]) * .8f;
-    const float Slash = Card.AttackPower(3) - MagicArmor;
-    const float Pulse = Card.AttackPower(3) * BaseRules.AttackPerStack;
-    const float AfterPulse = 5000.f - 2 * (Slash + Pulse);
-    TestEqual(TEXT("Refresh retains the original pulse clock and ignores armor"), G.Army[1].HP, AfterPulse, .001f);
+    const FFixed MagicArmor = G.Armor(G.Army[1]) * .8f;
+    const FFixed Slash = Card.AttackPower(3) - MagicArmor;
+    const FFixed Pulse = Card.AttackPower(3) * BaseRules.AttackPerStack;
+    const FFixed AfterPulse = 5000.f - 2 * (Slash + Pulse);
+    TestFixedEqual(*this, TEXT("Refresh retains the original pulse clock and ignores armor"), G.Army[1].HP, AfterPulse, .001f);
     for (int32 Stack = 2; Stack < BaseRules.MaxStacks; ++Stack)
         Swing();
-    const float Blast = BaseRules.MaxStacks * Card.AttackPower(3) * BaseRules.BlastAttackMul - MagicArmor;
-    const float AfterBlast = AfterPulse - (BaseRules.MaxStacks - 2) * Slash - Blast;
+    const FFixed Blast = BaseRules.MaxStacks * Card.AttackPower(3) * BaseRules.BlastAttackMul - MagicArmor;
+    const FFixed AfterBlast = AfterPulse - (BaseRules.MaxStacks - 2) * Slash - Blast;
     TestTrue(TEXT("Full stacks clear only fire, retaining the independent curse"),
-        FMath::IsNearlyEqual(G.Army[1].HP, AfterBlast, .002f) && G.Army[1].Yomi.Stacks == 0 && G.Army[1].BlocksHeal(G.Tick) &&
-        G.Impacts.Last().MageHit == EMageHit::YomiBlast && FMath::IsNearlyEqual(G.Impacts.Last().Amount, Blast, .001f) &&
+        FixedNear(G.Army[1].HP, AfterBlast, .002f) && G.Army[1].Yomi.Stacks == 0 && G.Army[1].BlocksHeal(G.Tick) &&
+        G.Impacts.Last().MageHit == EMageHit::YomiBlast && FixedNear(G.Impacts.Last().Amount, Blast, .001f) &&
         G.Impacts.Last().ContactMs() == G.Impacts.Last(1).ContactMs());
     Swing();
     G.Army[0].HP = 0;
@@ -250,7 +251,7 @@ bool FZOniTest::RunTest(const FString&)
     G.Step();
     const int32 Pulses = BaseRules.YomiDuration / BattleTime::Hz;
     TestTrue(TEXT("Fire survives owner removal and expires on schedule"), G.Army.Num() == 1 &&
-        FMath::IsNearlyEqual(G.Army[0].HP, AfterBlast - Slash - Pulses * Pulse, .002f) && !G.Army[0].Yomi.Stacks &&
+        FixedNear(G.Army[0].HP, AfterBlast - Slash - Pulses * Pulse, .002f) && !G.Army[0].Yomi.Stacks &&
         G.Army[0].NoHealUntil == G.Tick - BaseRules.YomiDuration % BattleTime::Hz + BaseRules.CurseTicks);
 
     Reset(1, 5);
@@ -261,7 +262,7 @@ bool FZOniTest::RunTest(const FString&)
     G.Army[3].Ward = {100, 100, 500};
     G.Step();
     Swing();
-    const float AfterCleave = 500.f - (Card.Attack - MagicArmor);
+    const FFixed AfterCleave = 500.f - (Card.Attack - MagicArmor);
     TestTrue(TEXT("Cleave hits every local enemy exactly once, wards prevent stacks"),
         G.Army[0].Oni.Cleaved && G.Army[1].HP == AfterCleave && G.Army[2].HP == AfterCleave &&
         G.Army[3].HP == 500 && !G.Army[3].Yomi.Stacks &&
@@ -292,9 +293,9 @@ bool FZOniTest::RunTest(const FString&)
     TestTrue(TEXT("Blink reindexes, releases the old reservation and makes a single magic slash"),
         !G.Army[0].Oni.Cleaved && G.Army[0].Cell == At + 2 && G.Army[0].Next == INDEX_NONE && G.Army[0].Progress == 0 &&
         G.Tiles[At + 2].Side == 1 && !G.Tiles[At].Count[0] && !G.Tiles[At + 1].Count[0] &&
-        FMath::IsNearlyEqual(G.Army[1].HP, 500.f - (Card.AttackPower(2) * BaseRules.BlinkPower - MagicArmor), .001f) &&
+        FixedNear(G.Army[1].HP, 500.f - (Card.AttackPower(2) * BaseRules.BlinkPower - MagicArmor), .001f) &&
         G.Army[1].Yomi.Stacks == 1 && G.Army[0].Oni.BlinkReady == G.Tick + BaseRules.BlinkCD);
-    TestEqual(TEXT("Blink's strike multiplier does not scale the flame"), G.Army[1].Yomi.Damage,
+    TestFixedEqual(*this, TEXT("Blink's strike multiplier does not scale the flame"), G.Army[1].Yomi.Damage,
         Card.AttackPower(2) * BaseRules.AttackPerStack, .001f);
     G.Step();
     View.Advance(G, Centers);
@@ -322,7 +323,7 @@ bool FZOniTest::RunTest(const FString&)
     if (!TestEqual(TEXT("Test cell has six neighbours"), G.Tiles[At].Adjacent.Num(), 6))
         return false;
     // Keep indices stable even for a table that deals 100% of maximum health.
-    const float InitialHP = G.Cards[Guard].MaxHP(0) + (DamageFraction >= 1 ? 1.f : 0.f);
+    const FFixed InitialHP = G.Cards[Guard].MaxHP(0) + (DamageFraction >= 1 ? 1.f : 0.f);
     for (int32 I = 0; I < 6; ++I)
         Spawn(Guard, I % 2, G.Tiles[At].Adjacent[I] - At).HP = InitialHP;
     Spawn(Guard, 1, 1).ShieldUntil = 80;
@@ -332,9 +333,9 @@ bool FZOniTest::RunTest(const FString&)
     TestTrue(TEXT("Default awakening respects the configured radius, one hit per eligible neighbour"),
         G.Army[0].Oni.Stacks(G.Tick) == Neighbours && G.Impacts.Num() == Neighbours && G.Army[0].HP == G.MaxHP(G.Army[0]) &&
         G.Army[7].HP == G.MaxHP(G.Army[7]) && G.Army[8].HP == G.MaxHP(G.Army[8]));
-    auto MaskDamage = [&](const FSoldier& Target) { return FMath::Max(1.f, G.MaxHP(Target) * DamageFraction); };
+    auto MaskDamage = [&](const FSoldier& Target) { return FMath::Max(FFixed(1), G.MaxHP(Target) * DamageFraction); };
     for (int32 I = 1; I <= 6; ++I)
-        TestEqual(TEXT("Both sides take the configured fraction of max HP"), G.Army[I].HP,
+        TestFixedEqual(*this, TEXT("Both sides take the configured fraction of max HP"), G.Army[I].HP,
             InitialHP - (MaskRules.MaskRadius ? MaskDamage(G.Army[I]) : 0.f), .001f);
 
     Reset(4, 6, true);
@@ -345,13 +346,13 @@ bool FZOniTest::RunTest(const FString&)
 
     Reset(4, 6, true);
     G.Army[0].HP = 200;
-    const float BaseAttack = G.EffectiveAttack(G.Army[0]);
+    const FFixed BaseAttack = G.EffectiveAttack(G.Army[0]);
     Spawn(Guard, 0).HP = InitialHP;
     // Keep the enemy alive for the follow-up and distinguish current HP from max HP.
     Spawn(Guard, 1).HP = 500;
     Spawn(Guard, 1).Ward = {500, 500, 500};
     Spawn(Guard, 1, 2);
-    const float HP = G.MaxHP(G.Army[1]);
+    const FFixed HP = G.MaxHP(G.Army[1]);
     G.Step();
     auto& General = G.Army[0];
     constexpr int32 Contacts = 3;
@@ -360,39 +361,39 @@ bool FZOniTest::RunTest(const FString&)
         General.Oni.Stacks(G.Tick) == Contacts && General.Oni.MaskReady == Ready && General.Oni.MaskUntil == G.Tick + MaskTicks &&
         General.HP == 200 && !General.Oni.BladeActive(G.Tick) && G.Army[3].HP == HP && G.Army[4].HP == HP &&
         G.BuffIcons(General).Contains(G.Buffs.Find(112)));
-    TestEqual(TEXT("Awakening damages allies"), G.Army[1].HP, InitialHP - MaskDamage(G.Army[1]), .001f);
-    TestEqual(TEXT("Awakening uses enemy max HP"), G.Army[2].HP, 500.f - MaskDamage(G.Army[2]), .001f);
-    const float BoostedAttack = BaseAttack * (1 + Contacts * MaskRules.AttackBonus);
-    TestEqual(TEXT("Mask raises attack per target"), G.EffectiveAttack(General), BoostedAttack, .001f);
-    TestEqual(TEXT("Mask leaves attack speed alone"), G.AttackRate(General), 1.f);
-    TestEqual(TEXT("Move speed per target"), G.MoveRate(General), 1 + Contacts * MaskRules.Move, .001f);
+    TestFixedEqual(*this, TEXT("Awakening damages allies"), G.Army[1].HP, InitialHP - MaskDamage(G.Army[1]), .001f);
+    TestFixedEqual(*this, TEXT("Awakening uses enemy max HP"), G.Army[2].HP, 500.f - MaskDamage(G.Army[2]), .001f);
+    const FFixed BoostedAttack = BaseAttack * (1 + Contacts * MaskRules.AttackBonus);
+    TestFixedEqual(*this, TEXT("Mask raises attack per target"), G.EffectiveAttack(General), BoostedAttack, .001f);
+    TestFixedEqual(*this, TEXT("Mask leaves attack speed alone"), G.AttackRate(General), 1.f);
+    TestFixedEqual(*this, TEXT("Move speed per target"), G.MoveRate(General), 1 + Contacts * MaskRules.Move, .001f);
     General.Oni.BladeUntil = G.Tick + MaskRules.BladeDuration;
     Card.AdvancedSpec.Oni.Chance = 1;
-    const float BeforeHit = G.Army[2].HP;
+    const FFixed BeforeHit = G.Army[2].HP;
     Swing();
-    const float Lost = BeforeHit - G.Army[2].HP;
+    const FFixed Lost = BeforeHit - G.Army[2].HP;
     TestTrue(TEXT("Drain only actual HP and extend enemy flame"), Lost > 0 &&
-        FMath::IsNearlyEqual(General.HP, 200.f + Lost * Contacts * MaskRules.Drain, .001f) &&
+        FixedNear(General.HP, 200.f + Lost * Contacts * MaskRules.Drain, .001f) &&
         G.Army[2].Yomi.Until == G.Tick + MaskRules.YomiDuration + Contacts * MaskRules.ExtraTicks && !G.Army[3].Yomi.Stacks);
-    TestEqual(TEXT("Cleave snapshots the mask-boosted attack"), G.Army[2].Yomi.Damage,
+    TestFixedEqual(*this, TEXT("Cleave snapshots the mask-boosted attack"), G.Army[2].Yomi.Damage,
         BoostedAttack * MaskRules.AttackPerStack, .001f);
     // A second swing can lock movement on the expiry tick. Measure the buff without attack recovery.
     General.Cooldown = 30;
     General.AI.NextDecision = General.Oni.MaskUntil + 1;
     Advance(General.Oni.MaskUntil - G.Tick - 1);
-    TestEqual(TEXT("Attack remains boosted one tick before mask expiry"), G.EffectiveAttack(G.Army[0]), BoostedAttack, .001f);
+    TestFixedEqual(*this, TEXT("Attack remains boosted one tick before mask expiry"), G.EffectiveAttack(G.Army[0]), BoostedAttack, .001f);
     G.Step();
     const auto& AfterMask = G.Army[0];
     TestTrue(TEXT("Mask expires independently of cooldown"), !AfterMask.Oni.Stacks(G.Tick) && AfterMask.Oni.MaskReady == Ready);
-    TestEqual(TEXT("Mask expiry restores base attack"), G.EffectiveAttack(AfterMask), BaseAttack, .001f);
-    TestEqual(TEXT("Mask expiry restores move speed"), G.MoveRate(AfterMask), 1.f, .001f);
+    TestFixedEqual(*this, TEXT("Mask expiry restores base attack"), G.EffectiveAttack(AfterMask), BaseAttack, .001f);
+    TestFixedEqual(*this, TEXT("Mask expiry restores move speed"), G.MoveRate(AfterMask), 1.f, .001f);
 
     Reset(4, 2, true);
     G.Army[0].Oni.Hits = 2;
     G.Army[0].Oni.MaskUntil = 100;
     Spawn(Guard, 1, 2).HP = 500;
     G.Step();
-    TestEqual(TEXT("Blink scales the mask-boosted attack before armor"), G.Army[1].HP,
+    TestFixedEqual(*this, TEXT("Blink scales the mask-boosted attack before armor"), G.Army[1].HP,
         500.f - (BaseAttack * (1 + 2 * MaskRules.AttackBonus) * MaskRules.BlinkPower - 10), .001f);
 
     Reset(4, 4, true);
@@ -433,14 +434,14 @@ bool FZOniTest::RunTest(const FString&)
         return false;
     Spawn(Guard, 1).HP = 5000;
     Swing(1);
-    const float ClonePower = Card.AttackPower(4) * BaseRules.CloneAttack;
+    const FFixed ClonePower = Card.AttackPower(4) * BaseRules.CloneAttack;
     TestTrue(TEXT("A clone's critical strike applies its own reduced attack without the critical multiplier"),
         G.Army[3].Yomi.Owner.Serial == G.Army[1].Serial && G.Army[3].Yomi.Stacks == 1 &&
-        FMath::IsNearlyEqual(G.Army[3].Yomi.Damage, ClonePower * BaseRules.AttackPerStack, .001f));
+        FixedNear(G.Army[3].Yomi.Damage, ClonePower * BaseRules.AttackPerStack, .001f));
     G.Army[3].Yomi.Stacks = BaseRules.MaxStacks - 1;
     Swing(1);
     TestTrue(TEXT("The blast uses the clone's attack before magic defense, excluding the critical multiplier"),
-        !G.Impacts.IsEmpty() && G.Impacts.Last().MageHit == EMageHit::YomiBlast && FMath::IsNearlyEqual(G.Impacts.Last().Amount,
+        !G.Impacts.IsEmpty() && G.Impacts.Last().MageHit == EMageHit::YomiBlast && FixedNear(G.Impacts.Last().Amount,
             ClonePower * BaseRules.MaxStacks * BaseRules.BlastAttackMul - MagicArmor, .001f));
 
     Reset(4, 4);
@@ -472,11 +473,29 @@ bool FZOniTest::RunTest(const FString&)
     Reset(4, 0, true);
     Spawn(Guard, 1, 2).HP = 2000;
     G.Programs[0].Reset();
+    G.Step();
+    TestTrue(TEXT("Out of awakening range, four-star split precedes blink and blade"),
+        G.Army.Num() == 4 && G.Army[0].Oni.SplitReady > 0 && !G.Army[0].Oni.BlinkReady &&
+        !G.Army[0].Oni.BladeReady && !G.Army[0].Oni.MaskReady);
+    Advance(BattleTime::DecisionPeriod);
+    TestTrue(TEXT("Two-star blink precedes the innate enchantment"),
+        G.Army[0].Cell == At + 2 && G.Army[0].Oni.BlinkReady > 0 && !G.Army[0].Oni.BladeReady);
+
+    Reset(4, 0, true);
+    Spawn(Guard, 1).HP = 2000;
+    G.Step();
+    TestTrue(TEXT("Awakening precedes split when an enemy is in range"),
+        G.Army[0].Oni.MaskReady > 0 && !G.Army[0].Oni.SplitReady && G.Army.Num() == 2);
+
+    Reset(4, 0, true);
+    G.ReplayRules = EReplayRules::Hand119Building58;
+    Spawn(Guard, 1, 2).HP = 2000;
+    G.Programs[0].Reset();
     Advance(3);
-    TestTrue(TEXT("Default AI enchants before blink"), G.Army[0].Oni.BladeActive(G.Tick) && G.Army[0].Cell == At + 2 &&
+    TestTrue(TEXT("Earlier recordings enchant before blink"), G.Army[0].Oni.BladeActive(G.Tick) && G.Army[0].Cell == At + 2 &&
              G.Army[1].Yomi.Stacks == 1);
     Advance(16);
-    TestTrue(TEXT("Default general awakens and splits after landing"), G.Army[0].Oni.Stacks(G.Tick) == 1 &&
+    TestTrue(TEXT("Earlier recordings awaken and split after landing"), G.Army[0].Oni.Stacks(G.Tick) == 1 &&
              G.Army.Num() == 4 && G.Army[2].Oni.BladeActive(G.Tick) && !G.Army[2].Oni.Hits);
     return true;
 }
@@ -818,7 +837,7 @@ void AZBattleHUD::CheckOniFX()
         }
         if (Frame == 39 && Demo == EOniDemo::Curse)
         {
-            const float Before = Game.Army[1].HP, Control = Game.Army[2].HP;
+            const FFixed Before = Game.Army[1].HP, Control = Game.Army[2].HP;
             if (!Game.Cast(1, 1).IsEmpty() || Game.Army[1].HP != Before || Game.Army[2].HP <= Control)
             {
                 UE_LOG(LogTemp, Error, TEXT("Oni curse comparison failed"));
@@ -826,7 +845,7 @@ void AZBattleHUD::CheckOniFX()
                 return;
             }
             UE_LOG(LogTemp, Display, TEXT("Oni healing: cursed %.1f -> %.1f, control %.1f -> %.1f"),
-                   Before, Game.Army[1].HP, Control, Game.Army[2].HP);
+                   double(Before), double(Game.Army[1].HP), double(Control), double(Game.Army[2].HP));
         }
         if (Frame >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
         {

@@ -244,6 +244,11 @@ try {
       actions.push('attack2');
     }
     for(const action of actions){
+      if (row.trait?.id===3072 && action!=='idle') {
+        clips[action]=[];
+        offsets.push([0,0]);
+        continue;
+      }
       const p=folder+'/'+action;
       const count=fs.existsSync(p)?fs.readdirSync(p).filter(f=>/^\d+\.png$/.test(f)).length:0;
       clips[action]=anim[action]?.durationMs??Array(count).fill(120);
@@ -267,7 +272,7 @@ try {
       if(finish && (!Number.isInteger(clip.hitTimeMs) || clip.hitTimeMs<0 ||
          clip.hitTimeMs>=durationMs.reduce((a,b)=>a+b,0)))throw Error('Invalid charge impact '+p);
       const track={action,slots,finish,durationMs,loop,spriteOffset,hitTimeMs:finish?clip.hitTimeMs:undefined};
-      if((row.id===2004 && slots.includes(4)) || ([2007,2010].includes(row.id) && slots.includes(5)))
+      if((row.id===2004 && slots.includes(4)) || ([2007,2010,2012].includes(row.id) && slots.includes(5)))
         track.releaseMs=clip.releaseTimeMs;
       if(row.id===MAGE_CAREER && slots.includes(5)){
         track.fireballRelease=fireballReleaseIndex(dir);
@@ -406,7 +411,15 @@ try {
     if(!r.battleUnit)throw Error(r.name+' 缺少战斗单位目录');
     const u=unitConfigOf(r,book.skills);
     const describe=ref=>skills.skillView(ref,book);
-    let reapChance,reapRadius;
+    let reapChance,reapRadius,judgment;
+    if(r.trait?.id===3072){
+      const trait=book.skills.get(r.trait.id);
+      const [radius,first,interval,windup]=trait?.params??[];
+      if(![radius,first,interval,windup].every(v=>Number.isInteger(v)&&v>0&&v<=180) ||
+         trait.scope!==radius+1 || !trait.target.includes(6) || windup>=interval || r.moveSpeed!==0 || r.adv.moveSpeed!==0 || r.job!==10)
+        throw Error('生命审判 3072 需要有效半径、首轮延时、间隔、预警和静止的规则系单位');
+      judgment={radius,first,interval,windup};
+    }
     if(r.trait?.id===3057){
       const [percent,radius]=book.skills.get(r.trait.id)?.params??[];
       if(!Number.isFinite(percent) || percent<0 || percent>100)
@@ -417,7 +430,7 @@ try {
       reapRadius=radius;
     }
     return {...u,id:r.id,neutral:true,advName:r.advName,advStats:r.adv,scale:r.scale,advScale:r.advScale,
-      raceName:info.RACE_NAMES[r.race],jobName:info.JOB_NAMES[r.job],bio:r.bio,reapChance,reapRadius,
+      raceName:info.RACE_NAMES[r.race],jobName:info.JOB_NAMES[r.job],bio:r.bio,reapChance,reapRadius,judgment,
       traits:[r.trait,r.advTrait].map(describe),starSkills:r.skills.map(describe),
       attackType:r.attackType,critChance:r.crit/100,defense:r.def,flying:r.flying,corpse:r.corpse,
       buildingHp:BuildingTable.hp('barracks',r.id,u.rarity),campDuration:r.campDuration,...readClips(r.battleUnit,r,u)};
@@ -442,7 +455,11 @@ try {
     }
     Object.assign(rule,{frameCount,fps});
   }
-  const buffs=Array.from(book.buffs.values(),({id,name,sprite})=>({id,name,sprite}));
+  // Equipment tooltips resolve the buff's own parameters without a troop skill.
+  const buffs=Array.from(book.buffs.values(),buff=>({
+    id:buff.id,name:buff.name,sprite:buff.sprite,
+    detail:[105,122].includes(buff.id) ? skills.buffDescription(buff,book) : undefined
+  }));
   const maps=load('battle/MapInfo').decodeMapInfo(bin('MapInfo')).map(m=>({...m,
     horizontal:false,cap:0,cells:terrain.maps.find(t=>t.mapId===m.id)?.cells??[]}));
   maps.push(...require('./landscape_maps.cjs'));

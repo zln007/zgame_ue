@@ -62,13 +62,27 @@ bool FAngelRules::Load(const FRow& Row, bool Advanced)
     return Spells.Num() == (Advanced ? 5 : 4);
 }
 
+int32 FBattle::AngelCooldown(const FSoldier& U, const FAngelSpell& Spell) const
+{
+    if (!Spell.Resurrection()) return Spell.Cooldown;
+    const int32 Discount = BattleTime::FromSeconds(Passive(U.Side, Equipment::EEffect::RevivalCrown));
+    return Discount > 0 ? FMath::Max(BattleTime::Hz, Spell.Cooldown - Discount) : Spell.Cooldown;
+}
+
 void FBattle::AngelTargets(const FSoldier& U, const FAngelSpell& Spell, FAIAbility& Out) const
 {
     if (Spell.Resurrection())
     {
+        const bool Grace = HasSet(U.Side, Equipment::AngelGrace);
         for (const auto& F : Fallen)
-            if (F.Side == U.Side && F.ReservedBy < 0 && Distance(U.Cell, F.Cell) <= Spell.Range)
+            if (F.Side == U.Side && F.ReservedBy < 0 &&
+                (Distance(U.Cell, F.Cell) <= Spell.Range || (Grace && Cards[F.Card].Id == 1004)))
                 Out.Cells.AddUnique(F.Cell);
+        if (HasSet(U.Side, Equipment::SoulFerry))
+            for (const auto& T : Army)
+                if (T.Side == U.Side && T.HP > 0 && T.Gear.CarryingSoul(Tick) &&
+                    T.Gear.Soul.ReservedBy < 0 && Distance(U.Cell, T.Cell) <= Spell.Range)
+                    Out.Cells.AddUnique(T.Cell);
         // An explicit unit selector may refer to a living soldier on the target cell.
         for (int32 Cell : Out.Cells)
             for (int32 I : Tiles[Cell].Occupants)
@@ -115,7 +129,8 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
     {
         if (!Spec.AllowsCast(S.Slot, Stars, Order) || Tick < Cast.ReadyAt[S.Slot])
             continue;
-        FAIAbility Options{S.Slot, 0, S.Cooldown, S.Range, S.Resurrection() || S.Slot == FAngelSpell::Light};
+        const int32 Cooldown = AngelCooldown(U, S);
+        FAIAbility Options{S.Slot, 0, Cooldown, S.Range, S.Resurrection() || S.Slot == FAngelSpell::Light};
         AngelTargets(U, S, Options);
         const auto& Want = Order.Target;
         int32 Cell = INDEX_NONE, Target = INDEX_NONE;
@@ -131,25 +146,17 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
             }
             if (Cell < 0)
                 continue;
-            if (S.Resurrection())
-                for (auto& F : Fallen)
-                    if (F.Side == U.Side && F.Cell == Cell && F.ReservedBy < 0)
-                    {
-                        F.ReservedBy = U.Serial;
-                        if (S.Slot == FAngelSpell::Revive)
-                            break;
-                    }
         }
         else
         {
-            float Lowest = MAX_flt;
+            FFixed Lowest = FFixed::FromRaw(FFixed::Limit);
             for (int32 I : Options.Eligible)
             {
                 const auto& T = Army[I];
                 if (Directed && ((Want.Kind == EAITarget::Unit && T.Serial != Want.Id) ||
                     (Want.Kind == EAITarget::Cell && T.Cell != Want.Cell)))
                     continue;
-                const float Ratio = T.HP / MaxHP(T);
+                const FFixed Ratio = T.HP / MaxHP(T);
                 const int32 D = Distance(U.Cell, T.Cell);
                 if (Cell < 0 || Ratio < Lowest || (Ratio == Lowest &&
                     (D < Distance(U.Cell, Cell) || (D == Distance(U.Cell, Cell) && T.Serial < Target))))
@@ -162,11 +169,37 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
             if (Target < 0)
                 continue;
         }
+        if (BlockedByContract(U, S.Slot, Cooldown, Cast.ReadyAt[S.Slot])) return false;
+        if (S.Resurrection())
+        {
+            // Reserve the extra priests separately: they never consume the ordinary single-target revival.
+            if (HasSet(U.Side, Equipment::AngelGrace))
+                for (auto& F : Fallen)
+                    if (F.Side == U.Side && F.ReservedBy < 0 && Cards[F.Card].Id == 1004)
+                        F.ReservedBy = U.Serial;
+            bool Reserved = false;
+            if (HasSet(U.Side, Equipment::SoulFerry))
+                for (auto& T : Army)
+                    if (T.Side == U.Side && T.Cell == Cell && T.HP > 0 && T.Gear.CarryingSoul(Tick) &&
+                        T.Gear.Soul.ReservedBy < 0)
+                    {
+                        T.Gear.Soul.ReservedBy = U.Serial;
+                        Reserved = true;
+                        if (S.Slot == FAngelSpell::Revive) break;
+                    }
+            if ((!Reserved || S.Slot == FAngelSpell::Mass) && Distance(U.Cell, Cell) <= S.Range)
+                for (auto& F : Fallen)
+                    if (F.Side == U.Side && F.Cell == Cell && F.ReservedBy < 0)
+                    {
+                        F.ReservedBy = U.Serial;
+                        if (S.Slot == FAngelSpell::Revive) break;
+                    }
+        }
         Cast.Slot = S.Slot;
         Cast.Start = Tick;
         Cast.Cell = U.AimCell = Cell;
         Cast.Target = Target;
-        Cast.ReadyAt[S.Slot] = StartCooldown(U, S.Slot, S.Cooldown);
+        Cast.ReadyAt[S.Slot] = StartCooldown(U, S.Slot, Cooldown);
         U.PlaySkill(S.Slot, Tick);
         return true;
     }
@@ -188,6 +221,7 @@ void FBattle::ReleaseAngelCast(FSoldier& U)
             if (T.Serial == Cast.Target && T.Side == U.Side && T.HP > 0 && !T.Invincible(Tick))
             {
                 T.ShieldUntil = Tick + S->Duration;
+                Heal(T, Passive(U.Side, Equipment::EEffect::WingAegis));
                 break;
             }
     }
@@ -198,6 +232,13 @@ void FBattle::ReleaseAngelCast(FSoldier& U)
     }
     else
         PendingRevives.Add(U.Serial);
+}
+
+void FBattle::ReleaseSoulReservations(int32 Serial)
+{
+    for (auto& T : Army)
+        if (T.Gear.Soul.ReservedBy == Serial)
+            T.Gear.Soul.ReservedBy = INDEX_NONE;
 }
 
 void FBattle::ResolveAngels()
@@ -212,6 +253,7 @@ void FBattle::ResolveAngels()
         const int32 Age = Tick - Cast.Start;
         if (U.HP <= 0 || (Age == Rules.ReleaseTicks && U.Frost.Frozen(Tick)))
         {
+            ReleaseSoulReservations(U.Serial);
             for (auto& F : Fallen)
                 if (F.ReservedBy == U.Serial)
                     F.ReservedBy = INDEX_NONE;
@@ -223,35 +265,108 @@ void FBattle::ResolveAngels()
     }
 }
 
+void FBattle::OnRevived(FSoldier& U)
+{
+    U.AI.Revived = true;
+    if (LegacyEquipment()) return;
+    const int32 Duration = BattleTime::FromSeconds(Passive(U.Side, Equipment::EEffect::FeatherRobe));
+    if (Duration > 0)
+        U.ShieldUntil = FMath::Max(U.ShieldUntil, Tick + Duration);
+}
+
 void FBattle::ReviveAllies(int32 Serial)
 {
     // Place may reallocate Army. Only stable IDs and value copies cross this point.
-    Fallen.RemoveAll([&](FFallenUnit& F)
+    auto Restore = [&](const FFallenUnit& F, int32 At)
     {
-        if (F.ReservedBy != Serial)
-            return false;
-        F.ReservedBy = INDEX_NONE;
+        Place(F.Side, At, F.Card, F.Home, F.Form, F.HandStars);
+        auto& Soldier = Army.Last();
+        Soldier.PossessedAt = F.PossessedAt;
+        Soldier.HP = MaxHP(Soldier);
+        OnRevived(Soldier);
+        if (LegacyEquipment())
+            FUnitGear::Grant(Soldier.Gear.Feather, Passive(F.Side, Equipment::EEffect::FeatherRobe), Tick, Tick + 3 * BattleTime::Hz);
+        else
+            FUnitGear::Grant(Soldier.Gear.Feather, Passive(F.Side, Equipment::EEffect::DawnBell), Tick,
+                             Tick + BattleTime::FromSeconds(Passive(F.Side, Equipment::EEffect::DawnBell, 1)));
+        if (!Revivals.ContainsByPredicate([&](const FReviveLight& L) { return L.Cell == At && L.Tick == Tick && L.Side == F.Side; }))
+            Revivals.Add({At, Tick, F.Side});
+        Soldier.RevealHealth(Tick);
+    };
+    // Exchange in the carrier's current cell, even if it is full. No death, new corpse or extra unit.
+    TArray<FFallenUnit, TInlineAllocator<5>> Souls;
+    for (auto& T : Army)
+        if (T.Gear.Soul.ReservedBy == Serial)
+        {
+            auto& Body = T.Gear.Soul;
+            Body.ReservedBy = INDEX_NONE;
+            if (!T.Gear.CarryingSoul(Tick) || T.Side != Body.Side || T.HP <= 0 ||
+                !Tiles[T.Cell].CanStand(T.Side, Cards[Body.Card].Flying, -1)) continue;
+            BreakLink(T);
+            Body.Cell = T.Cell;
+            Souls.Add(Body);
+            T.HP = 0;
+        }
+    if (!Souls.IsEmpty())
+    {
+        Army.RemoveAll([](const FSoldier& T) { return T.HP <= 0; });
+        IndexArmy();
+        for (const auto& Body : Souls) Restore(Body, Body.Cell);
+    }
+    auto Landing = [&](const FFallenUnit& F) -> int32
+    {
         if (F.Home >= 0)
         {
             int32 Alive = 0;
             for (const auto& T : Army)
                 Alive += T.Home == F.Home && T.HP > 0;
             if (Alive >= Cards[F.Card].Cap)
-                return false;
+                return INDEX_NONE;
         }
-        const int32 At = RaiseCell(F.Side, F);
+        return RaiseCell(F.Side, F);
+    };
+    int32 Side = INDEX_NONE, Origin = INDEX_NONE;
+    Fallen.RemoveAll([&](FFallenUnit& F)
+    {
+        if (F.ReservedBy != Serial) return false;
+        F.ReservedBy = INDEX_NONE;
+        const int32 At = Landing(F);
         if (At < 0)
             return false;
-        Place(F.Side, At, F.Card, F.Home, F.Form, F.HandStars);
-        auto& NewUnit = Army.Last();
-        NewUnit.PossessedAt = F.PossessedAt;
-        NewUnit.HP = MaxHP(NewUnit);
-        NewUnit.AI.Revived = true;
-        if (!Revivals.ContainsByPredicate([&](const FReviveLight& L) { return L.Cell == At && L.Tick == Tick && L.Side == F.Side; }))
-            Revivals.Add({At, Tick, F.Side});
-        NewUnit.RevealHealth(Tick);
+        Restore(F, At);
+        Side = F.Side;
+        Origin = F.Cell;
         return true;
     });
+    if (!HasSet(Side, Equipment::DawnHymn)) return;
+    // Only a successful ordinary release opens two other cells. Recheck camp capacity after each arrival.
+    int32 Previous = INDEX_NONE;
+    for (int32 Extra = 0; Extra < 2; ++Extra)
+    {
+        int32 Best = INDEX_NONE, BestDistance = MAX_int32, At = INDEX_NONE;
+        for (int32 I = 0; I < Fallen.Num(); ++I)
+        {
+            const auto& F = Fallen[I];
+            if (F.Side != Side || F.ReservedBy >= 0 || F.Cell == Origin || F.Cell == Previous) continue;
+            const int32 D = Distance(F.Cell, Castle[Side]);
+            if (Best >= 0)
+            {
+                const auto& Other = Fallen[Best];
+                if (D > BestDistance || (D == BestDistance && F.Cell > Other.Cell)) continue;
+                if (F.Cell == Other.Cell && (F.FallenAt < Other.FallenAt ||
+                    (F.FallenAt == Other.FallenAt && F.Serial >= Other.Serial))) continue;
+            }
+            const int32 Cell = Landing(F);
+            if (Cell < 0) continue;
+            Best = I;
+            BestDistance = D;
+            At = Cell;
+        }
+        if (Best < 0) break;
+        Previous = Fallen[Best].Cell;
+        Restore(Fallen[Best], At);
+        Fallen.RemoveAt(Best, 1, EAllowShrinking::No);
+    }
 }
 
 void FBattle::TickHolyFields()
@@ -270,7 +385,7 @@ void FBattle::TickHolyFields()
             if (T.HP <= 0)
                 continue;
             if (T.Side == Owner.Side)
-                Heal(T, Rules.Heal);
+                Heal(T, Rules.Heal + Passive(Owner.Side, Equipment::EEffect::GraceHarp));
             else if (Race(T) == 2)
                 Strike(I, Rules.Damage, 0, nullptr, false, Owner.Cell, false, &Owner, EMageHit::HolyLight);
         }

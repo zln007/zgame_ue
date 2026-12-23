@@ -10,10 +10,13 @@ inline FLinearColor PagodaTint(bool Advanced)
     return Advanced ? FLinearColor(.73f, .032f, 1.f) : FLinearColor(.43f, .075f, 1.f);
 }
 
+// Blade contact on the 256px plates, shared by the ripples, shaft and unit.
+inline float PagodaWaterline(bool Advanced) { return Advanced ? 173.f : 171.f; }
+
 inline FVector PagodaPool(FVector Head, FVector Up, float Size, bool Mirror, bool Advanced)
 {
-    return Head + (FVector::RightVector * ((Mirror ? 1 : -1) * (Advanced ? 10 : 7)) -
-                   Up * (Advanced ? 171 : 168)) * (Size / 256.);
+    return Head + (FVector::RightVector * ((Mirror ? 1 : -1) * (Advanced ? 6.f : 3.5f)) -
+                   Up * PagodaWaterline(Advanced)) * (Size / 256.);
 }
 
 struct FPagodaExit
@@ -25,7 +28,7 @@ struct FPagodaExit
     {
         const float Unit = Size / 256.f;
         const auto Pool = PagodaPool(Head, Up, Size, Mirror, Advanced);
-        return {Pool, Pool - Up * ((247 - (Advanced ? 171 : 168)) * Unit) -
+        return {Pool, Pool - Up * ((247 - PagodaWaterline(Advanced)) * Unit) -
                 FVector::ForwardVector * (38 * Unit), Unit};
     }
 
@@ -152,20 +155,20 @@ inline void DrawPagodaLight(FSurface& Light, FVector Head, FVector Up, float Siz
     const float Spawn = FMath::Clamp(float(ArrivalMs) / FPagodaSummon::DurationMs, 0.f, 1.f);
     const float Burst = FMath::SmoothStep(0.f, .18f, Spawn) * (1.f - FMath::SmoothStep(.24f, 1.f, Spawn));
     const FVector Pool = PagodaPool(Head, Up, Size, Mirror, Advanced);
-    const FVector Guard = Advanced ? At(136, 109) : At(134, 108);
+    const FVector Guard = Advanced ? At(135.5f, 120) : At(135, 119);
     Glow(Pool, 49, 14, Fire, .085f + .12f * Breath + .20f * Burst);
-    Glow(At(122, 198), 45, 28, Fire, .029f + .043f * Breath + .11f * Burst);
+    Glow(At(Advanced ? 125 : 121, 202), 45, 28, Fire, .029f + .043f * Breath + .11f * Burst);
 
     // Ripples travel out to the inner lip. Fade both ends to keep the cycle seamless.
     const auto Ripple = [&](float Life, float Power)
     {
-        const float Radius = 6 + 32 * Life;
+        const float Radius = 6 + 30 * Life;
         const float Fade = Alpha * Power * FMath::Square(FMath::Sin(PI * Life));
         const int32 Steps = Mobile ? 14 : 26;
         for (int32 J = 0; J <= Steps; ++J)
         {
             const float A = J * (2.f * PI / Steps);
-            const FVector R = X * FMath::Cos(A) + Y * (.24 * FMath::Sin(A));
+            const FVector R = X * FMath::Cos(A) + Y * (.17 * FMath::Sin(A));
             const auto Hue = FMath::Lerp(Fire, Pearl, .48f + .44f * FMath::Cos(2 * A + Phase));
             const int32 Index = Light.Add(Pool + R * (Radius - 3.5f), Fire.CopyWithNewOpacity(0));
             Light.Add(Pool + R * Radius, Hue.CopyWithNewOpacity(Fade));
@@ -218,7 +221,7 @@ inline void DrawPagodaLight(FSurface& Light, FVector Head, FVector Up, float Siz
     {
         const float Wave = 5 * Phase + Side * 1.3f;
         const float Flicker = .5f + .32f * FMath::Sin(Wave) + .18f * FMath::Cos(2 * Wave);
-        const FVector Lamp = At(119 + Side * 61, Advanced ? 196 : 194);
+        const FVector Lamp = Advanced ? At(125 + Side * 62, 197) : At(120.5f + Side * 58, 199);
         Glow(Lamp, 16, 17, Fire, .10f + .19f * Flicker + .20f * Burst);
         Glow(Lamp + Y * (4 * Flicker), 3.3f, 5 + 4 * Flicker, Pearl, .22f + .21f * Flicker);
 
@@ -235,7 +238,7 @@ inline void DrawPagodaLight(FSurface& Light, FVector Head, FVector Up, float Siz
         }
         if (Advanced)
         {
-            const FVector Eye = At(127.5f + Side * 8, 56.5f);
+            const FVector Eye = At(127.5f + Side * 8, 60.5f);
             Glow(Eye, 9, 4.5f, FLinearColor(1, .006f, .017f), .07f + .48f * Breath * Breath + .36f * Burst);
         }
     }
@@ -244,12 +247,12 @@ inline void DrawPagodaLight(FSurface& Light, FVector Head, FVector Up, float Siz
         const float F = FMath::Clamp((Cycle - .31f) / .31f, 0.f, 1.f);
         const float Shine = FMath::Square(FMath::Sin(PI * F));
         const float A = (F - .5f) * 3.2f;
-        const FVector P = At(127.5f + 16 * FMath::Sin(A), 26 + 14 * FMath::Cos(A));
+        const FVector P = At(127.5f + 17.5f * FMath::Sin(A), 27 + 18 * FMath::Cos(A));
         const FLinearColor Gold(1, .61f, .14f);
         Glow(P, 10, 10, Gold, .44f * Shine);
         Glow(P, 14, 1.5f, FLinearColor::White, .69f * Shine);
         Glow(P, 1.5f, 8, Gold, .62f * Shine);
-        Glow(At(127.5f, 40), 19, 7, Gold, .38f * Burst);
+        Glow(At(127.5f, 45), 19, 7, Gold, .38f * Burst);
     }
 }
 }

@@ -16,6 +16,16 @@ struct FGraveExit
     float Pixel;
     bool Zombie, King;
 
+    // The flame or mist and the recruit share the lip of the same painted opening.
+    static FIntPoint CryptLip(bool Advanced)
+    {
+        return Advanced ? FIntPoint(115, 192) : FIntPoint(117, 194);
+    }
+    static FIntPoint OssuaryLip(bool Advanced)
+    {
+        return Advanced ? FIntPoint(111, 228) : FIntPoint(115, 222);
+    }
+
     static FGraveExit At(FVector Head, FVector Up, float Canvas, bool Red, int32 Id, bool Advanced)
     {
         const bool Rot = Id == 2002;
@@ -24,8 +34,9 @@ struct FGraveExit
         {
             return Head + (FVector::RightVector * ((X - 128) * (Red ? -1 : 1)) - Up * Y) * Unit;
         };
-        const auto Lip = Rot ? AtPixel(Advanced ? 117 : 112, 218) : AtPixel(115, Advanced ? 199 : 197);
-        return {Lip, AtPixel(Rot ? 119 : 125, 247) - FVector::ForwardVector * (36 * Unit),
+        const auto Lip = Rot ? OssuaryLip(Advanced) : CryptLip(Advanced);
+        const float FrontX = Rot ? Lip.X : (Advanced ? 121.f : 119.f);
+        return {AtPixel(Lip.X, Lip.Y), AtPixel(FrontX, 247) - FVector::ForwardVector * (36 * Unit),
                 Unit, Rot, Rot && Advanced};
     }
     int32 ContactMs() const { return FCampMarch::ContactMs(Zombie ? 2002 : 2001); }

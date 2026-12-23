@@ -33,15 +33,15 @@ inline void DrawSeraphLight(FSurface& Light, FVector Head, FVector Up, float Siz
     // Twin reflections climb the upper rim and meet on the central ray.
     const float Phase = FMath::Frac(Time / 3.6f + Cell * .381966f);
     const float Breath = FMath::Square(FMath::Sin(PI * Phase));
-    const FVector Jewel = At(119, 117);
+    const FVector Jewel = At(118, 128);
     Glow(Jewel, 20, Ruby, .06f + .32f * Breath);
-    Star(At(116, 113), 4 + Breath * 4, .62f * Breath * Breath);
-    Glow(At(122, 44), 36, Gold, .08f + .22f * Breath);
+    Star(At(115, 124), 4 + Breath * 4, .62f * Breath * Breath);
+    Glow(At(120, 51), 36, Gold, .08f + .22f * Breath);
     const float Angle = 1.92f * FMath::SmoothStep(.04f, .69f, Phase);
     const float Shine = FMath::SmoothStep(.04f, .32f, Phase) * (1 - FMath::SmoothStep(.55f, .69f, Phase));
     for (int32 Side : {-1, 1})
-        Star(At(122 + Side * 23 * FMath::Cos(Angle - .35f), 49 - 23 * FMath::Sin(Angle - .35f)), 8, Shine);
-    Star(At(122, 27), 12, FMath::SmoothStep(.53f, .69f, Phase) * (1 - FMath::SmoothStep(.69f, .91f, Phase)));
+        Star(At(120 + Side * 24 * FMath::Cos(Angle - .35f), 51 - 24 * FMath::Sin(Angle - .35f)), 8, Shine);
+    Star(At(120, 27), 12, FMath::SmoothStep(.53f, .69f, Phase) * (1 - FMath::SmoothStep(.69f, .91f, Phase)));
 
     const float T = UpgradeAge >= 0 ? UpgradeAge / FBuildingImpact::Duration
                                    : float(ArrivalMs) / FMarchPose::SpawnDurationMs;
@@ -54,9 +54,9 @@ inline void DrawSeraphLight(FSurface& Light, FVector Head, FVector Up, float Siz
     // right transept is longer in the three-quarter view, before team mirroring.
     struct FWing { FVector2D Root, Bend, Tip; };
     static const FWing Wings[][2] = {
-        {{{91, 117}, {60, 102}, {78, 69}}, {{148, 117}, {179, 102}, {161, 69}}},
-        {{{92, 144}, {61, 157}, {28, 134}}, {{147, 144}, {186, 157}, {220, 133}}},
-        {{{91, 157}, {61, 173}, {79, 218}}, {{147, 157}, {177, 173}, {157, 218}}}
+        {{{95, 118}, {67, 103}, {83, 74}}, {{141, 118}, {169, 103}, {155, 74}}},
+        {{{94, 139}, {68, 153}, {34, 125}}, {{144, 139}, {171, 153}, {208, 124}}},
+        {{{94, 154}, {60, 172}, {78, 216}}, {{144, 154}, {176, 172}, {158, 216}}}
     };
     for (int32 Pair = 0; Pair < 3; ++Pair)
     {

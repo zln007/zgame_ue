@@ -20,11 +20,11 @@ Fill(0,0,1334,750,RGB(0x070512,.62f));
 Hit(-H.Origin.X/H.Ratio,-H.Origin.Y/H.Ratio,H.Screen.X/H.Ratio,H.Screen.Y/H.Ratio,A::EditAI,int32(E::Dismiss),0);
 auto Dialog=[&](const FString& Caption,float X,float Y,float Width,float Height)
 {
-    Surface(X,Y,Width,Height,RGB(0xd1a463),RGB(0x342b49),RGB(0x1e192e),9,1.5);
+    Board(X*Kx,Y*Kx,Width*Kx,Height*Kx);
     if (UI.Panel!=P::Rename)
         Hit(X*Kx,Y*Kx,Width*Kx,Height*Kx,A::None);
     Label(Caption,X+Width/2,Y+28,Width-106,20,Cream);
-    Fill(X+2,Y+55,Width-4,1,Rim);
+    Fill(X+12,Y+55,Width-24,1.5f,Hall::Brass);
     Cross(X+Width-27,Y+27,Cream);
     Tap(X+Width-50,Y+5,45,43,E::Dismiss,0);
 };

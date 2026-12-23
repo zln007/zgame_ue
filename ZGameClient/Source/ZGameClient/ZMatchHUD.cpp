@@ -6,7 +6,6 @@ using namespace ZGame;
 
 void AZBattleHUD::OpenMatchClock()
 {
-    HasReplay = FPaths::FileExists(FMatchTape::LastPath());
     Match = MakeShared<FMatchWorld>(Game);
     Match->World = GetWorld();
     Match->Handle = FWorldDelegates::OnWorldPreActorTick.AddSP(Match.ToSharedRef(), &FMatchWorld::Tick);
@@ -50,14 +49,18 @@ void AZBattleHUD::OpenMatchClock()
     }
     LobbyMap = MapIndex;
     LobbyState = MakeShared<FBattle>(Game);
+    Link->OnReceipt = [this](int32, int32, const FString& Reason)
+    {
+        if (!Reason.IsEmpty()) Message(Reason);
+    };
     Match->Link = Link;
     UE_LOG(LogTemp, Display, TEXT("ZGame direct %s port=%d"), Host ? TEXT("listening") : TEXT("connecting"), Port);
 }
 
-void AZBattleHUD::StartReplay()
+void AZBattleHUD::StartReplay(const FString& Path)
 {
     FMatchTape Tape;
-    if (!Tape.Load(FMatchTape::LastPath(), Game))
+    if (!Tape.Load(Path, Game))
     {
         UE_LOG(LogTemp, Warning, TEXT("ZGame replay missing, invalid or incompatible"));
         Message(TEXT("回放不存在、已损坏或规则版本不同"));
@@ -71,12 +74,37 @@ void AZBattleHUD::StartReplay()
         Message(TEXT("回放阵容或配置不匹配"));
         return;
     }
+    ReplayLibrary = ReplayHeld = false;
+    Recordings.Reset();
     ShowBattle();
+}
+
+void AZBattleHUD::ReplayRate()
+{
+    if (Watching()) Match->Rate = Paused || ReplayHeld || ScrubTick.IsSet() ? 0.f : Speed;
+}
+
+void AZBattleHUD::SeekReplay(int32 Tick)
+{
+    if (!Watching() || !Match->Seek(Game, Tick)) return;
+    CancelPointer();
+    ClearTip();
+    BattlePopup = EZAction::None;
+    Selected = SelectedSoldier = Inspect = Hovered = INDEX_NONE;
+    SpecialPoolShownAt = SpecialPoolExitAt = ResultShownAt = -1;
+    Match->Running = true;
+    Accumulator = 0;
+    Paused = false;
+    ReplayRate();
+    if (Table) Table->ResetReplayView(Game);
 }
 
 void AZBattleHUD::LeaveMatch()
 {
-    Match->Running = Match->Playback = false;
+    Match->Running = false;
+    Match->EndPlayback();
+    ReplayLibrary = ReplayHeld = false;
+    ScrubTick.Reset();
     Match->Link.Reset();
     Match->Error.Reset();
     if (LobbyState)
@@ -99,10 +127,8 @@ void AZBattleHUD::LeaveMatch()
 void AZBattleHUD::SendOrder(FMatchInput Input)
 {
     if (!InBattle || Watching() || Paused || Game.Winner != -2) return;
-    if (Online())
-        Match->Link->Input(Game, *Match, Input);
-    else
-        Match->Submit(Game, 0, Input);
+    const bool Sent = Online() ? Match->Link->Input(Game, *Match, Input) : Match->Submit(Game, 0, Input);
+    if (!Sent) Message(TEXT("操作未提交，请稍后重试"));
 }
 
 void AZBattleHUD::ObserveMatch(float Seconds)
@@ -111,7 +137,7 @@ void AZBattleHUD::ObserveMatch(float Seconds)
     // Screenshot fixtures deliberately override the timeline and may advance or reset Tick by hand.
     if (Match->Manual && InBattle)
     {
-        Match->Rate = Paused || GMPausesMatch() ? 0 : Speed;
+        Match->Rate = Paused || ReplayHeld || ScrubTick.IsSet() || GMPausesMatch() ? 0 : Speed;
         Match->SetTestTime(Accumulator);
         Match->Pump(Seconds);
     }
@@ -128,7 +154,7 @@ void AZBattleHUD::ObserveMatch(float Seconds)
         ShowBattle();
     if (!InBattle) return;
     Accumulator = Match->RenderTime();
-    if (Game.Winner == -2 || ResultShownAt >= 0) return;
+    if (Game.Winner == -2 || ResultShownAt >= 0 || (Online() && !Match->Link->Settled())) return;
     ResultShownAt = Clock;
     // A release from the last battle frame must not activate a result button.
     CancelPointer();
@@ -144,14 +170,9 @@ void AZBattleHUD::ObserveMatch(float Seconds)
             Wins += Game.Winner == 0;
             Save();
         }
-        // Avoid two writers when both peers share a machine. The host keeps the full two-sided tape.
-        if (MySide() == 0)
-        {
-            if (Match->Tape.Save(FMatchTape::LastPath()))
-                HasReplay = true;
-            else
-                Message(TEXT("回放保存失败"));
-        }
+        // Only the host writes a direct match, after the final acknowledgement.
+        if (MySide() == 0 && !Match->Tape.SaveHistory(FPaths::GetPath(FMatchTape::LastPath())))
+            Message(TEXT("录像保存失败，已保留上一局"));
     }
     if (GMPanel != EZGMPanel::Closed)
         HandleGM(EZAction::ToggleGM, 0);

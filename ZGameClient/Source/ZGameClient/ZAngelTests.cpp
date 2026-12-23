@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -60,8 +61,8 @@ bool FZAngelTest::RunTest(const FString&)
     TestTrue(TEXT("1018 at one star, no premature 3042 or 3041"),
              Add(1008, 0).HP == 520 && Card.Armor(1) == 3 && Card.Angel.Spells.Num() == 4);
     Reset(2);
-    TestEqual(TEXT("3042 enhanced spawn HP"), Add(1008, 0).HP, 624.f);
-    TestEqual(TEXT("3042 enhanced armor"), Card.Armor(2), 3.6f, .0001f);
+    TestFixedEqual(*this, TEXT("3042 enhanced spawn HP"), Add(1008, 0).HP, 624.f);
+    TestFixedEqual(*this, TEXT("3042 enhanced armor"), Card.Armor(2), 3.6f, .0001f);
     Reset(4);
     TestTrue(TEXT("Only breakthrough grants the sword"),
              Card.AdvancedSpec.Angel.Spells.Num() == 5 && Card.BattleForm(0, EUnitForm::Standard) == EUnitForm::Base);
@@ -116,8 +117,10 @@ bool FZAngelTest::RunTest(const FString&)
         Add(1008, 0);
         Through(Release);
         const int32 Slot = Stars == 4 ? 4 : 5;
+        const auto* Revive = Card.Angel.Spells.FindByPredicate([Slot](const FAngelSpell& Spell) { return Spell.Slot == Slot; });
         TestTrue(TEXT("Correct revive variant, slot and independent cooldown"),
-                 G.Army.Num() == 1 && G.Army[0].SkillSlot == Slot && G.Army[0].Angel.ReadyAt[Slot] == 2 + (Stars == 4 ? 10 : 8) * BattleTime::Hz);
+                 Revive && G.Army.Num() == 1 && G.Army[0].SkillSlot == Slot &&
+                 G.Army[0].Angel.ReadyAt[Slot] == 2 + Revive->Cooldown);
         G.Step();
         if (!TestTrue(TEXT("1018 returns one, 1036 returns every eligible ally"),
                       G.Army.Num() == (Stars == 4 ? 3 : 2) && G.Fallen.Num() == (Stars == 4 ? 0 : 1)))
@@ -202,8 +205,8 @@ bool FZAngelTest::RunTest(const FString&)
     Add(1008, 0, 0, true);
     Add(1001, 0, 1).HP = 20;
     Through(Release);
-    TestEqual(TEXT("Seraph enhanced HP"), G.Army[0].HP, 624.f);
-    TestEqual(TEXT("Seraph enhanced armor"), Card.AdvancedSpec.Armor(4), 3.6f, .0001f);
+    TestFixedEqual(*this, TEXT("Seraph enhanced HP"), G.Army[0].HP, 624.f);
+    TestFixedEqual(*this, TEXT("Seraph enhanced armor"), Card.AdvancedSpec.Armor(4), 3.6f, .0001f);
     TestEqual(TEXT("Seraph shield expires after five seconds"), G.Army[1].ShieldUntil, ShieldEnd);
     TestEqual(TEXT("Seraph shield gesture"), G.Army[0].SkillSlot, FAngelSpell::Shield);
     Reset(4);
@@ -211,7 +214,7 @@ bool FZAngelTest::RunTest(const FString&)
     Add(1008, 0, 0, true);
     Add(1001, 0, 1).HP = 20;
     Add(2002, 1, 1);
-    const float UndeadHP = G.Army[2].HP;
+    const FFixed UndeadHP = G.Army[2].HP;
     const float SeraphPulse = 50.f + Card.AdvancedSpec.Knowledge;
     Through(Release + BattleTime::Hz);
     TestTrue(TEXT("Seraph's field heals and damages on the same pulse"),
@@ -241,16 +244,16 @@ bool FZAngelTest::RunTest(const FString&)
     G.Army[0].Cooldown = 0;
     Through(1 + Card.Angel.CastTicks);
     const auto& Sword = Card.AdvancedSpec.Angel;
-    const float Power = Card.AdvancedSpec.AttackPower(4);
-    const float UndeadHit = Power * Sword.UndeadMul - G.Armor(G.Army[2]) * .8f;
-    const float LivingHit = Power - G.Armor(G.Army[1]) * .8f;
-    const float Total = LivingHit + UndeadHit + 2;
+    const FFixed Power = Card.AdvancedSpec.AttackPower(4);
+    const FFixed UndeadHit = Power * Sword.UndeadMul - G.Armor(G.Army[2]) * .8f;
+    const FFixed LivingHit = Power - G.Armor(G.Army[1]) * .8f;
+    const FFixed Total = LivingHit + UndeadHit + 2;
     TestTrue(TEXT("Same-cell magic, undead bonus, overkill, no allies or invincible victims"),
-             G.Army.Num() == 5 && FMath::IsNearlyEqual(G.Army[1].HP, G.MaxHP(G.Army[1]) - LivingHit, .001f) &&
-             FMath::IsNearlyEqual(G.Army[2].HP, 220 - UndeadHit, .001f) && G.Army[3].HP == 220 && G.Army[4].HP == G.MaxHP(G.Army[4]));
+             G.Army.Num() == 5 && FixedNear(G.Army[1].HP, G.MaxHP(G.Army[1]) - LivingHit, .001f) &&
+             FixedNear(G.Army[2].HP, 220 - UndeadHit, .001f) && G.Army[3].HP == 220 && G.Army[4].HP == G.MaxHP(G.Army[4]));
     TestTrue(TEXT("Lifesteal uses the configured fraction of actual total damage"),
-             FMath::IsNearlyEqual(G.Army[0].HP, 300 + Total * Sword.Lifesteal, .001f) &&
-             FMath::IsNearlyEqual(G.Reports[0][A].Damage, Total, .001f) &&
+             FixedNear(G.Army[0].HP, 300 + Total * Sword.Lifesteal, .001f) &&
+             FixedNear(G.Reports[0][A].Damage, Total, .001f) &&
              G.Army[0].Angel.Sword(Release + 20 * BattleTime::Hz - 1) && !G.Army[0].Angel.Sword(Release + 20 * BattleTime::Hz));
     TestTrue(TEXT("Field art enters, loops, exits, never overruns the atlas"),
              FAngelPaint::FieldFrame(0,8000) == 0 && FAngelPaint::FieldFrame(2000,6000) == 8 &&

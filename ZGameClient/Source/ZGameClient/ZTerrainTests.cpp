@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZCombatVisual.h"
@@ -38,7 +39,7 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     };
     auto Advance = [&](int32 End) { while (G.Tick < End && G.Winner == -2) G.Step(); };
     const int32 First = G.Tick + BattleTime::Hz;
-    const float HP = G.MaxHP(G.Army[0]);
+    const FFixed HP = G.MaxHP(G.Army[0]);
     TestTrue(TEXT("Burn icon before the first damage tick or health bar"), Has(101) && !G.Army[0].ShowHealth(G.Tick));
     G.Army[0].Next = Lava + 1;
     G.Army[0].Progress = .99f;
@@ -46,7 +47,7 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     TestTrue(TEXT("Adjacent lava retains the entry timer"), G.Army[0].Cell == Lava + 1 && G.Army[0].Burn.NextHit == First);
     G.Cards[Ground].Speed = 0;
     Advance(First - 1);
-    TestEqual(TEXT("No hit on the global second"), G.Army[0].HP, HP);
+    TestFixedEqual(*this, TEXT("No hit on the global second"), G.Army[0].HP, HP);
     G.Step();
     TestTrue(TEXT("One full interval deals unmitigated damage"), G.Army[0].HP == HP - 20 &&
              G.Impacts.Num() == 1 && G.Impacts[0].Terrain == 103 && G.Army[0].ShowHealth(First));
@@ -66,7 +67,7 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     TestTrue(TEXT("Standing ice overrides residual slow"), G.MoveRate(G.Army[0]) == .5f && Has(108));
     Advance(First + BattleTime::Hz + 1);
     TestTrue(TEXT("Poison uses max health alongside fixed burn damage"),
-             FMath::IsNearlyEqual(G.Army[0].HP, HP - 40 - HP * .08f, .001f));
+             FixedNear(G.Army[0].HP, HP - 40 - HP * .08f, .001f));
     Advance(First + 3 + 2 * BattleTime::Hz);
     TestTrue(TEXT("Chill, freeze, burn and poison are all represented"),
              Has(108) && Has(102) && Has(101) && Has(104) && G.BuffIcons(G.Army[0]).Num() == 4);

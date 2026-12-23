@@ -3,6 +3,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 
@@ -91,7 +92,7 @@ void AZBattleHUD::CheckInfectionFX()
                        !Game.Army[2].Poison.Active(Game.Tick))
                  : Bite ? (Game.Army.Num() != 3 || Game.Army[1].Infection.Active(Game.Tick) || !Game.Army[1].Diseased(Game.Tick))
                  : (Game.Army.Num() != 2 || Game.Army[0].Infection.Active(Game.Tick) ||
-                    !FMath::IsNearlyEqual(Game.Army[0].HP, Game.MaxHP(Game.Army[0]) - 4 *
+                    !FixedNear(Game.Army[0].HP, Game.MaxHP(Game.Army[0]) - 4 *
                         Game.Cards.FindByPredicate([](const FCard& C) { return C.Id == 2002; })->Zombie.Damage(Game.MaxHP(Game.Army[0])), .001f) ||
                     Game.Army[1].HP != Game.MaxHP(Game.Army[1])))
             UE_LOG(LogTemp, Error, TEXT("Infection preview expiry or damage mismatch"));
@@ -147,36 +148,36 @@ bool FZZombieTest::RunTest(const FString&)
         Reset(Stars);
         Add(Z, 0).Cooldown = 0;
         Add(Man, 1).Cooldown = 0;
-        const float Life = G.MaxHP(G.Army[0]);
-        const float VictimLife = G.MaxHP(G.Army[1]);
-        const float AfterBite = VictimLife - FMath::Max(1.f, G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1]));
-        const float Pulse = Rules.Damage(VictimLife);
+        const FFixed Life = G.MaxHP(G.Army[0]);
+        const FFixed VictimLife = G.MaxHP(G.Army[1]);
+        const FFixed AfterBite = VictimLife - FMath::Max(FFixed(1), G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1]));
+        const FFixed Pulse = Rules.Damage(VictimLife);
         const bool Disease = Stars >= Rules.DiseaseSlot;
-        const float Attack = G.EffectiveAttack(G.Army[1]) * (Disease ? Rules.AttackMul : 1);
-        TestEqual(TEXT("1001 applies once"), G.Army[0].HP, Life, .001f);
+        const FFixed Attack = G.EffectiveAttack(G.Army[1]) * (Disease ? Rules.AttackMul : 1);
+        TestFixedEqual(*this, TEXT("1001 applies once"), G.Army[0].HP, Life, .001f);
         G.Step();
         const auto& Target = G.Army[1];
-        TestEqual(TEXT("1004 and 1061 affect retaliation"), G.Army[0].HP, Life - FMath::Max(1.f, Attack - G.Armor(G.Army[0])), .001f);
+        TestFixedEqual(*this, TEXT("1004 and 1061 affect retaliation"), G.Army[0].HP, Life - FMath::Max(FFixed(1), Attack - G.Armor(G.Army[0])), .001f);
         TestTrue(TEXT("1021 at every star and 1061 from three stars"),
             Target.HP == AfterBite && Target.Infection.Until == 1 + Rules.InfectTicks && Target.Diseased(1) == Disease &&
             G.BuffIcons(Target).Contains(&G.Buffs[105]) && G.BuffIcons(Target).Contains(&G.Buffs[107]) == Disease);
         G.Army[0].HP = 190;
         G.Army[0].Cooldown = G.Army[1].Cooldown = 30;
         Through(Second);
-        const float Regen = Rules.Regeneration(Stars, Life);
-        TestEqual(TEXT("1062 first full second"), G.Army[0].HP, FMath::Min(Life, 190.f + Regen), .001f);
-        TestEqual(TEXT("No early pulse"), Target.HP, AfterBite);
+        const FFixed Regen = Rules.Regeneration(Stars, Life);
+        TestFixedEqual(*this, TEXT("1062 first full second"), G.Army[0].HP, FMath::Min(Life, 190.f + Regen), .001f);
+        TestFixedEqual(*this, TEXT("No early pulse"), Target.HP, AfterBite);
         Through(1 + Second);
-        TestEqual(TEXT("105 ignores armor"), Target.HP, AfterBite - Pulse, .001f);
+        TestFixedEqual(*this, TEXT("105 ignores armor"), Target.HP, AfterBite - Pulse, .001f);
         Through(1 + Rules.InfectTicks);
-        TestEqual(TEXT("All ticks and no self-refresh"), Target.HP, AfterBite - Pulse * (Rules.InfectTicks / Second), .001f);
+        TestFixedEqual(*this, TEXT("All ticks and no self-refresh"), Target.HP, AfterBite - Pulse * (Rules.InfectTicks / Second), .001f);
         TestTrue(TEXT("Separate expiration and healing cap"), !Target.Infection.Active(G.Tick) &&
-            FMath::IsNearlyEqual(G.Army[0].HP, FMath::Min(Life, 190.f + Regen * (G.Tick / Second)), .001f) &&
+            FixedNear(G.Army[0].HP, FMath::Min(Life, 190.f + Regen * (G.Tick / Second)), .001f) &&
             Target.Diseased(Rules.DiseaseTicks) == Disease && !Target.Diseased(1 + Rules.DiseaseTicks));
     }
     Reset(4);
     Add(Z, 0).Cooldown = 0;
-    const float Ward = G.Cards[Z].Attack + 6.f;
+    const FFixed Ward = G.Cards[Z].Attack + 6.f;
     Add(Man, 1).Ward = {Ward, Ward, 100};
     G.Step();
     TestTrue(TEXT("Full ward prevents both on-hit effects"), G.BuffIcons(G.Army[1]).IsEmpty() && G.Army[1].Ward.Amount == 6);
@@ -192,15 +193,15 @@ bool FZZombieTest::RunTest(const FString&)
     TestTrue(TEXT("Refresh keeps the original cadence"), G.Army[1].Infection.NextHit == FirstPulse &&
         G.Army[1].Infection.Until == G.Tick + Rules.InfectTicks && G.Army[1].DiseaseUntil == G.Tick + Rules.DiseaseTicks);
     G.Army[1].ShieldUntil = FirstPulse + 1;
-    const float Before = G.Army[1].HP;
+    const FFixed Before = G.Army[1].HP;
     Through(FirstPulse);
-    TestEqual(TEXT("Invincibility absorbs pulse"), G.Army[1].HP, Before);
+    TestFixedEqual(*this, TEXT("Invincibility absorbs pulse"), G.Army[1].HP, Before);
     Through(FirstPulse + Second);
-    TestEqual(TEXT("One pulse after shield"), G.Army[1].HP, Before - Rules.Damage(G.MaxHP(G.Army[1])), .001f);
+    TestFixedEqual(*this, TEXT("One pulse after shield"), G.Army[1].HP, Before - Rules.Damage(G.MaxHP(G.Army[1])), .001f);
 
     Reset(4);
     const auto& King = G.Cards[Z].AdvancedSpec;
-    const float KingLife = King.HP * 1.1f; // 1001 adds 10% to this form's own base HP.
+    const FFixed KingLife = King.HP * 1.1f; // 1001 adds 10% to this form's own base HP.
     Add(Z, 0, 0, true).HP = King.HP;
     Add(Z, 0, 0, true);
     Add(Man, 1);
@@ -211,9 +212,9 @@ bool FZZombieTest::RunTest(const FString&)
     TestTrue(TEXT("1039 affects only enemies in source tile and six neighbors"),
         G.Army[2].Infection.Active(G.Tick) && G.Army[3].Infection.Active(G.Tick) && !G.Army[3].Diseased(G.Tick) &&
         !G.Army[4].Infection.Active(G.Tick) && !G.Army[5].Infection.Active(G.Tick));
-    const float MaxHP = G.MaxHP(G.Army[3]);
-    TestEqual(TEXT("Overlapping kings share one pulse"), G.Army[3].HP, MaxHP - Rules.Damage(MaxHP), .001f);
-    TestEqual(TEXT("King regenerates from enhanced max HP"), G.Army[0].HP,
+    const FFixed MaxHP = G.MaxHP(G.Army[3]);
+    TestFixedEqual(*this, TEXT("Overlapping kings share one pulse"), G.Army[3].HP, MaxHP - Rules.Damage(MaxHP), .001f);
+    TestFixedEqual(*this, TEXT("King regenerates from enhanced max HP"), G.Army[0].HP,
               FMath::Min(KingLife, King.HP + King.Zombie.Regeneration(4, KingLife)), .001f);
     G.Army[3].Cell = Cell + 2;
     Through(Second + G.Cards[Z].AdvancedSpec.Zombie.AuraTicks);
@@ -242,11 +243,11 @@ bool FZZombieTest::RunTest(const FString&)
         Add(Z, 0).Cooldown = 0;
         Add(Man, 1);
         // Leave one HP for the infection pulse. A lethal bite tests a different conversion path.
-        G.Army[1].HP = FMath::Max(1.f, G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1])) + 1.f;
+        G.Army[1].HP = FMath::Max(FFixed(1), G.EffectiveAttack(G.Army[0]) - G.Armor(G.Army[1])) + 1.f;
         G.Step();
         G.Army[0].Cooldown = 30;
         if (!TestTrue(TEXT("Only the infection pulse should be lethal"),
-            G.Army.Num() == 2 && FMath::IsNearlyEqual(G.Army[1].HP, 1.f, .001f) && G.Army[1].Infection.Active(G.Tick)))
+            G.Army.Num() == 2 && FixedNear(G.Army[1].HP, 1.f, .001f) && G.Army[1].Infection.Active(G.Tick)))
             return false;
         Through(1 + Second);
         TestTrue(TEXT("Only the infecting side's full set can convert"),
@@ -274,7 +275,7 @@ bool FZZombieTest::RunTest(const FString&)
         G.Army.Num() == 1 && G.Army[0].Card == Z && G.Army[0].Side == 1 && G.Army[0].Cell == Cell + 1 &&
         G.Army[0].Form == EUnitForm::Base && G.Army[0].Home == INDEX_NONE && G.Army[0].HandStars == 0 && G.Army[0].HP == G.MaxHP(G.Army[0]) &&
         !G.Army[0].Infection.Active(G.Tick) && G.Fallen.IsEmpty() && G.Kills[1] == 1 &&
-        FMath::IsNearlyEqual(G.Reports[1][Z].Damage, 32.f));
+        FixedNear(G.Reports[1][Z].Damage, 32.f));
 
     Reset(4, 0);
     for (int32 N = 0; N < 5; ++N)
@@ -355,8 +356,8 @@ bool FZZombieTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("A promoted camp uses the king stats and aura"), G.Army.Num() == 1 &&
         G.Army[0].Form == EUnitForm::Advanced && G.Army[0].Home == Cell &&
-        FMath::IsNearlyEqual(G.Army[0].HP, KingLife, .001f) &&
-        FMath::IsNearlyEqual(G.EffectiveAttack(G.Army[0]), King.Attack, .001f) && King.Zombie.AuraTicks > 0);
+        FixedNear(G.Army[0].HP, KingLife, .001f) &&
+        FixedNear(G.EffectiveAttack(G.Army[0]), King.Attack, .001f) && King.Zombie.AuraTicks > 0);
     return true;
 }
 

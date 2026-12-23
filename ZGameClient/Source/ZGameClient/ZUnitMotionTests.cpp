@@ -16,6 +16,8 @@ bool FZGrimReaperTest::RunTest(const FString&)
             [](const FCard& C) { return C.Id == 2011; }))) return false;
     const int32 Index = G.PlayerCardCount + N;
     const auto& C = G.DeployUnit(Index);
+    TestTrue(TEXT("Reaper job matches the AI job list"), C.JobId == 10 && C.Job == TEXT("规则系") &&
+        G.AI.Names[1].FindRef(C.JobId) == C.Job && G.AI.ValidTowerTarget(FAIRef{10, C.JobId}));
     TestTrue(TEXT("Summon icon uses the complete HD idle"), C.Idle.CardDir == TEXT("card_hd/2011") &&
         C.Idle.Ends == C.Frames[0]);
     const auto Row = G.Data->GetArrayField(TEXT("neutralUnits"))[N]->AsObject();
@@ -418,7 +420,7 @@ bool FZActionStopTest::RunTest(const FString&)
     Step();
     auto& Mage = G.Army[0];
     const int32 Next = Mage.Next;
-    const float Progress = Mage.Progress;
+    const FFixed Progress = Mage.Progress;
     if (!TestTrue(TEXT("Caster is mid-step"), Next >= 0 && Progress > 0))
         return false;
     const auto Foot = View[0].Foot(Centers, Mage, 1, false);

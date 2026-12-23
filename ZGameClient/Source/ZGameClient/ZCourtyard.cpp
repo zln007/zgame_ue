@@ -32,6 +32,7 @@ FString ZGame::AbbeyCamp(int32 CardId, int32 Level)
     case 2007: return AbbeyAsset(Level >= 2 ? TEXT("nighthall_lv2") : TEXT("nighthall"));
     case 2010: return AbbeyAsset(Level >= 2 ? TEXT("pagoda_lv2") : TEXT("pagoda"));
     case 2011: return AbbeyAsset(TEXT("grim_reaper"));
+    case 2012: return AbbeyAsset(TEXT("scales_arbiter"));
     default: return Barracks;
     }
 }
@@ -62,7 +63,12 @@ FString ZGame::AbbeySite(const FBattle& Game, const FTile& Tile)
 {
     switch (Tile.Site)
     {
-    case ESite::Castle: return AbbeyAsset(Tile.Side ? TEXT("citadel") : TEXT("keep"));
+    case ESite::Castle:
+    {
+        // Players can select either race in hand battles, including a red human keep.
+        const bool Undead = Game.HandMode ? Game.CastleRaces[Tile.Side] == ECastleRace::Undead : Tile.Side != 0;
+        return AbbeyAsset(Undead ? TEXT("citadel") : TEXT("keep"));
+    }
     case ESite::Camp: return AbbeyCamp(Game.Cards[Tile.Card].Id, Tile.Level);
     case ESite::Tower: return Tile.Garrisoned() ? FString(GuardTowerArt) : AbbeyTower(Game.Towers[Tile.Tower]);
     case ESite::Mine: return AbbeyAsset(Tile.Level >= 2 ? TEXT("mine_lv2") : TEXT("mine"));
@@ -153,50 +159,54 @@ FVector2D StoneUV(FVector P, int32 Kind)
     return FVector2D(P.Y, -P.X) / Period + FVector2D(.41, .54);
 }
 
-// The front ridge breaks below the two shoulders. A narrow bevel catches the
-// light all the way to the tip, leaving the far face blue against the ice.
+// The two visible facets share a shoulder with the glint animation. A narrow
+// dark rim follows the actual silhouette at both camera pitches.
 FIceFacet IceShard(FSurface& Mesh, FVector Foot, FVector Rise, double Radius, const FRandomStream& Shape)
 {
-    const FVector Width = YAxis * Radius;
-    const FVector Depth = FVector::ForwardVector * (.76 * Radius);
-    const FVector Ridge = Width * Shape.FRandRange(-.36, .34) - Depth;
+    const FVector Width = YAxis * Radius, Depth = FVector::ForwardVector * (.68 * Radius);
+    const FVector Ridge = Width * Shape.FRandRange(-.28, .14) - Depth;
     const FVector Tip = Foot + Rise;
-    const FVector L = Foot + Rise * Shape.FRandRange(.53, .81) - Width * .78;
-    const FVector F = Foot + Rise * Shape.FRandRange(.34, .52) + Ridge * .96;
-    const FVector R = Foot + Rise * Shape.FRandRange(.50, .76) + Width * .72;
-    const FVector B = Foot + Rise * .62 + Depth * .72;
-    const FVector Root = Foot - ZAxis * .7;
-    const FLinearColor Deep(.016, .047, .105), Blue(.048, .157, .288), Clear(.17, .47, .67);
-    const FLinearColor Frost(.39, .78, .96), Glint(.94, 1, 1);
-    const auto Crown = [&](FVector U, FVector V, FLinearColor Start, FLinearColor End)
+    const FVector Left = Foot - Width * .78, Right = Foot + Width * .78;
+    const FVector Root = Foot + Ridge, Rear = Foot + Depth;
+    const FVector L = Foot + Rise * .60 - Width;
+    const FVector F = Foot + Rise * .42 + Ridge;
+    const FVector R = Foot + Rise * .64 + Width;
+    const FVector B = Foot + Rise * .64 + Depth;
+    const FLinearColor Ink(.012, .065, .16), Shade(.043, .28, .59),
+                       Blue(.045, .52, .87), Clear(.25, .8, 1.), Frost(.86, .99, 1.);
+    auto Flat = [&](FVector A, FVector Mid, FVector End, FLinearColor Color)
     {
-        const int32 I = Mesh.Add(U, Start);
-        Mesh.Add(V, End);
-        Mesh.Add(Tip, FMath::Lerp(Start, Glint, .67f));
-        Mesh.Face(I, I + 1, I + 2);
+        const int32 Start = Mesh.Add(A, Color);
+        Mesh.Add(Mid, Color);
+        Mesh.Add(End, Color);
+        Mesh.Face(Start, Start + 1, Start + 2);
     };
-    const auto Bevel = FMath::Lerp(F, R, .21);
-    Crown(L, F, Glint, Frost);
-    Crown(F, Bevel, Glint, Glint);
-    Crown(Bevel, R, Clear, Blue);
-    Crown(R, B, Blue, Deep);
-    Crown(B, L, Clear, Blue);
+    // Inset the colour inside the side edges, avoiding a coplanar outline overlay.
+    const FVector LL = FMath::Lerp(L, F, .14), RR = FMath::Lerp(R, F, .14);
+    const FVector LowL = FMath::Lerp(Left, Root, .14), LowR = FMath::Lerp(Right, Root, .14);
+    const FVector Crown = FMath::Lerp(Tip, F, .13);
+    Mesh.Quad(Left, L, LL, LowL, Ink, Ink);
+    Mesh.Quad(Right, R, RR, LowR, Ink, Ink);
+    Mesh.Quad(L, Tip, Crown, LL, Ink, Ink);
+    Mesh.Quad(R, Tip, Crown, RR, Ink, Ink);
+    Flat(LL, F, Crown, Frost);
+    Flat(F, RR, Crown, Clear);
+    Flat(R, B, Tip, Blue);
+    Flat(B, L, Tip, Shade);
+    Mesh.Quad(Right, R, B, Rear, Shade, Shade);
+    Mesh.Quad(Rear, B, L, Left, Blue, Blue);
 
-    // Cut the diagonal reflection into the face so it stays flush at both camera angles.
-    const auto Left = Root - Width, Front = Root + Ridge, Edge = Root + FMath::Lerp(Ridge, Width, .04);
-    const auto From = FMath::Lerp(Left, L, .81), To = FMath::Lerp(Front, F, .35);
-    const auto Lower = FMath::Lerp(Left, L, .57);
-    Mesh.Quad(L, F, To, From, Clear, Blue);
-    const int32 Shine = Mesh.Add(From, Frost);
-    Mesh.Add(To, Clear);
-    Mesh.Add(Lower, Frost);
-    Mesh.Face(Shine, Shine + 1, Shine + 2);
-    Mesh.Quad(Lower, To, Front, Left, Clear, Blue);
-    Mesh.Quad(F, Bevel, Edge, Front, Glint, Blue);
-    Mesh.Quad(Bevel, R, Root + Width, Edge, Deep, Blue);
-    Mesh.Quad(R, B, Root + Depth, Root + Width, Deep, Blue);
-    Mesh.Quad(B, L, Left, Root + Depth, Blue, Deep);
-    return {Edge, Root + Width, Bevel, R, Tip};
+    // White cut and ridge are geometry so the ice reads without particles.
+    const FVector Edge = FMath::Lerp(Root, LowL, .11);
+    const FVector Bevel = FMath::Lerp(F, LL, .11);
+    const FVector From = FMath::Lerp(LowL, LL, .45), To = FMath::Lerp(Edge, Bevel, .88);
+    const FVector Lower = FMath::Lerp(LowL, LL, .29), End = FMath::Lerp(Edge, Bevel, .68);
+    Mesh.Quad(LL, Bevel, To, From, Clear, Clear);
+    Mesh.Quad(From, To, End, Lower, Frost, Frost);
+    Mesh.Quad(Lower, End, Edge, LowL, Clear, Clear);
+    Mesh.Quad(Edge, Bevel, F, Root, Frost, Frost);
+    Mesh.Quad(Root, F, RR, LowR, Blue, Blue);
+    return {Root, LowR, F, RR, Crown};
 }
 
 FIceFacet AddIceCluster(FSurface& Mesh, FSurface& Sheet, FLinearColor Tint, FVector Center,
@@ -205,8 +215,8 @@ FIceFacet AddIceCluster(FSurface& Mesh, FSurface& Sheet, FLinearColor Tint, FVec
     const FVector Out = YAxis * Side, Back = FVector::ForwardVector;
     const double Offset = Shape.FRandRange(29, 34);
     const FVector Base = Center + Out * Offset + Back * Shape.FRandRange(-16, 16);
-    const double H = Tall ? Shape.FRandRange(27, 38) : Shape.FRandRange(10, 23);
-    const double Radius = Tall ? Shape.FRandRange(6.6, 8.3) : Shape.FRandRange(4.3, 6.4);
+    const double H = Tall ? Shape.FRandRange(31, 37) : Shape.FRandRange(15, 21);
+    const double Radius = Tall ? Shape.FRandRange(9.5, 11.) : Shape.FRandRange(6., 7.);
 
     // Darken the actual ice texture beneath the shards, with matching UVs at the rim.
     const int32 First = Sheet.P.Num();
@@ -215,23 +225,20 @@ FIceFacet AddIceCluster(FSurface& Mesh, FSurface& Sheet, FLinearColor Tint, FVec
     for (int32 I = First; I < Sheet.P.Num(); ++I)
         Sheet.UV[I] = StoneUV(Sheet.P[I], Ice);
 
-    const double Lean = Shape.FRandRange(.02, .44);
+    const double Lean = Shape.FRandRange(.07, .26);
     const auto Face = IceShard(Mesh, Base, ZAxis * H + Out * (H * Lean) + Back * Shape.FRandRange(-4, 5), Radius, Shape);
-    const int32 Splinters = Shape.RandRange(Tall ? 1 : 0, Tall ? 2 : 1);
-    const double Sign = Shape.FRand() < .5f ? -1. : 1.;
-    for (int32 I = 0; I < Splinters; ++I)
+    if (Tall)
     {
-        const FVector Dir = Out * (I ? -Sign : Sign);
-        const FVector Foot = Base + Dir * Radius + Back * Shape.FRandRange(-5, 5);
-        const double Height = H * Shape.FRandRange(.32, .73);
-        IceShard(Mesh, Foot, ZAxis * Height + Dir * Shape.FRandRange(3, 9), Radius * .6, Shape);
+        const FVector Foot = Base + Out * (Radius * .87) - Back * 4;
+        const double Height = H * Shape.FRandRange(.43, .58);
+        IceShard(Mesh, Foot, ZAxis * Height + Out * 5, Radius * .61, Shape);
     }
 
     // Flat broken flakes sit half buried along the front of the outcrop.
     const FLinearColor Lip(.57, .87, 1), Cut(.10, .32, .52);
-    for (int32 I = 0; I < 6; ++I)
+    for (int32 I = 0; I < 3; ++I)
     {
-        const double Angle = I * .63 - 1.57 + Shape.FRandRange(-.23, .23);
+        const double Angle = I * .93 - .93 + Shape.FRandRange(-.18, .18);
         const auto Dir = Out * FMath::Sin(Angle) - Back * FMath::Cos(Angle);
         const auto P = Base + Dir * (Radius + Shape.FRandRange(-1, 5));
         const auto W = Dir.Cross(ZAxis) * Shape.FRandRange(1.7, 4.4);
@@ -389,6 +396,44 @@ void Block(FSurface& S, FVector C, double Length, double Depth, double H, float 
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCourtyardArtTest, "ZGame.Landscape.CourtyardArt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FZCourtyardArtTest::RunTest(const FString&)
+{
+    FBattle Game;
+    FTile Home;
+    Home.Site = ESite::Castle;
+    for (int32 Side : {0, 1})
+    {
+        Home.Side = Side;
+        Game.HandMode = true;
+        Game.CastleRaces[Side] = ECastleRace::Human;
+        TestEqual(TEXT("Human keep on either side"), AbbeySite(Game, Home), AbbeyAsset(TEXT("keep")));
+        Game.CastleRaces[Side] = ECastleRace::Undead;
+        TestEqual(TEXT("Undead keep on either side"), AbbeySite(Game, Home), AbbeyAsset(TEXT("citadel")));
+        Game.HandMode = false;
+        TestEqual(TEXT("Construction mode retains its original sides"), AbbeySite(Game, Home),
+                  AbbeyAsset(Side ? TEXT("citadel") : TEXT("keep")));
+    }
+    // A rebuild after a change of ownership must not relocate any shard or sparkle.
+    for (bool Tall : {false, true})
+    {
+        FSurface IceA, IceB, FloorA, FloorB;
+        const FRandomStream Seed(7919);
+        const auto Face = AddIceCluster(IceA, FloorA, FLinearColor::White, FVector::ZeroVector, 1., Tall, Seed);
+        Seed.Reset();
+        AddIceCluster(IceB, FloorB, FLinearColor::White, FVector::ZeroVector, 1., Tall, Seed);
+        TestTrue(TEXT("Repeatable ice"), IceA.P == IceB.P && IceA.Colors == IceB.Colors && FloorA.UV == FloorB.UV);
+        TestTrue(TEXT("Glint sits on the blue face"), IceA.P.Contains(Face.Root) && IceA.P.Contains(Face.Edge) &&
+                 IceA.P.Contains(Face.Ridge) && IceA.P.Contains(Face.Shoulder) && IceA.P.Contains(Face.Tip));
+        TestTrue(TEXT("Small crystals use the reduced sparkle path"), (Face.Tip.Z >= 26.) == Tall);
+        TestFalse(TEXT("Keep the cell centre clear"), IceA.P.ContainsByPredicate(
+            [](FVector P) { return P.ContainsNaN() || P.Y < 12 || P.Y > 56; }));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZContinuousGroundTest, "ZGame.Landscape.ContinuousGround",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -485,11 +530,52 @@ bool FZTerrainBlendTest::RunTest(const FString&)
     Game.Tiles[6].Side = 1;
     GatherShoreDistances(Game, Centers, Captured);
     TestTrue(TEXT("Ownership does not move boundaries"), Captured == Bands);
-    FGroundMesh Mesh;
-    Mesh.Build(Game, Centers, V, {1600, 900}, false, true);
-    TestTrue(TEXT("Dry terrain shares the floor, water stays separate"), Mesh.Layers[Paving].P.Num() >= 6 * 7 &&
-        Mesh.Layers[Water].P.IsEmpty() && Mesh.Layers[Lava].P.IsEmpty() &&
-        Mesh.Layers[Marsh].P.IsEmpty() && Mesh.Layers[Ice].P.IsEmpty());
+    for (int32 Map : {101, SunkenPassId})
+    {
+        Game.MapId = Map;
+        FGroundMesh Mesh;
+        Mesh.Build(Game, Centers, V, {1600, 900}, false, true);
+        const auto& Floor = Mesh.Layers[Paving];
+        TestTrue(TEXT("Dry terrain shares the floor, water stays separate"), Floor.P.Num() >= 6 * 7 &&
+            Mesh.Layers[Water].P.IsEmpty() && Mesh.Layers[Lava].P.IsEmpty() &&
+            Mesh.Layers[Marsh].P.IsEmpty() && Mesh.Layers[Ice].P.IsEmpty());
+        for (int32 I = 0; I < Floor.P.Num(); ++I)
+            if (!Floor.UV[I].Equals(Map == SunkenPassId ? SunkenPass::UV(Floor.P[I]) : StoneUV(Floor.P[I], Paving)))
+                return false;
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCourtyardBrazierTest, "ZGame.Landscape.CourtyardBrazier",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FZCourtyardBrazierTest::RunTest(const FString&)
+{
+    const auto* Material = LoadObject<UMaterialInterface>(nullptr, BrazierMaterial);
+    if (!TestNotNull(TEXT("Animated brazier material"), Material))
+        return false;
+    float InitialPhase = -1.f;
+    TestTrue(TEXT("FlamePhase parameter exposed"), Material->GetScalarParameterValue(
+        FHashedMaterialParameterInfo(FName(TEXT("FlamePhase"))), InitialPhase));
+    TestEqual(TEXT("Default flame phase"), InitialPhase, 0.f);
+    TestEqual(TEXT("Seamless 12s loop"), BrazierPhase(12.f), BrazierPhase(0.f));
+    TestEqual(TEXT("Half cycle"), BrazierPhase(6.f), .5f);
+    TestTrue(TEXT("Sub-tick advance"), BrazierPhase(1.05f) > BrazierPhase(1.f));
+    TSet<int32> SeenSeeds;
+    for (int32 I = 0; I < 16; ++I)
+    {
+        const float Seed = BrazierSeed(I);
+        const int32 Byte = FMath::RoundToInt(Seed * 255.f);
+        TestTrue(TEXT("Seed inside [0,1] and exact 8-bit step"),
+                 Byte >= 0 && Byte <= 255 && FMath::IsNearlyEqual(Byte / 255.f, Seed, .00001f));
+        SeenSeeds.Add(Byte);
+    }
+    TestEqual(TEXT("Adjacent braziers stay out of phase"), SeenSeeds.Num(), 16);
+    for (const auto* Name : {TEXT("lantern_body.png"), TEXT("lantern_front.png")})
+    {
+        const auto File = FPaths::ProjectContentDir() / TEXT("B/buildings/abbey") / Name;
+        TestTrue(File, FPaths::FileExists(File));
+    }
     return true;
 }
 #endif
@@ -523,19 +609,16 @@ bool AZTable::LoadCourtyard(bool Desert)
     if (!Lit || !Unlit || !Flow)
         return false;
     UMaterialInstanceDynamic* Mixed = nullptr;
-    if (!Desert)
+    auto* Surface = LoadObject<UMaterialInterface>(nullptr, Mobile
+        ? TEXT("/Game/B/materials/M_SoftTerrainMobile.M_SoftTerrainMobile")
+        : TEXT("/Game/B/materials/M_SoftTerrain.M_SoftTerrain"));
+    if (Surface)
     {
-        auto* Surface = LoadObject<UMaterialInterface>(nullptr, Mobile
-            ? TEXT("/Game/B/materials/M_SoftTerrainMobile.M_SoftTerrainMobile")
-            : TEXT("/Game/B/materials/M_SoftTerrain.M_SoftTerrain"));
-        if (Surface)
-        {
-            Mixed = UMaterialInstanceDynamic::Create(Surface, this);
-            Next[BlendedFloor] = Mixed;
-        }
-        else
-            UE_LOG(LogTemp, Warning, TEXT("Terrain blend material missing. Using unblended ground."));
+        Mixed = UMaterialInstanceDynamic::Create(Surface, this);
+        Next[BlendedFloor] = Mixed;
     }
+    else
+        UE_LOG(LogTemp, Warning, TEXT("Terrain blend material missing. Using unblended ground."));
     UTexture2D* Stone = nullptr;
     for (int32 I = 0; I < MaterialCount; ++I)
     {
@@ -544,7 +627,7 @@ bool AZTable::LoadCourtyard(bool Desert)
         const FString Path = Root / (FString(Files[I]) + TEXT(".png"));
         TArray<uint8> Bytes;
         auto Texture = FFileHelper::LoadFileToArray(Bytes, *Path)
-                           ? BoardTexture(Bytes, I < Distance, Desert && I == Paving) : nullptr;
+                           ? BoardTexture(Bytes, I < Distance) : nullptr;
         if (!Texture)
         {
             UE_LOG(LogTemp, Error, TEXT("Missing battlefield art %s"), *Path);
@@ -568,6 +651,31 @@ bool AZTable::LoadCourtyard(bool Desert)
             Instance->SetTextureParameterValue(TEXT("Stone"), Stone);
         Next[I] = Instance;
     }
+    if (!Desert)
+    {
+        auto* FireMat = LoadObject<UMaterialInterface>(nullptr, BrazierMaterial);
+#if WITH_EDITOR
+        if (FireMat) FireMat->EnsureIsComplete();
+#endif
+        const auto LoadAbbeyTex = [&](const TCHAR* Name) -> UTexture2D*
+        {
+            const FString FilePath = Root / TEXT("buildings/abbey") / Name;
+            TArray<uint8> Bytes;
+            return FFileHelper::LoadFileToArray(Bytes, *FilePath) ? BoardTexture(Bytes, false) : nullptr;
+        };
+        UTexture2D* BodyTex = FireMat ? LoadAbbeyTex(TEXT("lantern_body.png")) : nullptr;
+        UTexture2D* FrontTex = FireMat ? LoadAbbeyTex(TEXT("lantern_front.png")) : nullptr;
+        if (FireMat && BodyTex && FrontTex)
+        {
+            auto* Animated = UMaterialInstanceDynamic::Create(FireMat, this);
+            Animated->SetTextureParameterValue(TEXT("Art"), BodyTex);
+            Animated->SetTextureParameterValue(TEXT("Front"), FrontTex);
+            Animated->SetScalarParameterValue(TEXT("FlamePhase"), 0.f);
+            Next[Brazier] = Animated;
+        }
+        else
+            UE_LOG(LogTemp, Warning, TEXT("Animated brazier assets incomplete; falling back to static lantern.png"));
+    }
     // The HUD reuses this actor across matches. Drop old geometry and material references together.
     for (auto* Mesh : {Skyline.Get(), Parapet.Get(), Terrain.Get()})
     {
@@ -580,23 +688,26 @@ bool AZTable::LoadCourtyard(bool Desert)
     return true;
 }
 
-void AZTable::Landscape(const FBattle& Game)
+void AZTable::UpdateTerrainBlend(const FBattle& Game)
 {
-    // Water topology and the stone banks stay fixed through captures.
-    auto Pool = WaterSurface(*this, Game);
-    Pool.Send(Terrain, Water, Courtyard[Water]);
-    if (bSunkenPass)
-    {
-        BuildSunkenPass(Courtyard[Paving], Courtyard[Distance], Courtyard[Pier], Courtyard[Rubble]);
-        return;
-    }
-
-    // Tile ownership can change every frame. Terrain coverage changes only on map setup.
     if (auto* Mixed = Courtyard[BlendedFloor].Get())
     {
         auto* Field = BuildShoreField(Game, Centers);
         Mixed->SetTextureParameterValue(TEXT("Distances"), Field);
         Mixed->SetScalarParameterValue(TEXT("WorldSize"), Field->GetSizeX() * ShoreSpacing);
+    }
+}
+
+void AZTable::Landscape(const FBattle& Game)
+{
+    // Water topology and the stone banks stay fixed through captures.
+    auto Pool = WaterSurface(*this, Game);
+    Pool.Send(Terrain, Water, Courtyard[Water]);
+    UpdateTerrainBlend(Game);
+    if (bSunkenPass)
+    {
+        BuildSunkenPass(Courtyard[Paving], Courtyard[Distance], Courtyard[Pier], Courtyard[Rubble]);
+        return;
     }
 
     // A separate distant plane is re-framed on camera motion. The nearer, physical
@@ -659,7 +770,8 @@ void AZTable::Landscape(const FBattle& Game)
             Block(Base, Baluster + ZAxis * 20, 18, 14, 6, .94f);
         }
         const auto Foot = FVector(Rear + 13, Y + (N%2 ? -72 : 72), 1);
-        Fires.Plate(Foot, YAxis * 88, ZAxis * 88, Whole, FLinearColor::White);
+        const float Seed = BrazierSeed(Braziers.Num());
+        Fires.Plate(Foot, YAxis * 88, ZAxis * 88, Whole, FLinearColor(1.f, 1.f, 1.f, Seed));
         Braziers.Add(Foot);
     }
     Base.Send(Parapet, 0, Courtyard[Paving]);
@@ -731,8 +843,22 @@ void AZTable::FrameBackdrop(FVector2D Area)
 
 void AZTable::Ground(const FBattle& G, double Now, float BattleTime)
 {
+    // A cast or a replay seek can change even a neutral tile without changing its owner.
+    for (int32 I = 0; I < Centers.Num(); ++I)
+    {
+        if (TileVisuals[I].TerrainId == G.Tiles[I].Terrain) continue;
+        UpdateTerrainCenters(G);
+        UpdateTerrainBlend(G);
+        WaterSurface(*this, G).Send(Terrain, Water, Courtyard[Water], true);
+        break;
+    }
     static const FName Phase(TEXT("WaterPhase"));
     Courtyard[Water]->SetScalarParameterValue(Phase, FMath::Frac(BattleTime / 8.f));
+    if (!bSunkenPass && Courtyard.IsValidIndex(Brazier) && Courtyard[Brazier])
+    {
+        static const FName FlamePhase(TEXT("FlamePhase"));
+        Courtyard[Brazier]->SetScalarParameterValue(FlamePhase, BrazierPhase(BattleTime));
+    }
     // Update before the static terrain early-out. Camera motion never restarts the wind.
     if (bSunkenPass)
     {
@@ -829,22 +955,37 @@ void AZTable::DrawIceGlints(FSurface& Light, float Time) const
 
 void AZTable::DrawBraziers(FSurface& Light, float Time) const
 {
-    for (const auto& P : Braziers)
+    const FLinearColor Fire(1.f, .38f, .075f);
+    for (int32 I = 0; I < Braziers.Num(); ++I)
     {
-        const float Pulse = .92f + .09f*FMath::Sin(Time*6 + P.Y) + .06f*FMath::Sin(Time*14 + P.Y);
-        const auto Flame = P + ZAxis*68 - Look*12;
-        const auto Fire = FLinearColor(1,.38,.075);
-        Light.Disc(Flame, YAxis*62, Up*74, Fire.CopyWithNewOpacity(Pulse*.21), FLinearColor::Transparent,16);
-        Light.Disc(Flame, YAxis*13, Up*(Pulse*23), FLinearColor(1,.67,.19,.49),
-                   FLinearColor(1,.23,.018,0),10);
-        Light.Disc(P - FVector::ForwardVector*28 + ZAxis*6, YAxis*128, FVector::ForwardVector*147,
-                   Fire.CopyWithNewOpacity(Pulse*.24), FLinearColor::Transparent,16);
+        const FVector& P = Braziers[I];
+        const float Seed = BrazierSeed(I);
+        const float BasePhase = FMath::Frac(BrazierPhase(Time) + Seed);
+        const float T = BasePhase * 2.f * PI;
+        const float Pulse = .86f + .10f * FMath::Sin(14.f * T) + .06f * FMath::Sin(23.f * T + .9f);
+        const float Breath = .5f + .5f * FMath::Sin(7.f * T + .4f);
+        const FVector Flame = P + ZAxis * 68.f - Look * 12.f;
+        // Soft ambient glow behind/around the flame without washing out the cartoon outline or middle spear.
+        Light.Disc(Flame, YAxis * 62.f, Up * 74.f,
+                   Fire.CopyWithNewOpacity(Pulse * (.13f + .05f * Breath)), FLinearColor::Transparent, 16);
+        Light.Disc(Flame - ZAxis * 2.f, YAxis * 16.f, Up * (Pulse * 24.f),
+                   FLinearColor(1.f, .62f, .16f, .16f * Pulse), FLinearColor(1.f, .24f, .02f, 0.f), 10);
+        Light.Disc(P - FVector::ForwardVector * 28.f + ZAxis * 6.f, YAxis * 128.f, FVector::ForwardVector * 147.f,
+                   Fire.CopyWithNewOpacity(Pulse * .20f), FLinearColor::Transparent, 16);
         if (UseReducedEffects()) continue;
-        for (int32 J=0; J<7; ++J)
+        for (int32 J = 0; J < 8; ++J)
         {
-            const float Life=FMath::Frac(Time*(.44f+.02f*J)+J*.15f+FMath::Abs(P.Y)*.09f);
-            const FVector Ember=Flame + ZAxis*(Life*99) + YAxis*(FMath::Sin(Time+J*144.)*19 + Life*22);
-            Light.Disc(Ember,YAxis*1.9,Up*3, FLinearColor(1,.71,.14,1-Life),Fire.CopyWithNewOpacity(0),5);
+            const float Rate = .36f + .035f * (J % 4);
+            const float Life = FMath::Frac(Time * Rate + Seed * 3.1f + J * .37f);
+            const float Fade = FMath::Sin(PI * Life);
+            const float Sway = FMath::Sin(Time * (2.6f + .35f * J) + Seed * 17.f + J * 2.4f) * (10.f + 9.f * Life);
+            const FVector Ember = Flame + ZAxis * (10.f + Life * 96.f)
+                                + YAxis * (Sway + (J % 2 ? 1.f : -1.f) * Life * 14.f);
+            const float R = (1.5f + .45f * (J % 3)) * (.55f + .55f * Fade);
+            Light.Disc(Ember, YAxis * (R * 3.f), Up * (R * 3.4f),
+                       Fire.CopyWithNewOpacity(.22f * Fade), FLinearColor::Transparent, 6);
+            Light.Disc(Ember, YAxis * R, Up * (R * 1.35f),
+                       FLinearColor(1.f, .78f, .24f, .92f * Fade), Fire.CopyWithNewOpacity(0.f), 5);
         }
     }
 }

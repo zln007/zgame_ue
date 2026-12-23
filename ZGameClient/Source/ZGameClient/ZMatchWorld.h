@@ -26,7 +26,7 @@ struct FMatchWorld : FMatchSession
         if (!Error.IsEmpty()) return;
         if (Link)
         {
-            if ((!Link->Ready() || Game.Winner == -2 || Link->PendingSend()) && !Link->Pump(Game, *this, Seconds) && Error.IsEmpty())
+            if (!Link->Settled() && !Link->Pump(Game, *this, Seconds) && Error.IsEmpty())
                 Error = Link->Error;
         }
         else if (Running && Game.Winner == -2)

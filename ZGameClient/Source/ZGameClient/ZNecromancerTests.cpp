@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 
@@ -129,11 +130,11 @@ bool FZNecromancerSkills::RunTest(const FString&)
             Lord.Ends(Gesture.Track).Last() == Rules.CastTicks * BattleTime::Ms);
     }
     TestEqual(TEXT("Zero star HP"), C.MaxHP(0), C.HP);
-    TestEqual(TEXT("First star HP"), C.MaxHP(1), C.HP * 1.15f, .001f);
-    TestEqual(TEXT("Knowledge still locked"), C.KnowledgeAt(1), float(C.Knowledge));
-    TestEqual(TEXT("Second star knowledge"), C.KnowledgeAt(2), C.Knowledge * 1.15f, .001f);
-    TestEqual(TEXT("Promoted knowledge once"), Lord.KnowledgeAt(4), Lord.Knowledge * 1.15f, .001f);
-    TestEqual(TEXT("Promoted HP once"), Lord.MaxHP(4), Lord.HP * 1.15f, .001f);
+    TestFixedEqual(*this, TEXT("First star HP"), C.MaxHP(1), C.HP * 1.15f, .001f);
+    TestFixedEqual(*this, TEXT("Knowledge still locked"), C.KnowledgeAt(1), float(C.Knowledge));
+    TestFixedEqual(*this, TEXT("Second star knowledge"), C.KnowledgeAt(2), C.Knowledge * 1.15f, .001f);
+    TestFixedEqual(*this, TEXT("Promoted knowledge once"), Lord.KnowledgeAt(4), Lord.Knowledge * 1.15f, .001f);
+    TestFixedEqual(*this, TEXT("Promoted HP once"), Lord.MaxHP(4), Lord.HP * 1.15f, .001f);
 
     // Exercise all four cast timers below with the complete undead trio in the deck.
     G.Deck[0] = {Skeleton, Zombie, Mage};
@@ -252,24 +253,24 @@ bool FZNecromancerSkills::RunTest(const FString&)
     TestTrue(TEXT("Only enemies on the target hex, excluding holy shield"),
         G.Army[1].Curse.Active(G.Tick) && G.Army[2].Curse.Active(G.Tick) && !G.Army[3].Curse.Active(G.Tick) &&
         !G.Army[4].Curse.Active(G.Tick) && !G.Army[5].Curse.Active(G.Tick));
-    const float Full = G.Cards[Guard].Armor(4);
-    TestEqual(TEXT("20 percent defense loss"), G.Armor(G.Army[1]), Full * .8f, .001f);
+    const FFixed Full = G.Cards[Guard].Armor(4);
+    TestFixedEqual(*this, TEXT("20 percent defense loss"), G.Armor(G.Army[1]), Full * .8f, .001f);
     TestEqual(TEXT("Curse ready in ten seconds from cast"), G.Army[0].Necromancer.CurseReady, 201);
     TestEqual(TEXT("Curse lasts ten seconds from contact"), G.Army[1].Curse.Until, Release + 200);
     G.Army[0].Necromancer.CurseReady = 1000;
     G.Army[0].Cooldown = 0;
-    const float Before = G.Army[1].HP;
+    const FFixed Before = G.Army[1].HP;
     StepTo(25);
-    TestEqual(TEXT("Magic hit uses reduced armor"), Before - G.Army[1].HP, C.Attack - Full * .8f * .8f, .001f);
+    TestFixedEqual(*this, TEXT("Magic hit uses reduced armor"), Before - G.Army[1].HP, C.Attack - Full * .8f * .8f, .001f);
     StepTo(Release + 200);
-    TestEqual(TEXT("Defense restored exactly on expiry"), G.Armor(G.Army[1]), Full);
+    TestFixedEqual(*this, TEXT("Defense restored exactly on expiry"), G.Armor(G.Army[1]), Full);
     Reset(3);
     Add(Mage);
     Add(Mage).SealUntil = 5;
     Add(Guard, 1);
     StepTo(Release + 6);
     TestTrue(TEXT("Second source refreshes one curse without stacking"),
-        G.Army[2].Curse.Start > Release && FMath::IsNearlyEqual(G.Armor(G.Army[2]), Full * .8f));
+        G.Army[2].Curse.Start > Release && FixedNear(G.Armor(G.Army[2]), Full * .8f));
     Reset(3);
     Add(Mage);
     Add(Guard, 1, 1);
@@ -288,48 +289,76 @@ bool FZNecromancerSkills::RunTest(const FString&)
     TestTrue(TEXT("A four-star base caster never summons a king or wastes poison without a target"),
         G.Army.Num() == 1 && G.Army[0].Necromancer.ReadyAt(6) == 0 && G.Army[0].Necromancer.ReadyAt(4) == 0);
 
+    for (int32 Slot : {0, 5})
+    {
+        Reset(4);
+        G.Programs[0].Add(2006).Rules.Add({73, {2}, {}, {}, {}, {{1,Slot}}});
+        Add(Mage, 0, 0, true);
+        Remains(1);
+        Add(Guard, 1, 1);
+        G.Step();
+        TestEqual(TEXT("Only an explicit raise precedes the ready king"), G.Army[0].SkillSlot, Slot ? 5 : 6);
+        TestEqual(TEXT("No reservation for a skipped raise"), G.Fallen[0].ReservedBy, Slot ? G.Army[0].Serial : INDEX_NONE);
+    }
+    Reset(4);
+    G.ReplayRules = EReplayRules::Hand119Building58;
+    Add(Mage, 0, 0, true);
+    Add(Guard, 1, 1);
+    G.Step();
+    TestEqual(TEXT("Earlier recordings start with curse"), G.Army[0].SkillSlot, 3);
+
     for (bool Promoted : {false, true})
     {
         Reset(4);
         Add(Mage, 0, 0, Promoted);
-        const float HP = Add(Guard, 1, 1).HP;
+        const FFixed HP = Add(Guard, 1, 1).HP;
         Add(Guard, 1, 2);
         Add(Guard, 1, 3);
         Add(Guard, 1, 1).ShieldUntil = 1000;
-        const float AllyHP = Add(Guard, 0, 1).HP;
-        const int32 Hit = Release + Rules.CastTicks;
+        const FFixed AllyHP = Add(Guard, 0, 1).HP;
+        const int32 Hit = Release + (Promoted ? Rules.CastTicks : 0);
+        G.Step();
+        TestEqual(TEXT("King before blast, blast before curse"), G.Army[0].SkillSlot, Promoted ? 6 : 4);
         StepTo(Hit - 1);
         TestTrue(TEXT("One gathering cloud at the locked cell, no early damage or burst"),
             G.Army[0].Necromancer.Cell == At + 1 && G.PoisonBursts.IsEmpty() && G.Army[1].HP == HP);
         StepTo(Hit);
         TestTrue(TEXT("One centered burst for the entire cast, irrespective of the number of victims"),
             G.PoisonBursts.Num() == 1 && G.PoisonBursts[0].Cell == At + 1 && G.PoisonBursts[0].StartMs == Hit * BattleTime::Ms);
-        TestTrue(TEXT("Curse then 1043 on the nearest enemy hex and its neighbors, never allies or shielded targets"),
-            G.Army[0].SkillSlot == 4 && G.Army[1].Curse.Active(G.Tick) &&
+        TestTrue(TEXT("1043 hits the nearest enemy hex and its neighbors before curse, never allies or shielded targets"),
+            G.Army[0].SkillSlot == 4 && !G.Army[1].Curse.Active(G.Tick) &&
             G.Army[1].Poisoned(G.Tick) && G.Army[2].Poisoned(G.Tick) &&
             !G.Army[3].Poisoned(G.Tick) && !G.Army[4].Poisoned(G.Tick) && !G.Army[5].Poisoned(G.Tick) &&
             G.Army[3].HP == HP && G.Army[4].HP == HP && G.Army[5].HP == AllyHP);
-        const float Blast = 2.f * (Promoted ? Lord.KnowledgeAt(4) : C.KnowledgeAt(4));
-        TestEqual(TEXT("Twice actual knowledge on center"), HP - G.Army[1].HP, Blast, .001f);
-        TestEqual(TEXT("Full splash on neighbor"), HP - G.Army[2].HP, Blast, .001f);
+        const FFixed Blast = 2.f * (Promoted ? Lord.KnowledgeAt(4) : C.KnowledgeAt(4));
+        TestFixedEqual(*this, TEXT("Twice actual knowledge on center"), HP - G.Army[1].HP, Blast, .001f);
+        TestFixedEqual(*this, TEXT("Full splash on neighbor"), HP - G.Army[2].HP, Blast, .001f);
         TestTrue(TEXT("Poison icon with independent ten-second cooldown and six-second duration"),
             G.BuffIcons(G.Army[1]).Contains(G.Buffs.Find(104)) && G.Army[1].SpellPoison.Until == Hit + 120 &&
-            G.Army[0].Necromancer.ReadyAt(4) == 221 && G.Army[0].Necromancer.ReadyAt(6) == 0);
+            G.Army[0].Necromancer.ReadyAt(4) == Hit - Rules.ReleaseTicks + Rules.BlastCooldown &&
+            G.Army[0].Necromancer.ReadyAt(6) == (Promoted ? 1 + Rules.KingCooldown : 0));
         const uint32 Hash = G.StateHash();
         ++G.Army[0].Necromancer.BlastReady;
         TestNotEqual(TEXT("Poison cooldown in replay hash"), G.StateHash(), Hash);
         StepTo(Hit + BattleTime::Hz);
+        TestTrue(TEXT("Curse follows while higher skills are cooling down"),
+            G.Army[0].SkillSlot == 3 && G.Army[1].Curse.Active(G.Tick));
         TestTrue(TEXT("Cloud clears while poison remains"), G.PoisonBursts.IsEmpty() && G.Army[1].Poisoned(G.Tick));
-        TestEqual(TEXT("Poison takes eight percent of max HP"), G.Army[1].HP, HP * .92f - Blast, .001f);
+        // The king now spawns before the blast. Its first plague tick reaches the center only.
+        const FFixed Plague = Promoted ? G.Cards[Zombie].AdvancedSpec.Zombie.Damage(HP) : 0;
+        TestFixedEqual(*this, TEXT("Poison and the king's infection tick independently"),
+            G.Army[1].HP, HP * .92f - Blast - Plague, .001f);
+        TestFixedEqual(*this, TEXT("Poison alone takes eight percent of max HP outside the aura"),
+            G.Army[2].HP, HP * .92f - Blast, .001f);
         TestTrue(TEXT("Promotion retains poison and can independently summon a king"),
             G.Army.Num() == (Promoted ? 7 : 6) && G.HasLivingKing(G.Army[0].Serial) == Promoted);
         if (!Promoted)
         {
             G.Army[0].HP = 0;
             StepTo(Hit + 6 * BattleTime::Hz);
-            TestEqual(TEXT("Six pulses despite caster removal"), G.Army[0].HP, HP * .52f - Blast, .001f);
+            TestFixedEqual(*this, TEXT("Six pulses despite caster removal"), G.Army[0].HP, HP * .52f - Blast, .001f);
             TestFalse(TEXT("No lingering status after last pulse"), G.Army[0].Poisoned(G.Tick));
-            TestEqual(TEXT("Damage credited to caster card"), G.Reports[0][Mage].Damage, 2 * (Blast + HP * .48f), .01f);
+            TestFixedEqual(*this, TEXT("Damage credited to caster card"), G.Reports[0][Mage].Damage, 2 * (Blast + HP * .48f), .01f);
         }
     }
     for (bool Interrupted : {false, true})
@@ -350,12 +379,12 @@ bool FZNecromancerSkills::RunTest(const FString&)
     Add(Mage).Necromancer.CurseReady = 1000;
     Add(Mage).Necromancer.CurseReady = 1000;
     G.Army[1].SealUntil = 6;
-    const float Max = Add(Guard, 1, 1).HP;
+    const FFixed Max = Add(Guard, 1, 1).HP;
     G.Tiles[At + 1].Terrain = 101;
     StepTo(1 + BattleTime::Hz);
     TestTrue(TEXT("Two casters and a swamp share buff 104 and keep the original pulse time"),
         G.Army[2].SpellPoison.Owner.Serial == G.Army[1].Serial &&
-        FMath::IsNearlyEqual(G.Army[2].HP, Max * .92f - 2 * (2 * C.KnowledgeAt(4)), .001f) && G.BuffIcons(G.Army[2]).Num() == 1);
+        FixedNear(G.Army[2].HP, Max * .92f - 2 * (2 * C.KnowledgeAt(4)), .001f) && G.BuffIcons(G.Army[2]).Num() == 1);
 
     Reset(4);
     const int32 A = Add(Mage, 0, 0, true).Serial;

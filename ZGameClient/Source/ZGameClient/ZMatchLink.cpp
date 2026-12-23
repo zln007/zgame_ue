@@ -11,6 +11,30 @@ namespace
 constexpr int32 PacketBytes = 6 * sizeof(int32);
 constexpr int32 MaxBuffer = 128 * 1024;
 
+// Welcome and Ack use the same layout: auto bit, three 8-bit tower kinds, then castle race.
+constexpr int32 CastleShift = 1 + 8 * HandRules::MaxTowerSlots;
+int32 MatchOptions(const FBattle& Game, int32 Side, bool Auto)
+{
+    if (!HandRules::Enabled) return int32(Auto);
+    int32 Options = int32(Auto) | (int32(Game.CastleRaces[Side]) << CastleShift);
+    for (int32 I = 0; I < HandRules::MaxTowerSlots; ++I)
+        Options |= Game.TowerSets[Side].Kinds[I] << (1 + 8 * I);
+    return Options;
+}
+
+bool ReadOptions(FBattle& Game, int32 Side, uint32 Options)
+{
+    if (!HandRules::Enabled) return Options <= 1;
+    const auto Race = ECastleRace(Options >> CastleShift);
+    FTowerLoadout Towers;
+    for (int32 I = 0; I < HandRules::MaxTowerSlots; ++I)
+        Towers.Kinds[I] = (Options >> (1 + 8 * I)) & 255;
+    if (!Game.ValidTowers(Towers, Race)) return false;
+    Game.CastleRaces[Side] = Race;
+    Game.TowerSets[Side] = Towers;
+    return true;
+}
+
 void CloseMatchSocket(FSocket*& Socket)
 {
     if (!Socket) return;
@@ -94,7 +118,9 @@ bool FMatchLink::Setup(FBattle& Game, FMatchSession& Match)
 {
     const int32 Index = Game.Maps.IndexOfByPredicate([&](const FRow& R) { return R->GetIntegerField(TEXT("id")) == MapId; });
     if (Index < 0 || !Game.ValidTowerTargets(Game.TowerTargets[0])) return false;
-    // Direct matches keep fixed troops and equipment. Tower kinds and their targets are player choices.
+    // Direct matches keep fixed troops and equipment. Castles, towers and targets are player choices.
+    if (HandRules::Enabled && !Game.ValidTowers(Game.TowerSets[0], Game.CastleRaces[0]))
+        return false;
     if (!Host)
     {
         Game.TowerTargets[1] = MoveTemp(Game.TowerTargets[0]);
@@ -116,12 +142,14 @@ bool FMatchLink::Setup(FBattle& Game, FMatchSession& Match)
     Game.Start(Index, Seed, HandRules::Enabled);
     Game.Auto = Game.RedAuto = Auto;
     Match.Begin(Game, Seed);
-    return true;
+    Match.Tape.Online = true;
+    return Match.Tape.Setup.ValidChoices(Game);
 }
 
 bool FMatchLink::Input(const FBattle& Game, FMatchSession& Match, FMatchInput Request)
 {
-    if (!Started || !Error.IsEmpty() || Game.Winner != -2 || !Request.Valid(Game, Game.Tiles.Num())) return false;
+    if (!Started || !Error.IsEmpty() || Game.Winner != -2 || !Request.AllowedInMode(Game.HandMode) ||
+        !Request.Valid(Game, Game.Tiles.Num())) return false;
     if (Host) return Match.Submit(Game, 0, Request);
     if (Out.Num() >= MaxBuffer) return false;
     Send(EPacket::Intent, ++ClientSeq, int32(Request.Op), Request.A, Request.B);
@@ -144,37 +172,28 @@ bool FMatchLink::Handle(FBattle& Game, FMatchSession& Match, const int32* P)
         if (Host)
         {
             if (Type != EPacket::Ack || uint32(P[1]) != FMatchSetup::RulesVersion) return false;
-            if (Game.HandMode)
-            {
-                const FTowerLoadout Guest{{P[3], P[4], P[5]}};
-                if (!Game.ValidTowers(Guest)) return false;
-                Game.TowerSets[1] = Guest;
-                Match.Tape.Setup.TowerSets[1] = Guest;
-            }
+            if (P[4] || P[5] || (P[3] & 1) != int32(Auto) || !ReadOptions(Game, 1, P[3])) return false;
             Game.TowerTargets[1] = MoveTemp(PeerTargets);
-            Match.Tape.Setup.TowerTargets[1] = Game.TowerTargets[1];
-            if (uint32(P[2]) != Game.StateHash()) return false;
+            // Neither side may deal a card until both castle, tower and AI choices are known.
+            if (!Setup(Game, Match) || uint32(P[2]) != Game.StateHash()) return false;
         }
         else
         {
             if (Type != EPacket::Welcome || uint32(P[1]) != FMatchSetup::RulesVersion ||
-                uint32(P[2]) != Game.MatchHash(HandRules::Enabled) ||
-                (uint32(P[5]) >> (HandRules::Enabled ? 25 : 1)) != 0)
+                uint32(P[2]) != Game.MatchHash(HandRules::Enabled))
                 return false;
             MapId = P[3];
             Seed = P[4];
             Auto = (P[5] & 1) != 0;
             if (HandRules::Enabled)
             {
+                Game.CastleRaces[1] = Game.CastleRaces[0];
                 Game.TowerSets[1] = Game.TowerSets[0];
-                for (int32 I = 0; I < HandRules::MaxTowerSlots; ++I)
-                    Game.TowerSets[0].Kinds[I] = (P[5] >> (1 + 8 * I)) & 255;
-                if (!Game.ValidTowers(Game.TowerSets[0])) return false;
+                if (!Game.ValidTowers(Game.TowerSets[1], Game.CastleRaces[1])) return false;
             }
-            if (!Setup(Game, Match)) return false;
-            const auto& Guest = Game.TowerSets[1].Kinds;
+            if (!ReadOptions(Game, 0, P[5]) || !Setup(Game, Match)) return false;
             SendTargets(Game.TowerTargets[1]);
-            Send(EPacket::Ack, FMatchSetup::RulesVersion, int32(Game.StateHash()), Guest[0], Guest[1], Guest[2]);
+            Send(EPacket::Ack, FMatchSetup::RulesVersion, int32(Game.StateHash()), MatchOptions(Game, 1, Auto));
         }
         Started = true;
         return true;
@@ -182,15 +201,45 @@ bool FMatchLink::Handle(FBattle& Game, FMatchSession& Match, const int32* P)
     if (Host)
     {
         if (Type == EPacket::Confirm)
-            return P[1] >= BattleTime::FirstFrame && P[1] <= BattleTime::Limit &&
-                Match.Tape.Hashes.IsValidIndex(P[1] - BattleTime::FirstFrame) &&
-                Match.Tape.Hashes[P[1] - BattleTime::FirstFrame] == uint32(P[2]);
+        {
+            if (P[1] != LastConfirmed + 1 || !Match.Tape.Hashes.IsValidIndex(P[1] - BattleTime::FirstFrame) ||
+                Match.Tape.Hashes[P[1] - BattleTime::FirstFrame] != uint32(P[2])) return false;
+            const bool Final = Game.Winner != -2 && P[1] == Game.Tick;
+            if (P[3] != (Final ? Game.Winner : -2)) return false;
+            LastConfirmed = P[1];
+            if (Final)
+            {
+                Send(EPacket::Finish, LastConfirmed, P[2], Game.Winner);
+                Finished = true;
+            }
+            return true;
+        }
         if (Type != EPacket::Intent || P[1] != ++HostSeq || P[2] < 0 || P[2] > int32(EMatchOp::SellTower))
             return false;
         const FMatchInput Request{EMatchOp(P[2]), P[3], P[4]};
         if (!Request.Valid(Game, Game.Tiles.Num())) return false;
-        // The host assigns both side and execution frame. Excess clicks cannot grow the queue.
-        Match.Submit(Game, 1, Request);
+        // A queued intent is not yet an accepted order. Receipts never enter the replay.
+        const bool Accepted = Match.Submit(Game, 1, Request);
+        Send(EPacket::Receipt, P[1], Accepted ? Game.Tick + 1 : 0,
+             Accepted ? 0 : Game.Winner != -2 ? 2 : !Request.AllowedInMode(Game.HandMode) ? 3 : 1);
+        return true;
+    }
+    if (Type == EPacket::Receipt)
+    {
+        if (P[1] != ReplySeq + 1 || P[1] > ClientSeq || P[3] < 0 || P[3] > 3 ||
+            P[2] != (P[3] == 0 ? Game.Tick + 1 : 0)) return false;
+        ReplySeq = P[1];
+        if (OnReceipt)
+            OnReceipt(ReplySeq, P[2], P[3] == 1 ? TEXT("操作过于频繁，本次未执行") :
+                P[3] == 2 ? TEXT("对战已结束") : P[3] == 3 ? TEXT("当前模式不支持该操作") : TEXT(""));
+        return true;
+    }
+    if (Type == EPacket::Finish)
+    {
+        if (Finished || Game.Winner == -2 || P[1] != Game.Tick || P[3] != Game.Winner ||
+            ReplySeq != ClientSeq || uint32(P[2]) != Game.StateHash()) return false;
+        LastConfirmed = Game.Tick;
+        Finished = true;
         return true;
     }
     if (Type == EPacket::Command)
@@ -205,13 +254,14 @@ bool FMatchLink::Handle(FBattle& Game, FMatchSession& Match, const int32* P)
         return false;
     Commands.Reset();
     ClientAge = 0;
-    Send(EPacket::Confirm, P[1], P[2]);
+    Send(EPacket::Confirm, P[1], P[2], Game.Winner);
     return true;
 }
 
 bool FMatchLink::Pump(FBattle& Game, FMatchSession& Match, double Seconds)
 {
     if (!Error.IsEmpty()) return false;
+    if (Settled()) return true;
     if (Listener)
     {
         bool Pending = false;
@@ -219,18 +269,13 @@ bool FMatchLink::Pump(FBattle& Game, FMatchSession& Match, double Seconds)
         if (!Pending) return true;
         Peer = Listener->Accept(TEXT("ZGame peer"));
         CloseMatchSocket(Listener);
-        if (!Peer || !Peer->SetNonBlocking() || !Setup(Game, Match)) return Fail(TEXT("创建对战失败"));
+        if (!Peer || !Peer->SetNonBlocking() || !Game.ValidTowerTargets(Game.TowerTargets[0]) ||
+            (HandRules::Enabled && !Game.ValidTowers(Game.TowerSets[0], Game.CastleRaces[0])))
+            return Fail(TEXT("创建对战失败"));
         Peer->SetNoDelay(true);
-        // One auto bit, then three 8-bit tower.xlsx kinds (zero denotes an empty slot).
-        int32 Options = int32(Auto);
-        if (Game.HandMode)
-        {
-            if (!Game.ValidTowers(Game.TowerSets[0])) return Fail(TEXT("防御塔配置无效"));
-            for (int32 I = 0; I < HandRules::MaxTowerSlots; ++I)
-                Options |= Game.TowerSets[0].Kinds[I] << (1 + 8 * I);
-        }
         SendTargets(Game.TowerTargets[0]);
-        Send(EPacket::Welcome, FMatchSetup::RulesVersion, int32(Game.MatchHash(HandRules::Enabled)), MapId, Seed, Options);
+        Send(EPacket::Welcome, FMatchSetup::RulesVersion, int32(Game.MatchHash(HandRules::Enabled)), MapId, Seed,
+             MatchOptions(Game, 0, Auto));
     }
     if (!Peer) return false;
     ClientAge = FMath::Min(BattleTime::Step, ClientAge + Seconds);
@@ -263,6 +308,7 @@ bool FMatchLink::Pump(FBattle& Game, FMatchSession& Match, double Seconds)
         }
         In.RemoveAt(0, Offset, EAllowShrinking::No);
     }
+    if (Settled()) return true;
     if (Now - LastPacketTime > 20. || Peer->GetConnectionState() == SCS_ConnectionError)
         return Fail(TEXT("对战连接中断"));
     if (Started && Host && Game.Winner == -2)

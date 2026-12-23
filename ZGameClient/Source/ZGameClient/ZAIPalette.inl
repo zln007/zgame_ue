@@ -35,7 +35,7 @@ auto GroupLabel = [&](int32 Id)
             Tap(1020,95,SX-1029,34,E::Filter,1);
         }
     }
-    Surface(SX,95,QueryWidth,34,Rim,RGB(0x151322),Deep);
+    Surface(SX,95,QueryWidth,34,Rim,Hall::Navy,Hall::Ink);
     Fill(SX+12,104,12,12,Muted,6); Fill(SX+13.5f,105.5f,9,9,Deep,5);
     Line(SX+22,114,SX+28,120,Muted);
     const FString Query=UI.Query.IsEmpty()?TEXT("搜索指令"):UI.Query;
@@ -53,7 +53,8 @@ auto GroupLabel = [&](int32 Id)
         const bool Current=Category==T;
         const auto& Cat=Book.Table(K(T));
         const bool Hover=!Mobile && FBox2D({X,153},{X+101,224}).IsInside(H.Pointer/Kx);
-        Surface(X,153,101,71,Current?Gold:Hover?Muted:Rim,Current?Fills[T]:RGB(0x39324b),RGB(0x282239),6,Current?1.8f:1);
+        Surface(X,153,101,71,Current?Gold:Hover?Hall::Brass:Hall::Ink,
+                Current?Fills[T]*1.4f:Hall::Lake,Current?Fills[T]*.68f:Hall::Navy,8,Current?2.4f:1.5f);
         Label(FString::FromInt(Cat.Rows.Num()),X+15,165,26,12.5f,Current?Gold:Muted);
         Pic(Icons[T],X+34,160,33);
         Label(Labels[T],X+50,207,65,16.5f,Current?Cream:Dim);
@@ -75,24 +76,24 @@ auto GroupLabel = [&](int32 Id)
     BeginList(Scroll,760*Kx,GridTop*Kx,547*Kx,View*Kx,Step*Kx,Content*Kx);
     float Y=GridTop+4-Scroll.Offset/Kx;
     if(Sections.IsEmpty())
-        Label(TEXT("没有找到匹配的指令"),1030,338,480,17,Dim);
+        Label(TEXT("没有找到匹配的指令"),1030,338,480,17,Hall::Ochre);
     for (const auto& Section:Sections)
     {
         if (Section.Group)
         {
             if (Y+HeaderH>GridTop && Y<GridTop+View)
             {
-                const TCHAR* Marks[]={TEXT("textures/ui_ai/ic_cond"),TEXT("card_hd/icons/property_1"),TEXT("card_hd/icons/faction_1"),
-                    TEXT("card_hd/icons/property_4"),TEXT("card_hd/icons/battle"),TEXT("card_hd/icons/career_6"),TEXT("card_hd/icons/property_7")};
+                const TCHAR* Marks[]={TEXT("common/lobby/condition"),TEXT("common/lobby/hp"),TEXT("common/lobby/human"),
+                    TEXT("common/lobby/def"),TEXT("common/lobby/swords"),TEXT("card_hd/icons/career_6"),TEXT("common/lobby/reach")};
                 const int32 Id=Section.Group;
                 Pic(UI.Block==K::Condition ? Marks[Id>=1 && Id<=6 ? Id : 0] : Icons[Category],764,Y+6,18);
                 FString Heading=GroupLabel(Id);
                 if (Section.Subgroup) Heading+=TEXT("  ·  ")+GroupLabel(Section.Subgroup);
                 const float HW=FMath::Min(425.f,Length(Heading,14.5f)+1);
-                Label(Heading,789+HW/2,Y+15,HW,14.5f,Cream);
-                Fill(798+HW,Y+15,495-HW,1,RGB(0x695676));
-                Line(1293,Y+15,1296,Y+12,Muted,3);
-                Line(1296,Y+12,1299,Y+15,Muted,3);
+                Label(Heading,789+HW/2,Y+15,HW,14.5f,Hall::Brown);
+                Fill(798+HW,Y+15,495-HW,1,RGB(0xc99853));
+                Line(1293,Y+15,1296,Y+12,Hall::Ochre,3);
+                Line(1296,Y+12,1299,Y+15,Hall::Ochre,3);
             }
             Y+=HeaderH;
         }
@@ -104,8 +105,9 @@ auto GroupLabel = [&](int32 Id)
             const auto& Row=Table.Rows.FindChecked(Id);
             const bool HasTip=!Row.Tip.IsEmpty();
             const bool Hover=!Mobile && FBox2D({BX,BY},{BX+173,BY+55}).IsInside(H.Pointer/Kx);
-            Surface(BX,BY,173,55,Hover?Gold:FMath::Lerp(Deep,Inks[Category],.46f),
-                FMath::Lerp(RGB(0x1d253a),Inks[Category],Hover?.17f:.073f),RGB(0x1c2134),5);
+            const L Tint=Fills[Category];
+            PaperTile(BX*Kx,BY*Kx,173*Kx,55*Kx,Hover?Hall::Brass:Tint,
+                      FMath::Lerp(Cream,Inks[Category],.3f),2*Kx);
             Tap(BX,BY,173,55,E::Install,Id);
             if(HasTip) Question(BX+160,BY+12,100+Id,16);
             FString SText=Phrase(UI.Block,Id);
@@ -130,13 +132,13 @@ auto GroupLabel = [&](int32 Id)
                     if(!Segment.IsEmpty())
                     {
                         const float PartW=Length(Segment,FS)*Scale;
-                        Label(Segment,Cursor+PartW/2,Center,PartW+1,FS*Scale,Paper);
+                        Label(Segment,Cursor+PartW/2,Center,PartW+1,FS*Scale,Hall::Brown);
                         Cursor+=PartW;
                     }
                     if(N<V.Len())
                     {
                         const float PW=24*Scale;
-                        Surface(Cursor+1,Center-8,PW-2,17,RGB(0x827297),Deep,RGB(0x211931),4);
+                        Surface(Cursor+1,Center-8,PW-2,17,Tint,Hall::Navy,Hall::Lake,4);
                         Label(TEXT("…"),Cursor+PW*.5,Center-2,PW-3,12,Dim);
                         Cursor+=PW;
                     }

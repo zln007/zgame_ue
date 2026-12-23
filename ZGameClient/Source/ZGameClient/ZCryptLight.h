@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ZBoardSurface.h"
+#include "ZGraveExit.h"
 
 namespace ZGame
 {
@@ -65,10 +66,11 @@ inline void DrawCryptLight(FSurface& Light, FSurface& Mist, const FAtlasRect& Sm
         }
     };
     const float Phase = 6.6f * Time + Seed;
-    const float Height = (Advanced ? 51.f : 40.f) + 10 * (Flicker - .5f) + 10 * Surge;
-    const FVector Mouth = At(115, Advanced ? 197 : 195);
-    Glow(Mouth + Y * 10, Advanced ? 43 : 33, 31, Mint, .085f + .085f * Flicker + .14f * Surge);
-    Flame(Mouth, Height, Advanced ? 14 : 10, Phase, .32f + .15f * Flicker + .24f * Surge);
+    const float Height = (Advanced ? 46.f : 29.f) + 8 * (Flicker - .5f) + 9 * Surge;
+    const auto Lip = FGraveExit::CryptLip(Advanced);
+    const FVector Mouth = At(Lip.X, Lip.Y);
+    Glow(Mouth + Y * 10, Advanced ? 39 : 29, 26, Mint, .075f + .075f * Flicker + .12f * Surge);
+    Flame(Mouth, Height, Advanced ? 13 : 7, Phase, .28f + .13f * Flicker + .22f * Surge);
     if (Advanced)
         Flame(Mouth + X * 9, Height * .68f, 7.f, Phase + 2.1f, .40f + .22f * Surge);
 
@@ -84,10 +86,10 @@ inline void DrawCryptLight(FSurface& Light, FSurface& Mist, const FAtlasRect& Sm
     }
     for (int32 Side : {-1, 1})
     {
-        const FVector Eye = Advanced ? At(112 + 8 * Side, 115) : At(113 + 5 * Side, 124);
+        const FVector Eye = Advanced ? At(114 + 9 * Side, 111) : At(111 + 6 * Side, 118);
         Glow(Eye, Advanced ? 8 : 6, 6, Advanced ? FLinearColor(1, .055, .012) : Mint,
              .12f + .11f * Flicker + .50f * Surge);
     }
-    Glow(At(Advanced ? 181 : 180, 136), 15, 17, FLinearColor(1, .42, .06), .09f + .10f * (1 - Flicker));
+    Glow(Advanced ? At(180, 136) : At(178, 135), 13, 15, FLinearColor(1, .42, .06), .09f + .10f * (1 - Flicker));
 }
 }

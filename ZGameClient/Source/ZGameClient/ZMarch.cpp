@@ -177,7 +177,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
                     Start.From = Warp->From;
                     Start.To = Warp->Next;
                     Start.Slot = Start.Destination = Warp->BlinkSlot;
-                    Start.Begin = Start.End = Warp->Progress;
+                    Start.Begin = Start.End = float(Warp->Progress);
                     P.BlinkFrom = Start.Foot(Centers, U, 0.f, false);
                 }
             }
@@ -239,17 +239,17 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
         else if (P.CampEdge)
         {
             // The simulation owns the first edge, including pauses and speed changes.
-            P.Begin = Old && Old->To == U.Next ? Old->End : U.Progress;
-            P.End = U.Progress;
+            P.Begin = Old && Old->To == U.Next ? Old->End : float(U.Progress);
+            P.End = float(U.Progress);
             P.Holding = P.Begin == P.End;
         }
         else if (P.OnEdge())
         {
-            P.Begin = Old && Old->To == U.Next ? Old->End : U.Progress;
-            const float Delta = G.Cards[U.Card].Spec(U.Form).Speed * G.MoveRate(U) * BattleTime::Seconds;
+            P.Begin = Old && Old->To == U.Next ? Old->End : float(U.Progress);
+            const float Delta = float(G.Cards[U.Card].Spec(U.Form).Speed * G.MoveRate(U) * BattleTime::FixedStep);
             // Redistribute only the remaining distance if the rate changes.
             // Include the arrival interval, and never extrapolate past the next center.
-            const int32 Steps = Delta > 0 ? FMath::Max(1, FMath::CeilToInt((1 - U.Progress) / Delta - .00001f)) : 0;
+            const int32 Steps = Delta > 0 ? FMath::Max(1, FMath::CeilToInt((1 - float(U.Progress)) / Delta - .00001f)) : 0;
             P.End = Steps > 0 ? P.Begin + (1 - P.Begin) / (Steps + 1) : P.Begin;
         }
         const auto& Card = G.Cards[U.Card];

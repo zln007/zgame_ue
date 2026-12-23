@@ -105,4 +105,7 @@ void AZTable::FrameSunkenPass(FVector2D Area)
     const FVector Center = Aim + Look * (Depth - Range) + FVector::RightVector * (View.Shift * Pixel)
                          + Up * ((Origin.Y - RearLine) * Pixel);
     Skyline->SetRelativeTransform(FTransform(Tilt, Center, FVector(1., View.Width * Pixel, View.Height * Pixel)));
+    // The sand can cover the entire screen at full tilt. Extend only the panorama's
+    // occlusion bounds to the eye so a stale query cannot hide the returning horizon.
+    Skyline->UpdateOcclusionBoundsSlack(float(Depth));
 }

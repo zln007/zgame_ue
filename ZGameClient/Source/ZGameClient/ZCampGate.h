@@ -23,16 +23,16 @@ struct FCampGate
         switch (Id)
         {
         case 1001:
-        case 1002: return {113, 32, 159, 187, 241};
-        case 1003: return {137, 27, 170, 193, 241};
-        case 1004: return {112, 16, 178, 198, 241};
-        case 1005: return {114, 28, 164, 190, 240};
-        case 1007: return {116, 13, 176, 191, 224};
-        case 1008: return {119, 15, 163, 181, 230};
-        case 2003: return {126, 24, 139, 156, 214, true};
-        case 2004: return {Advanced ? 121.f : 116.f, 29, 165, 187, 239};
-        case 2005: return {Advanced ? 125.f : 120.f, 19, 163, 183, 234};
-        case 2006: return {Advanced ? 118.f : 116.f, 24, 154, 182, 226, true};
+        case 1002: return {108, 29, 163, 185, 240};
+        case 1003: return {136, 26, 173, 194, 241};
+        case 1004: return {109, 25, 188, 207, 243};
+        case 1005: return {113, 26, 166, 189, 243};
+        case 1007: return {118, 17, 176, 193, 226};
+        case 1008: return {116, 19, 173, 191, 234};
+        case 2003: return Advanced ? FArch{126, 24, 148, 170, 205, true} : FArch{127, 26, 135, 158, 200, true};
+        case 2004: return Advanced ? FArch{122, 29, 163, 185, 239} : FArch{117, 30, 158, 184, 239};
+        case 2005: return {126, 19, 163, 184, 229};
+        case 2006: return {116, 25, 157, 188, Advanced ? 226.f : 225.f, true};
         default: return {};
         }
     }

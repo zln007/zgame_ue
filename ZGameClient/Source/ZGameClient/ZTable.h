@@ -64,6 +64,12 @@ struct FBoardLabel
     int32 Id;
     float PendingDamage = 0;
 };
+struct FBuildingLabel : FBoardLabel
+{
+    // Keep status bars at full height while shots follow the exposed masonry.
+    float BuiltFraction = 1;
+    FVector HitPoint() const { return FMath::Lerp(Foot, Head, .49 * BuiltFraction); }
+};
 struct FUnitLabel : FBoardLabel
 {
     const FArtRegion* Sprite;
@@ -101,6 +107,7 @@ struct FCaptureMark
 struct FTileVisual
 {
     int32 Side = INDEX_NONE;
+    int32 TerrainId = INDEX_NONE;
     double CapturedAt = -1.;
     ZGame::ESite Site = ZGame::ESite::Empty;
     int32 Level = 0;
@@ -195,9 +202,10 @@ class AZTable : public AActor
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool Setup(const ZGame::FBattle& Game, bool Compact);
     void Frame(const ZGame::FBattle& Game, float Fraction, int32 Selected, TConstArrayView<FCellOutline> CellOutlines,
-               float AudioRate);
+               float AudioRate, FVector2D FieldY);
     ZGame::FUnitAudio UnitAudio;
     ZGame::FMarch March;
+    void ResetReplayView(const ZGame::FBattle& Game);
     void AdvanceMarch(const ZGame::FBattle& Game);
     void Layout(FVector2D Screen, FVector2D Center, FVector2D Area, float PixelsPerUnit, bool Overview);
     FVector2D ProjectAt(FVector World) const;
@@ -215,12 +223,13 @@ class AZTable : public AActor
     float Zoom = DefaultZoomStep / 10.f;
     FVector2D MaxPan = FVector2D::ZeroVector;
     TArray<FVector> Centers;
-    TArray<FBoardLabel> Buildings;
+    TArray<FBuildingLabel> Buildings;
     TArray<FUnitLabel> Units;
 #if WITH_DEV_AUTOMATION_TESTS
     const FArtRegion* BattleFrame(const FString& Key) const { return Art.Find(Key); }
 #endif
     FVector ImpactPoint(const ZGame::FImpact& Event) const;
+    bool LifeLinkPoint(int32 Serial, int32 Tick, FVector& Out) const;
     float ScaleAt(FVector World) const;
     // Distance from the board centre to the farthest visible edge over all horizontal pans.
     double ViewReach(double Depth, bool Left) const
@@ -234,10 +243,12 @@ class AZTable : public AActor
     }
     FVector Corner(int32 Index) const;
     bool bLegacy = false, Scenic = false, bTopDown = false;
-    // Temporary construction view does not change the player's V toggle.
-    float BuildBlend = 0;
+    // Temporary placement views leave the player's V toggle alone.
+    bool bPlacementView = false;
+    float PlacementBlend = 0, BuildBlend = 0;
+    float PlacementAmount() const { return FMath::SmoothStep(0.f, 1.f, PlacementBlend); }
     float BuildAmount() const { return FMath::SmoothStep(0.f, 1.f, BuildBlend); }
-    float TopDownAmount() const { return bTopDown ? 1.f : BuildAmount(); }
+    float TopDownAmount() const { return bTopDown ? 1.f : FMath::Max(PlacementAmount(), BuildAmount()); }
     float StepX() const { return 112; }
     float StepY() const { return 98; }
 
@@ -286,6 +297,8 @@ class AZTable : public AActor
     void DrawIceGlints(ZGame::FSurface& Light, float Time) const;
     void DrawBuildingLight(ZGame::FSurface& Light, FVector Foot, float Height, float Time, float Alpha) const;
     void Landscape(const ZGame::FBattle& Game);
+    void UpdateTerrainCenters(const ZGame::FBattle& Game);
+    void UpdateTerrainBlend(const ZGame::FBattle& Game);
     TOptional<bool> GMArtReady;
     bool LoadArt(const ZGame::FBattle& Game, bool GMOnly = false);
     void LoadAdvancedArt(const ZGame::FBattle& Game);

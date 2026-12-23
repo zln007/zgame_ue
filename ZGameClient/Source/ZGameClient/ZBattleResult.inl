@@ -8,7 +8,7 @@ struct FResultSide
         : Team(Side), Area(Game.Area(Side)), Kills(Game.Kills[Side]), HP(Game.Tiles[Game.Castle[Side]].HP)
     {
         for (const auto& Entry : Game.Reports[Side])
-            Damage += Entry.Damage;
+            Damage += float(Entry.Damage);
     }
 };
 
@@ -111,8 +111,8 @@ void FPaint::BattleResult()
             true, Pressed ? RGB(0xd3ccdc) : Hover ? L(1.2f, 1.2f, 1.2f) : L::White);
         Text(Name, Center, At + 44*K, 32*K, Primary ? Deep : Paper, 208*K, !Primary);
     };
-    const bool Rematch = !H.Online() && !H.Watching();
+    const bool Rematch = !H.Online();
     ResultButton(Rematch ? CX - 182*K : CX, A::Home, TEXT("返回大厅"), !Rematch);
     if (Rematch)
-        ResultButton(CX + 182*K, A::Play, TEXT("重新开战"), true);
+        ResultButton(CX + 182*K, H.Watching() ? A::ReplayRestart : A::Play, H.Watching() ? TEXT("再看一次") : TEXT("重新开战"), true);
 }

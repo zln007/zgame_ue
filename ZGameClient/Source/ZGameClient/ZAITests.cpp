@@ -1,6 +1,7 @@
 #include "ZMarch.h"
 #include "ZAIEditor.h"
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "Misc/FileHelper.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -140,7 +141,7 @@ bool FZAITowerTest::RunTest(const FString&)
     const int32 Cell = Start(true, 2, AICard(G, 1008));
     if (Cell < 0) return false;
     G.Army[1].Cell = Cell + 2;
-    const float AirHP = G.Army[1].HP;
+    const FFixed AirHP = G.Army[1].HP;
     G.Step();
     TestTrue(TEXT("Ground-only cannon ignores flyers in selection and splash"), G.Impacts.Num() == 1 &&
         G.Impacts[0].Target == G.Army[0].Serial && G.Army[1].HP == AirHP);
@@ -175,7 +176,7 @@ bool FZAIRaiseShieldTest::RunTest(const FString&)
         auto& U = G.Army[0];
         if (!Advanced) U.HandStars = 0;
         const auto& Spec = Card.Spec(U.Form);
-        const float Normal = G.MoveRate(U);
+        const FFixed Normal = G.MoveRate(U);
         U.SealUntil = 3;
         G.Step();
         TestTrue(TEXT("Seal blocks release without spending the cooldown"), !U.GuardReady && U.AI.LastRule == 3);
@@ -187,7 +188,7 @@ bool FZAIRaiseShieldTest::RunTest(const FString&)
             U.AI.Last == EAIIntent::Cast && U.SkillSlot == 5 && U.Guarding(Start) &&
             U.GuardUntil == Start + 5 * BattleTime::Hz && U.GuardReady == Start + 10 * BattleTime::Hz &&
             G.BuffIcons(U).Contains(G.Buffs.Find(109)) && U.Next == Cell + 1 && U.Progress > 0);
-        TestEqual(TEXT("Movement cost"), G.MoveRate(U), .6f * Normal, .0001f);
+        TestFixedEqual(*this, TEXT("Movement cost"), G.MoveRate(U), .6f * Normal, .0001f);
         const int32 Clock = U.MotionMs(Start) + 1200;
         const auto Pose = Spec.Sample(U, true, .8f, Clock, 10000);
         TestTrue(TEXT("Raised walk loops and yields to stationary and attack poses"),
@@ -218,11 +219,11 @@ bool FZAIRaiseShieldTest::RunTest(const FString&)
             else G.Programs[0].Add(1001).Rules.Add({1, {2}, {}, {}, {}, {{2,5}}});
             auto& Attacker = G.Cards[G.Army[1].Card];
             Attacker.Crit = 0;
-            const float Before = G.Army[0].HP;
-            const float Power = Attacker.AttackPower(4) - G.Armor(G.Army[0]);
+            const FFixed Before = G.Army[0].HP;
+            const FFixed Power = Attacker.AttackPower(4) - G.Armor(G.Army[0]);
             G.Step();
             TestEqual(TEXT("Only release actions start the trait"), G.Army[0].Guarding(G.Tick), Guard);
-            TestEqual(TEXT("Only ranged hits are halved after armor"), Before - G.Army[0].HP,
+            TestFixedEqual(*this, TEXT("Only ranged hits are halved after armor"), Before - G.Army[0].HP,
                       Power * (Guard && Enemy == 1003 ? .5f : 1.f), .001f);
         }
 
@@ -238,24 +239,24 @@ bool FZAIRaiseShieldTest::RunTest(const FString&)
     if (Mage < 0 || !G.GMSpawn(0, At, Infantry, false).IsEmpty()) return false;
     G.Step();
     auto& Guard = G.Army[0];
-    const float Armor = G.Armor(Guard);
-    const float HP = Guard.HP;
+    const FFixed Armor = G.Armor(Guard);
+    const FFixed HP = Guard.HP;
     Castle.Cooldown = 0;
     G.Step();
     const float Shot = G.Data->GetObjectField(TEXT("castle"))->GetNumberField(TEXT("atk"));
-    TestEqual(TEXT("Castle shots respect raised shields"), HP - Guard.HP, (Shot - Armor) * .5f, .001f);
+    TestFixedEqual(*this, TEXT("Castle shots respect raised shields"), HP - Guard.HP, (Shot - Armor) * .5f, .001f);
     Castle.Cooldown = 30;
     const auto& Fire = G.Cards[Mage].Fireball;
     Guard.Ward = {5, 5, 100};
     G.Fireballs.Add({{90, 1, Mage, G.Castle[1], EUnitForm::Base}, At, G.Tick, G.Tick + 1});
-    const float BeforeFire = Guard.HP;
+    const FFixed BeforeFire = Guard.HP;
     G.Step();
-    TestEqual(TEXT("Ward absorbs before armor and guard"), BeforeFire - Guard.HP,
+    TestFixedEqual(*this, TEXT("Ward absorbs before armor and guard"), BeforeFire - Guard.HP,
               (Fire.Damage - 5 - .8f * Armor) * .5f, .001f);
-    const float BeforeBurn = Guard.HP;
+    const FFixed BeforeBurn = Guard.HP;
     for (int32 I = 0; I < BattleTime::Hz; ++I) G.Step();
-    TestEqual(TEXT("Burn ignores the raised shield"), BeforeBurn - Guard.HP,
-              FMath::Max(1.f, Fire.Burn - .7f * Armor), .001f);
+    TestFixedEqual(*this, TEXT("Burn ignores the raised shield"), BeforeBurn - Guard.HP,
+              FMath::Max(FFixed(1), Fire.Burn - .7f * Armor), .001f);
     return true;
 }
 
@@ -277,7 +278,7 @@ bool FZAIEngagementTest::RunTest(const FString&)
         G.Step();
         TestTrue(TEXT("Only the first melee soldier commits to a crossing"),
             Mover.Next == Defender.Cell && Defender.Next < 0 && Defender.AI.LastRule == 1004);
-        const float HP = Mover.HP;
+        const FFixed HP = Mover.HP;
         for (int32 I = 0; I < 20 && Mover.Next >= 0; ++I)
         {
             G.Step();
@@ -359,7 +360,7 @@ bool FZAIInterceptTest::RunTest(const FString&)
         auto& Chaser = G.Army[1 - Moving];
         Mover.Next = Meeting;
         Mover.Progress = .25f;
-        const float MoverHP = Mover.HP, ChaserHP = Chaser.HP;
+        const FFixed MoverHP = Mover.HP, ChaserHP = Chaser.HP;
         G.Step();
         TestTrue(TEXT("Intercept a moving enemy instead of following its vacated cell"),
             Chaser.Next == Meeting && G.Tiles[Meeting].Count[0] == 1 && G.Tiles[Meeting].Count[1] == 1);
@@ -506,7 +507,7 @@ bool FZAIFocusTest::RunTest(const FString&)
             const auto Idle = Decide();
             TestTrue(TEXT("Ignore friendly objectives, wait for a mine or fall back without a tower"),
                 Template == 1008 ? Idle.Kind == EAIIntent::Mute : Idle.Target.Kind == EAITarget::Unit);
-            const float SoldierHP = G.Army[1].HP;
+            const FFixed SoldierHP = G.Army[1].HP;
             Place(Dest, 1-Side, Goal);
             G.Step();
             TestTrue(TEXT("Bypass a soldier and other buildings to reach the preferred building"),
@@ -534,7 +535,7 @@ bool FZAIFocusTest::RunTest(const FString&)
         G.Programs[1].Add(2001).Rules.Add({1,{2},{},{},{},{{4}}});
         if (!G.GMSpawn(0, Cell, Card, false).IsEmpty() || !G.GMSpawn(1, Cell, AICard(G, 2001), false).IsEmpty())
             return false;
-        const float HP = G.Army[1].HP;
+        const FFixed HP = G.Army[1].HP;
         G.Step();
         TestTrue(TEXT("No mine means no opportunistic casts or attacks"), G.Army[0].Next < 0 &&
             G.Army[0].Bomber.BlastAt < 0 && G.Army[0].CastingUntil == 0 && G.Army[1].HP == HP);
@@ -976,6 +977,70 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
         Angel.CastMode(5, 3) == ECastMode::AI && Angel.CastMode(5, 4) == ECastMode::Unavailable &&
         Angel.CastMode(4, 4) == ECastMode::Automatic && Angel.CastMode(6, 4) == ECastMode::Unavailable &&
         Angel.AdvancedSpec.CastMode(6, 4) == ECastMode::AI);
+
+    // Both "any" and a sustained action choose by unlock tier, even when a lower spell waited longer.
+    if (!Setup(1007, 4, true)) return false;
+    Rule(0).Modifier = {4, 4};
+    auto Choose = [&]() { return FUnitBrain(G, G.Army[0]).Decide().Slot; };
+    G.Tick = 10;
+    auto& Caster = G.Army[0];
+    Caster.Mage.MeteorReady = G.Tick;
+    TestEqual(TEXT("Meteor wins on its ready tick"), Choose(), 6);
+    Caster.Mage.MeteorReady = 100;
+    TestEqual(TEXT("Repeated any chooses teleport over blizzard"), Choose(), 3);
+    Caster.Mage.TeleportReady = 100;
+    TestEqual(TEXT("Blizzard precedes the innate fireball"), Choose(), 1);
+    Caster.BlizzardReady = 100;
+    TestEqual(TEXT("Fireball remains available as the last choice"), Choose(), 5);
+
+    if (!Setup(1007, 4, true)) return false;
+    Rule(5);
+    Rule(0);
+    TestEqual(TEXT("A specific release before any stays first"), Choose(), 5);
+    G.Army[0].Fireball.ReadyAt = 100;
+    TestEqual(TEXT("An unavailable explicit action falls through to any"), Choose(), 6);
+    if (!Setup(1007, 4, true)) return false;
+    auto& Targeted = Rule(0);
+    Targeted.Target = {FAIRef::NearestEnemyUnit};
+    Targeted.Modifier = {4, 2};
+    G.Army[0].Mage.MeteorReady = 100;
+    TestEqual(TEXT("Teleport cannot satisfy an enemy selector"), Choose(), 1);
+    G.Army[0].BlizzardReady = 100;
+    TestEqual(TEXT("The repeated action still needs a valid target for the new spell"), Choose(), 5);
+    if (!Setup(1007, 4, true)) return false;
+    G.ReplayRules = EReplayRules::Hand119Building58;
+    Rule(0);
+    G.Army[0].Mage.MeteorReady = 1;
+    G.Tick = 2;
+    TestEqual(TEXT("Earlier recordings keep longest-ready blizzard"), Choose(), 1);
+
+    for (int32 Mode : {0, 1, 2})
+    {
+        if (!Setup(1008, 4, true)) return false;
+        auto& CastRule = Rule(Mode == 1 ? 3 : 0);
+        CastRule.Conditions.Add({21, 0});
+        if (Mode == 2) CastRule.Target = {FAIRef::NearestEnemyUnit};
+        Rule(1); // Must not preempt a successful first action.
+        G.Fallen.Add({0, AICard(G, 1001), G.Army[0].Cell, INDEX_NONE, EUnitForm::Base});
+        if (Mode == 0)
+            TestEqual(TEXT("Sword outranks automatic mass revival"), Choose(), 6);
+        G.Army[0].Angel.ReadyAt[6] = 100;
+        G.Step();
+        TestEqual(TEXT("Any yields to mass revival, a specified slot or enemy selector still directs light"),
+            G.Army[0].SkillSlot, Mode == 0 ? 4 : 3);
+    }
+
+    for (int32 Slot : {0, 5})
+    {
+        if (!Setup(2007, 4)) return false;
+        Rule(Slot);
+        G.Army[0].HP = 10;
+        G.Army[1].Cell = G.Army[0].Cell;
+        G.Fallen.Add({0, AICard(G, 1001), G.Army[0].Cell, INDEX_NONE, EUnitForm::Base});
+        G.Step();
+        TestEqual(TEXT("Pact precedes fear and army unless army is explicitly requested"),
+            G.Army[0].SkillSlot, Slot ? 5 : 4);
+    }
 
     // Change only the in-memory exported flags, then use the production loaders.
     auto Row = [&](int32 Id)

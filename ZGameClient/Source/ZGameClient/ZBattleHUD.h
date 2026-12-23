@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "InputCoreTypes.h"
 #include "ZMatchWorld.h"
 #include "ZAIEditor.h"
 #include "ZBattleHUD.generated.h"
@@ -69,16 +70,21 @@ enum class EZAction : uint8
     More,
     Promote,
     Preset,
+    CastleMenu,
+    CastleRace,
     SetActive,
     Tip,
     TipLink,
     TipBack,
     ConfirmSwap,
     CancelSwap,
+    AddCard,
+    RemoveCard,
     SelectMap,
     TowerList,
     Detail,
     Pause,
+    ToggleAutoPlacementView,
     Speed,
     Auto,
     Reset,
@@ -122,11 +128,13 @@ enum class EZAction : uint8
     CloseEquipment,
     EquipmentSlot,
     PreviewRank,
+    GMEquipmentRank,
+    GMApplyEquipmentRank,
     SetLink,
     InspectEquipment,
     FilterEquipment,
     Equip,
-    InspectSpecial
+    InspectSpecial, ReplayPick, ReplayDismiss, ReplayScrub, ReplayJump, ReplayHold, ReplayRestart
 };
 struct FZHit
 {
@@ -199,6 +207,9 @@ class AZBattleHUD : public AHUD
     }
     int32 PickedToken = INDEX_NONE;
     ZGame::FTowerLoadout TowerPresets[3];
+    ZGame::ECastleRace CastlePresets[3] = {ZGame::ECastleRace::Human, ZGame::ECastleRace::Human, ZGame::ECastleRace::Human};
+    bool CastleMenuOpen = false;
+    FZScroll CastleOptions;
     int32 TowerPage = 0;
     // Reading a form's skills must not change the pending loadout destination.
     int32 ChosenTowerSlot = INDEX_NONE, TowerForm = INDEX_NONE;
@@ -217,7 +228,7 @@ class AZBattleHUD : public AHUD
     float LobbyProgress() const { return float(LobbyBatch) / LobbyBatches(); }
     static constexpr int32 BattleLobby = 4, EquipmentPane = 7;
     static constexpr int32 DualFilter = 3, SetFilter = 4;
-    int32 EquipmentRank = 1, SetTip = 0;
+    int32 EquipmentRank = 1, PendingEquipmentRank = 1, SetTip = 0;
     bool AimDeathBook = false;
     int8 PassiveSlot = INDEX_NONE;
     int32 InspectedEquipmentSlot() const;
@@ -241,9 +252,14 @@ class AZBattleHUD : public AHUD
     {
         return Down && Dragging && !IgnoreClick && First.Action == EZAction::HandCard;
     }
+    FBox2D HandDragBounds() const;
     int32 ActiveToken() const;
     int32 HandDropCell() const;
-    bool HasReplay = false;
+    bool ReplayLibrary = false, ReplayHeld = false;
+    TArray<ZGame::FReplayEntry> Recordings;
+    FZScroll ReplayScroll;
+    TOptional<int32> ScrubTick;
+    bool ReplayBusy() const { return Watching() && (ScrubTick.IsSet() || Match->Seeking()); }
     ZGame::FAIEditor AIEditor;
     const FZHit* AIDragSource() const
     {
@@ -284,7 +300,7 @@ class AZBattleHUD : public AHUD
     FVector2D Screen, Origin, Pointer, StartPoint, Last;
     float Ratio = 1, Speed = 1, Accumulator = 0, NoticeTime = 0, Clock = 0;
     int32 MapIndex = 0, Hovered = -1, Selected = -1, Slot = 0, Inspect = 0, Wins = 0, Games = 0;
-    static constexpr int32 AllCardsPane = 6;
+    static constexpr int32 AllCardsPane = 6, AddCardPane = 10;
     TMap<int32, FString> CandidateRaces;
     FZScroll RaceOptions;
     bool RaceMenuOpen = false;
@@ -298,17 +314,18 @@ class AZBattleHUD : public AHUD
     float PromoteTime = 0, SwapTime = 0;
     int32 SwapSlot = INDEX_NONE;
     bool Comparing = false;
-    static FString DeckLimitText(int32 Rank = 0);
+    FString DeckLimitText() const;
     const TArray<int32>& EditingDeck() const { return Decks[Preset]; }
     FIntPoint CandidatePageSize() const
     {
-        return Mobile ? FIntPoint(4, 2) : FIntPoint(6, Pane == AllCardsPane ? 3 : 2);
+        return Mobile ? FIntPoint(4, 2) : FIntPoint(6, Pane == AllCardsPane || Pane == AddCardPane ? 3 : 2);
     }
     TArray<int32> CandidateCards() const;
     TArray<int32> ProposedDeck() const { return ProposedDeck(Slot, Inspect); }
     bool Mobile = false, InBattle = false, Paused = false;
+    bool AutoPlacementView = false;
     EZAction BattlePopup = EZAction::None;
-    bool Overview = false, Loaded = false;
+    bool Overview = false, Loaded = false, TowerNotice = false;
     FString Notice;
     UTexture2D* Image(const FString& Path, bool Grayscale = false);
     void Activate(EZAction Action, int32 Index = 0, int32 InlineLink = INDEX_NONE);
@@ -337,13 +354,15 @@ class AZBattleHUD : public AHUD
     FZHit First;
     FZScroll* DragList = nullptr;
     FZScroll* ScrollAt(FVector2D Point);
-    void PointerInput(bool Press, bool RightMouse);
+    void PointerInput(bool Press, const FKey& Button = EKeys::Invalid);
     void DropHand(int32 Token, const FZHit& Target);
     void Wheel(float Direction);
     bool Save();
     FVector2D SavedPan = FVector2D::ZeroVector, BuildPan = FVector2D::ZeroVector;
     float SavedZoom = 1;
     bool SavedOverview = false;
+    bool WantsPlacementView() const;
+    void UpdatePlacementView(bool Enabled, float Dt);
     void BeginConstruction();
     void CloseConstruction(bool Immediate = false);
     void UpdateConstruction(float Dt);
@@ -352,7 +371,9 @@ class AZBattleHUD : public AHUD
     void OrderResult(const ZGame::FMatchCommand& Order, const FString& Result);
     void ShowBattle();
     void LeaveMatch();
-    void StartReplay();
+    void StartReplay(const FString& Path = ZGame::FMatchTape::LastPath());
+    void SeekReplay(int32 Tick);
+    void ReplayRate();
     void ObserveMatch(float Seconds);
     void OpenMatchClock();
     TSharedPtr<ZGame::FBattle> LobbyState;
@@ -378,6 +399,7 @@ class AZBattleHUD : public AHUD
     void CompareCard(int32 To, int32 Card);
     TArray<int32> ProposedDeck(int32 To, int32 Card) const;
     void ApplySwap(int32 To, int32 Card);
+    void ApplyDeck(TArray<int32> Proposed, int32 ChangedSlot, bool Removed = false);
     void FocusEquipment(int32 Id);
     bool SelectFirstEquipment();
     void ResetSelection(int32 NewPane = 0);
@@ -386,6 +408,7 @@ class AZBattleHUD : public AHUD
     void HandleInput(float Dt);
 #if WITH_DEV_AUTOMATION_TESTS
     int32 TestStep = -1;
+    FVector2D TestPlacementPan = FVector2D::ZeroVector;
     int32 GMCheckTick = 0;
     FString GMCheckProfile;
     bool CapturedPromotion = false;

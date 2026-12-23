@@ -1,10 +1,74 @@
 #include "ZMatchLink.h"
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "Misc/FileHelper.h"
 #include "ZMarch.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 using namespace ZGame;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZFixedBattleTest, "ZGame.Landscape.Frames.FixedPoint",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZFixedBattleTest::RunTest(const FString&)
+{
+    constexpr auto E = FFixed::FromRaw(1);
+    constexpr auto Half = FFixed::FromRaw(5000);
+    constexpr auto Cap = FFixed::FromRaw(FFixed::Limit);
+    TestTrue(TEXT("Half units round away from zero"), E * Half == E && -E * Half == -E &&
+        E / 2 == E && -E / 2 == -E && E / 3 == 0);
+    TestTrue(TEXT("Large products and quotients saturate with sign"), Cap * 2 == Cap &&
+        -Cap / Half == -Cap && Cap + E == Cap && -Cap - E == -Cap && Cap * Half == Cap / 2 &&
+        (Cap - E) * (Cap - E) == Cap && Cap / Cap == 1);
+    TestTrue(TEXT("Time conversion respects the exact tick boundary"),
+        BattleTime::FixedStep * BattleTime::Hz == 1 && BattleTime::FromSeconds(BattleTime::FixedStep) == 1 &&
+        BattleTime::FromSeconds(BattleTime::FixedStep + E) == 2);
+    FRandomStream Stream(17), Reference(17);
+    const bool Never = BattleRandom::Roll(Stream, 0);
+    const bool Always = BattleRandom::Roll(Stream, 1);
+    Reference.GetUnsignedInt();
+    Reference.GetUnsignedInt();
+    TestTrue(TEXT("Guaranteed and impossible chances each consume one draw"),
+        !Never && Always && Stream.GetCurrentSeed() == Reference.GetCurrentSeed());
+
+    FBattle G;
+    if (!G.Load(false)) return false;
+    G.Start(G.MapFor(false), 726);
+    G.Tick = 0;
+    G.RedAuto = G.Auto = false;
+    const int32 Id = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    if (Id == INDEX_NONE) return false;
+    auto& Card = G.Cards[Id];
+    Card.Advanced = false;
+    Card.StarStats.Reset();
+    Card.Attack = 15;
+    Card.Defense = 4.6;
+    Card.Crit = 0;
+    const int32 At = G.Cols * (G.Rows / 2) + G.Cols / 2;
+    G.Tiles[At].Terrain = 0;
+    for (int32 Side : {0, 1})
+    {
+        G.Programs[Side].Add(Card.Id);
+        if (!G.GMSpawn(Side, At, Id, false).IsEmpty()) return false;
+    }
+    G.Army[0].Cooldown = 0;
+    auto& Target = G.Army[1];
+    Target.Cooldown = 100;
+    Target.HP = 100;
+    Target.Ward = {E, E, 10};
+    G.Step();
+    if (!TestEqual(TEXT("Both soldiers survive"), G.Army.Num(), 2)) return false;
+    TestEqual(TEXT("15 attack minus a 0.0001 ward and 4.6 armor"), G.Army[1].HP.Raw(), int64(896001));
+    TestEqual(TEXT("Attacker credit preserves the final digit"), G.Reports[0][Id].Damage.Raw(), int64(103999));
+    TestEqual(TEXT("Damage taken agrees exactly"), G.Reports[1][Id].Taken.Raw(), int64(103999));
+    const uint32 Hash = G.StateHash();
+    G.Army[1].HP += E;
+    TestNotEqual(TEXT("One raw unit changes the frame digest"), G.StateHash(), Hash);
+    G.Army[1].HP -= E;
+    G.Reports[0][Id].Damage += FFixed::FromRaw(1LL << 32);
+    TestNotEqual(TEXT("Digest includes the high word of totals"), G.StateHash(), Hash);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCadenceTest, "ZGame.Landscape.Frames.Cadence",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZCadenceTest::RunTest(const FString&)
@@ -30,7 +94,7 @@ bool FZCadenceTest::RunTest(const FString&)
     G.Army[0].Cooldown = .1f;
     G.Programs[0].Add(1001); // Cache a basic attack, not a first-tick self cast.
     G.Army[1].Cooldown = 100.f;
-    const float HP = G.Army[1].HP;
+    const FFixed HP = G.Army[1].HP;
     const int32 Gold = G.Gold[0];
     for (int32 Tick = 1; Tick <= 20; ++Tick)
     {
@@ -38,7 +102,7 @@ bool FZCadenceTest::RunTest(const FString&)
         if (!TestEqual(TEXT("One step per 50 ms"), G.Tick, Tick) || G.Army.Num() != 2)
             return false;
         TestEqual(TEXT("Choose every other step"), G.Army[0].AI.Decisions, (Tick + 1) / 2);
-        if (Tick == 1) TestEqual(TEXT("Cooldown still running"), G.Army[1].HP, HP);
+        if (Tick == 1) TestFixedEqual(*this, TEXT("Cooldown still running"), G.Army[1].HP, HP);
         if (Tick == 2) TestTrue(TEXT("Cached attack resolves between decisions"), G.Army[1].HP < HP);
         if (Tick < 20) TestEqual(TEXT("No extra income"), G.Gold[0], Gold);
     }
@@ -161,12 +225,31 @@ bool FZMatchLinkTest::RunTest(const FString&)
     if (!Blue.Load(false) || !Red.Load(false)) return false;
     Blue.TowerSets[0] = {{3, 0, 2}};
     Red.TowerSets[0] = {{1, 2, 0}};
+    Red.CastleRaces[0] = ECastleRace::Undead;
     Blue.TowerTargets[0].Add(2, FAIRef{6, 50});
     Red.TowerTargets[0].Add(2, FAIRef{18});
     FMatchSession Host, Guest;
     FMatchLink A, B;
-    // The guest opens with a mine. Both draw a chest from a pool with a camp kit and an open arrow tower.
-    const int32 Seed = HandRules::Enabled ? 45194 : 314;
+    // Keep the real shared pool and independent streams. Expanding the catalogue changes
+    // the seed which deals both peers a chest on the first special refill.
+    int32 Seed = 314;
+    if (HandRules::Enabled)
+    {
+        FBattle Probe = Blue;
+        const int32 ChestIndex = Probe.HandConfig.Specials.IndexOfByPredicate(
+            [](const FSpecialCard& C) { return C.Effect == ESpecialEffect::Chest; });
+        if (ChestIndex < 0) return false;
+        for (Seed = 1; Seed <= 4096; ++Seed)
+        {
+            Probe.Start(Probe.MapFor(false), Seed, true);
+            auto First = [&](int32 Side)
+            {
+                return Probe.SpecialAtRoll(BattleRandom::Range(Probe.Hands[Side].SpecialRandom, 1, Probe.SpecialWeight()));
+            };
+            if (First(0) == ChestIndex && First(1) == ChestIndex) break;
+        }
+        if (!TestTrue(TEXT("Find a shared first chest"), Seed <= 4096)) return false;
+    }
     if (!TestTrue(TEXT("Two TCP peers"), A.Listen(0, 102, Seed, false, true) && A.Port() > 0 &&
         B.Join(TEXT("127.0.0.1"), A.Port()))) return false;
     auto Pump = [&](double Dt)
@@ -187,9 +270,14 @@ bool FZMatchLinkTest::RunTest(const FString&)
         Host.Tape.Setup.TowerTargets[1].FindRef(2) == FAIRef{18} &&
         Guest.Tape.Setup.TowerTargets[0].FindRef(2) == FAIRef{6, 50});
     if (Blue.HandMode)
+    {
+        TestTrue(TEXT("Peers and tapes agree on both castle choices"),
+            Blue.CastleRaces[1] == ECastleRace::Undead && Red.CastleRaces[0] == ECastleRace::Human &&
+            Host.Tape.Setup.CastleRaces[1] == ECastleRace::Undead && Guest.Tape.Setup.CastleRaces[1] == ECastleRace::Undead);
         TestTrue(TEXT("Each peer keeps its selected towers"), Blue.TowerSets[1].Find(3) < 0 &&
             Red.TowerSets[0].Find(1) < 0 && Host.Tape.Setup.TowerSets[1].Find(2) == 1 &&
             Guest.Tape.Setup.TowerSets[0].Find(3) == 0);
+    }
     for (int32 I = 0; I < 36; ++I)
         if (!Pump(.1)) return false;
     const int32 Mine = Red.Tiles.IndexOfByPredicate([&](const FTile& T)
@@ -202,9 +290,9 @@ bool FZMatchLinkTest::RunTest(const FString&)
     TestTrue(TEXT("Guest cannot advance on elapsed time"), B.Pump(Red, Guest, .8) && Red.Tick <= Blue.Tick);
     if (Blue.HandMode)
     {
-        for (int32 I = 0; I < 55; ++I)
+        for (int32 I = 0; I < 300 && Red.Tick < Red.HandConfig.SpecialInterval; ++I)
             if (!Pump(.1)) return false;
-        const int32 Chest = Blue.Hands[0].Slots[Blue.HandConfig.Opening].Token;
+        const int32 Chest = Blue.Hands[0].Slots[Blue.HandConfig.TroopCapacity].Token;
         const auto Left = Blue.ChestOptions(0, Chest), Right = Red.ChestOptions(1, Chest);
         if (!TestTrue(TEXT("Chests dealt to both peers"), Left.Num() == 3 && Right.Num() == 3)) return false;
         TestTrue(TEXT("Each peer sends only its own token and choice"),
@@ -218,7 +306,7 @@ bool FZMatchLinkTest::RunTest(const FString&)
             R->Card == Right[0].Card && R->Special == Right[0].Special && R->Level == Right[0].Level);
         for (int32 I = 0; I < 1800 && Red.Tick < Red.HandConfig.RecruitUnlock; ++I)
             if (!Pump(.1)) return false;
-        // Regular draws now fill all twelve slots before recruitment unlocks. Free a slot over TCP.
+        // Regular draws now fill the troop slots before recruitment unlocks. Free a slot over TCP.
         const int32 Soldier = Red.Hands[1].Slots[0].Token;
         const int32 Drop = Red.Tiles.IndexOfByPredicate([&](const FTile& T)
             { return T.Side == 1 && !T.Terrain && T.Site == ESite::Empty; });
@@ -239,6 +327,8 @@ bool FZMatchLinkTest::RunTest(const FString&)
         const int32 At = *Lot;
         for (int32 I = 0; I < 10; ++I)
             if (!Pump(.1)) return false;
+        TestTrue(TEXT("Both peers see the same construction start"), Red.TowerBuilding(Red.Tiles[At]) &&
+            Blue.TowerBuilding(Blue.Tiles[At]) && Red.Tiles[At].BuiltTick == Blue.Tiles[At].BuiltTick);
         if (!TestTrue(TEXT("Guest sells its tower through the command channel"), Red.TowerRefund(1, At) > 0 &&
             B.Input(Red, Guest, {EMatchOp::SellTower, At, Red.Tiles[At].TowerState.SaleToken}))) return false;
         for (int32 I = 0; I < 10; ++I)
@@ -255,7 +345,8 @@ bool FZMatchLinkTest::RunTest(const FString&)
         if (!(I % 16)) FPlatformProcess::Sleep(.001f);
     }
     TestTrue(TEXT("Host sealed guest intents"), Host.Tape.Inputs.Num() == (Blue.HandMode ? 10 : 4) &&
-        (Blue.HandMode ? Blue.RedUses[0] == 2 && Red.Uses[0] == 3 :
+        (Blue.HandMode ? Blue.RedUses[0] == INDEX_NONE && Red.Uses[0] == INDEX_NONE &&
+                         Blue.RedReady[0] > 0 && Blue.RedReady[0] == Red.RedReady[0] && !Red.Ready[0] :
                          Blue.RedUses[1] == 1 && Red.Uses[1] == 2) && Blue.RedAuto && Red.Auto);
     TestTrue(TEXT("Peers match through final frame"), Red.Winner != -2 && Red.Winner == Blue.Winner &&
         Guest.Tape.Hashes == Host.Tape.Hashes && Blue.StateHash() == Red.StateHash());

@@ -42,7 +42,7 @@
     ]
   ],
   "rarity": [
-    55,
+    100,
     30,
     12,
     3
@@ -53,12 +53,13 @@
     55,
     80
   ],
-  "capacity": 12,
+  "troopCapacity": 10,
   "towerQuota": {
     "opening": 0,
     "intervalMs": 10000,
     "limit": 3
   },
+  "towerBuildMs": 5000,
   "towerKindLimits": [
     [
       1,
@@ -97,7 +98,7 @@
   "recruitCooldownMs": 10000,
   "capturedTowerKinds": [],
   "opening": 3,
-  "baseMs": 6500,
+  "baseMs": 7000,
   "bonusMs": 500,
   "firstSpeedupMs": 60000,
   "secondSpeedupMs": 90000,
@@ -109,30 +110,48 @@
         100,
         6,
         10
+      ],
+      "growth": [
+        30.0,
+        0,
+        0
       ]
     },
     "2": {
       "set": 101,
       "params": [
         10
+      ],
+      "growth": [
+        10.0
       ]
     },
     "3": {
       "set": 101,
       "params": [
         1
+      ],
+      "growth": [
+        0.3
       ]
     },
     "4": {
       "set": 101,
       "params": [
         10
+      ],
+      "growth": [
+        20.0
       ]
     },
     "5": {
       "set": 0,
       "params": [
         5,
+        0.5
+      ],
+      "growth": [
+        -1.0,
         0.5
       ]
     },
@@ -141,14 +160,23 @@
       "params": [
         50,
         20,
-        8,
-        3
+        6,
+        15
+      ],
+      "growth": [
+        10.0,
+        5.0,
+        0,
+        0
       ]
     },
     "7": {
       "set": 0,
       "params": [
         1
+      ],
+      "growth": [
+        1.0
       ]
     },
     "8": {
@@ -157,6 +185,11 @@
         35,
         12,
         2
+      ],
+      "growth": [
+        5.0,
+        -1.0,
+        0
       ]
     },
     "9": {
@@ -166,68 +199,349 @@
         50,
         5,
         12
+      ],
+      "growth": [
+        20.0,
+        0,
+        1.0,
+        0
       ]
     },
     "10": {
       "set": 0,
       "params": [
         15
+      ],
+      "growth": [
+        4.0
       ]
     },
     "12": {
       "set": 0,
       "params": [
-        20
+        30
+      ],
+      "growth": [
+        10.0
       ]
     },
     "13": {
       "set": 0,
       "params": [
-        25,
-        20,
-        30
+        30,
+        15,
+        120
+      ],
+      "growth": [
+        15.0,
+        0,
+        60.0
       ]
     },
     "14": {
       "set": 0,
       "params": [
         1
+      ],
+      "growth": [
+        1.0
       ]
     },
     "15": {
       "set": 102,
       "params": [
-        5
+        10
+      ],
+      "growth": [
+        5.0
       ]
     },
     "16": {
       "set": 102,
       "params": [
         10
+      ],
+      "growth": [
+        4.0
       ]
     },
     "17": {
       "set": 103,
       "params": [
-        5
+        10
+      ],
+      "growth": [
+        10.0
       ]
     },
     "18": {
       "set": 103,
       "params": [
         8
+      ],
+      "growth": [
+        4.0
+      ]
+    },
+    "19": {
+      "set": 104,
+      "params": [
+        5,
+        18
+      ],
+      "growth": [
+        0,
+        5.0
+      ]
+    },
+    "20": {
+      "set": 104,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "28": {
+      "set": 108,
+      "params": [
+        24
+      ],
+      "growth": [
+        12.0
+      ]
+    },
+    "29": {
+      "set": 108,
+      "params": [
+        20
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "30": {
+      "set": 109,
+      "params": [
+        15,
+        5
+      ],
+      "growth": [
+        5.0,
+        0
+      ]
+    },
+    "31": {
+      "set": 109,
+      "params": [
+        2
+      ],
+      "growth": [
+        0.7
+      ]
+    },
+    "43": {
+      "set": 114,
+      "params": [
+        40
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "44": {
+      "set": 114,
+      "params": [
+        25
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "45": {
+      "set": 114,
+      "params": [
+        100
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "46": {
+      "set": 115,
+      "params": [
+        12
+      ],
+      "growth": [
+        5.0
+      ]
+    },
+    "47": {
+      "set": 115,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "48": {
+      "set": 116,
+      "params": [
+        30,
+        5,
+        20
+      ],
+      "growth": [
+        10.0,
+        0,
+        -1.0
+      ]
+    },
+    "49": {
+      "set": 116,
+      "params": [
+        12
+      ],
+      "growth": [
+        12.0
+      ]
+    },
+    "50": {
+      "set": 116,
+      "params": [
+        80,
+        1
+      ],
+      "growth": [
+        30.0,
+        1.0
+      ]
+    },
+    "51": {
+      "set": 116,
+      "params": [
+        20
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "52": {
+      "set": 0,
+      "params": [
+        2
+      ],
+      "growth": [
+        2.0
+      ],
+      "defenseByRank": [
+        2,
+        4,
+        6,
+        8,
+        10
+      ]
+    },
+    "53": {
+      "set": 117,
+      "params": [
+        30,
+        8
+      ],
+      "growth": [
+        10.0,
+        0
+      ]
+    },
+    "54": {
+      "set": 117,
+      "params": [
+        10,
+        50
+      ],
+      "growth": [
+        10.0,
+        10.0
+      ]
+    },
+    "55": {
+      "set": 117,
+      "params": [
+        4
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "56": {
+      "set": 118,
+      "params": [
+        20
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "57": {
+      "set": 118,
+      "params": [
+        0.5
+      ],
+      "growth": [
+        0.5
+      ]
+    },
+    "58": {
+      "set": 118,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "59": {
+      "set": 119,
+      "params": [
+        40,
+        8
+      ],
+      "growth": [
+        20.0,
+        0
+      ]
+    },
+    "60": {
+      "set": 119,
+      "params": [
+        50
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "61": {
+      "set": 119,
+      "params": [
+        12
+      ],
+      "growth": [
+        12.0
       ]
     }
   },
   "castleBonus": 1,
   "mergeThreshold": 5,
   "overflowGoldPerStar": 5,
-  "frostGuardMs": 1000,
+  "frostGuardMs": 3000,
   "dawnDraw": 1,
   "initialGold": 100,
-  "mirrorChance": 2000,
-  "specialCount": 5,
-  "specialChance": 2000,
+  "mirrorChance": 3000,
+  "specialCount": 7,
+  "specialIntervalMs": 16000,
+  "specialCapacity": 5,
   "specials": [
     {
       "id": 1,
@@ -868,6 +1182,210 @@
       "note": "驻兵免疫异常状态，塔提供生命和防御。塔毁后原兵满血落地",
       "label": "驻塔射程+1",
       "detail": "仅可与攻击范围大于1的刺客合成"
+    },
+    {
+      "id": 51,
+      "name": "死亡笔记",
+      "action": "DeathNote",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        5,
+        0,
+        0
+      ],
+      "note": "记录下次直接出兵的星级，5秒后双方同星在场兵全部死亡",
+      "label": "记录下次出兵星级",
+      "detail": "5秒后双方同星兵死亡|突破单独计算"
+    },
+    {
+      "id": 52,
+      "name": "以下克上",
+      "action": "Underdog",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        6,
+        0,
+        0
+      ],
+      "note": "双方都在圈内时生效，技能和圈外普攻照常",
+      "label": "高星不能普攻低星",
+      "detail": "持续6秒|突破高于4星"
+    },
+    {
+      "id": 53,
+      "name": "悬赏战旗",
+      "action": "BountyFlag",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        6,
+        60,
+        0
+      ],
+      "note": "夺下旗格激活赏金，到时地归谁谁领金，未夺下无人领",
+      "label": "夺旗争60金",
+      "detail": "插旗后6秒结算|无需驻兵"
+    },
+    {
+      "id": 54,
+      "name": "群星倒悬",
+      "action": "InvertStars",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "2星和突破牌不变，不影响建筑和场上士兵",
+      "label": "翻转手中兵牌星级",
+      "detail": "0星与4星互换|1星与3星互换"
+    },
+    {
+      "id": 55,
+      "name": "两阵对调",
+      "action": "FormationSwap",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "将第一格的敌我士兵传送到第二格，无法落位的士兵留在原地",
+      "label": "2秒后传送士兵",
+      "detail": "任选两格|从第一格到第二格"
+    },
+    {
+      "id": 56,
+      "name": "生死红线",
+      "action": "LifeLink",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "随机连接目标格内敌我各一名士兵，一人阵亡时另一人也会阵亡",
+      "label": "一人死，另一人也死",
+      "detail": "不限时|相距超过2格断线"
+    },
+    {
+      "id": 57,
+      "name": "封关令",
+      "action": "Lockdown",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        5,
+        0,
+        0
+      ],
+      "note": "双方都不能在圈内下兵建造，行军与营地出兵照常",
+      "label": "封锁投兵和建造",
+      "detail": "持续5秒|目标格及六邻格"
+    },
+    {
+      "id": 58,
+      "name": "窃法契约",
+      "action": "SpellPact",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        8,
+        0,
+        0
+      ],
+      "note": "复制对方成功使用的特殊牌，不含合成、弃牌和契约",
+      "label": "窃取下张特殊牌副本",
+      "detail": "持续8秒|未复制则补1张兵牌"
+    },
+    {
+      "id": 59,
+      "name": "召唤天秤判官",
+      "action": "SummonNeutral",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2012,
+        20,
+        0
+      ],
+      "note": "不分敌我，互换生命百分比最低和最高的两名士兵的生命百分比",
+      "label": "交换生命比例",
+      "detail": "原地悬停20秒"
+    },
+    {
+      "id": 60,
+      "name": "冰冻之地",
+      "action": "ChangeTerrain",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        104,
+        0,
+        0
+      ],
+      "note": "冰地使敌我双方减速，持续停留会被冻结，飞行兵也受影响",
+      "label": "减速并冻结",
+      "detail": "目标格及六邻格|持续整局"
+    },
+    {
+      "id": 61,
+      "name": "熔岩之地",
+      "action": "ChangeTerrain",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        103,
+        0,
+        0
+      ],
+      "note": "熔岩灼烧双方地面兵，离开后仍会受伤，飞行兵免疫",
+      "label": "持续灼烧",
+      "detail": "目标格及六邻格|持续整局"
+    },
+    {
+      "id": 62,
+      "name": "沼泽之地",
+      "action": "ChangeTerrain",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        101,
+        0,
+        0
+      ],
+      "note": "沼泽使双方减速并中毒，飞行兵也受影响，离开后效果会持续片刻",
+      "label": "减速并中毒",
+      "detail": "目标格及六邻格|持续整局"
     }
   ],
   "guardTower": {

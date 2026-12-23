@@ -30,6 +30,9 @@ bool BlizzardDuel(FBattle& G, bool Advanced)
     };
     if (!Place(1007, Center - 2) || !Place(2002, Center))
         return false;
+    // Keep the channel and its preview on a fixed timeline even when meteor is ready.
+    const int32 Slot = G.Cards[G.Army[0].Card].Spec(G.Army[0].Form).Blizzard.Slot;
+    G.Programs[0].Add(1007).Rules.Add({1, {2}, {}, {}, {}, {{1, Slot}, {4}}});
     for (const int32 N : G.Tiles[Center].Adjacent)
         if (G.Distance(N, Center - 2) == 3 && !Place(N == Center + 1 ? 2005 : 2001, N))
             return false;
@@ -89,6 +92,16 @@ bool FZBlizzardCampTest::RunTest(const FString&)
         U = G.Soldier(Serial);
         if (!U) return false;
         const auto& Spec = Card.Spec(U->Form);
+        if (Card.Advanced)
+        {
+            if (!TestTrue(TEXT("A promoted camp mage opens with meteor before blizzard"),
+                U->SkillSlot == FMageRules::Meteor && G.Blizzards.IsEmpty()))
+                return false;
+            for (int32 Frame = 0; Frame < Spec.Fireball.CastTicks + BattleTime::DecisionPeriod && G.Blizzards.IsEmpty(); ++Frame)
+                G.Step();
+            U = G.Soldier(Serial);
+            if (!U) return false;
+        }
         if (Stars < Spec.Blizzard.Slot)
         {
             TestTrue(TEXT("Blizzard locked below its slot"), G.Blizzards.IsEmpty() && U->BlizzardCell == INDEX_NONE);
@@ -118,7 +131,7 @@ bool FZBlizzardTest::RunTest(const FString&)
         return false;
     const int32 Mage = G.Army[0].Card;
     const auto& S = G.Cards[Mage].AdvancedSpec.Blizzard;
-    const float HP = G.Army[1].HP;
+    const FFixed HP = G.Army[1].HP;
     const int32 First = 1 + S.ReleaseTicks + BattleTime::Hz;
     const int32 End = First + BattleTime::Hz * (S.Waves - 1);
     auto Until = [&](int32 T) { while (G.Tick < T && G.Winner == -2) G.Step(); };
@@ -162,7 +175,7 @@ bool FZBlizzardTest::RunTest(const FString&)
     const int32 Thaw = G.Army[1].Frost.Until;
     Until(End);
     // The four-star target regenerates once between consecutive waves, including while frozen.
-    const float Gain = G.Cards[G.Army[1].Card].Zombie.Regeneration(4, HP);
+    const FFixed Gain = G.Cards[G.Army[1].Card].Zombie.Regeneration(4, HP);
     TestTrue(TEXT("Final wave releases the caster without refreezing the same streak"),
              G.Army[1].HP == HP - S.Waves * S.Damage + (S.Waves - 1) * Gain && G.Army[1].Frost.Until == Thaw &&
              G.Army[0].BlizzardCell == INDEX_NONE && G.Blizzards[0].Stopped == End);

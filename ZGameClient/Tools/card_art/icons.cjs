@@ -15,6 +15,14 @@ const sword=(c,s)=>p('M7 58L22 39', 'none',10)+p('M7 58L22 39','none',5,'#a4673c
  p('M10 30L15 31L34 50L34 55L25 53L11 39Z',gold,3)+dot(8,56,4,gold,2);
 const wing=p('M31 51Q29 32 20 27L5 9Q0 23 9 31L6 32Q8 42 18 44L15 48Q23 55 31 51Z','#f5f3d7',3.4)
  +p('M7 21L26 38L12 33L27 44L16 43L28 50L29 39Z','#76accf',0);
+// The eye's eyelids mask the iris. Keep the pupil and catchlight clear at 24 px.
+const eye='M7 32C15 31 19 21 32 21S49 31 57 32C48 34 44 44 32 44S16 34 7 32Z';
+const ray=p('M15 26L6 8L24 18Z','#ca732d',3)+p('M9 11L22 18L17 20Z','#ffe897',0)
+ +p('M11 37L10 52L24 43Z','#d48834',3)+p('M12 48L13 40L16 43Z','#ffda75',0);
+const iris=dot(32,30,11.8,'#532384',2.4)
+ +p('M21.5 29Q32 37 42.5 29A10.5 10.5 0 0 1 21.5 29Z','#a24fee',0)
+ +Array.from({length:12},(_,i)=>'<g transform="rotate('+i*30+' 32 30)">'+p('M32 35L33 37L32 40L31 37Z','#eabaff',0)+'</g>').join('')
+ +dot(32,30,5.8,ink)+dot(32,26,3.4,'#c579ff')+dot(32,25.5,2.4,'#fffaff');
 const star='M32 3L41 22L62 25L46 40L50 61L32 51L14 61L18 40L2 25L23 22Z';
 // A single wide insignia for the troop bar. Keep the two chevrons distinct at 16 px tall.
 const chevron=p('M20 7L32 1.5L44 7V11L32 5.5L20 11Z','#ffbe2c',1.5,'#79330f')
@@ -51,6 +59,16 @@ const icons={
     +p('M32 26L39 36L32 45L25 36Z','#ef3351',2)+[4,32,60].map(x=>dot(x,x===32?8:17,3,white,2)).join(''),
  career_9:dot(32,32,28,'#642098',3)+dot(32,32,23,'#321355',3,'#ebacff')
     +p('M32 10L45 52L11 25H53L19 52Z','none',3.3,'#e9b5ff')+dot(32,32,5,white),
+ career_10:ray+mirror(ray)+p('M26 16L32 3L38 16Z',gold,3)
+    +p('M32 6V14H29Z','#fff1aa',0)
+    +p('M3 32C14 31 15 13 32 13S50 31 61 32C51 34 47 51 32 51S13 34 3 32Z','#da8336',3.5)
+    +p('M10 30C19 24 18 15 32 15S45 24 54 30Q32 14 10 30Z',gold,0)
+    +p('M16 25Q29 7 45 22Q32 14 16 25Z','#fff2b0',0)
+    +p('M12 35Q32 54 52 35Q32 60 12 35Z','#ffcd61',0)
+    +'<clipPath id="lid">'+p(eye,white,0)+'</clipPath><g clip-path="url(#lid)">'+p(eye,'#fff8ef',0)
+    +p('M6 37Q32 14 58 37V17H6Z','#cbb8e1',0)+iris+'</g>'+p(eye,'none',2.7)
+    +p('M26 51L32 46L38 51L32 61Z','#cc7029',2.8)+p('M28 51L32 48L36 51L32 57Z','#ffcf5c',0)
+    +p('M28 51L32 48V52Z',white,0),
  property_1:p('M32 57L10 36C-6 16 15 -2 32 15C49 -2 70 16 54 36Z','#ff384f',4)
     +p('M15 34Q47 49 55 20Q61 30 32 54Z','#b70033',0)+dot(19,20,5,'#ffe0ce'),
  property_2:sword('#fffef2','#7eb9e6'),
@@ -90,20 +108,24 @@ for(const [i,[base,shade,light]] of [
   p('M32 7V32H7Z',light,0)+p('M7 32H57L32 57Z',shade,0)+
   p('M32 18L46 32L32 46L18 32Z',base,0)+shine(24,22,7);
 (async()=>{
-  fs.mkdirSync(root,{recursive:true});
   const names=process.argv.slice(2).filter(n=>n!=='--check');
   const keys=names.length?names:Object.keys(icons);
   for(const key of keys){
     if(!Object.hasOwn(icons,key))throw Error('Unknown icon: '+key);
     const height=key==='troop_advanced'?20:64;
-    const targets=key==='attack_siege'
+    const targets=key==='attack_siege'||key==='career_10'
       ? [[path.resolve(__dirname,'../../../../../SrcTexture/ui'),256],[root,137]]
       : [[root,256]];
-    for(const [folder,size] of targets){
+    // The lobby and card badges share this vector master.
+    if(key==='career_10')targets.push([path.resolve(root,'../../common/lobby'),137,'job10']);
+    for(const [folder,size,name=key] of targets){
       const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+(height*size/64)+'" viewBox="0 0 64 '+height+'" stroke-linejoin="round" stroke-linecap="round">'+icons[key]+'</svg>';
-      const file=path.join(folder,key+'.png');
+      const file=path.join(folder,name+'.png');
       const png=await sharp(Buffer.from(svg)).png().toBuffer();
-      if(!process.argv.includes('--check'))fs.writeFileSync(file,png);
+      if(!process.argv.includes('--check')){
+        fs.mkdirSync(folder,{recursive:true});
+        fs.writeFileSync(file,png);
+      }
       else if(!png.equals(fs.readFileSync(file)))throw Error('Out of date: '+file);
     }
   }

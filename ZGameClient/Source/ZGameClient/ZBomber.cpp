@@ -10,9 +10,9 @@ bool FBomberRules::Load(const FRow& Row)
     const auto& Rules = **Config;
     int32 Tag = 0;
     if (!Rules.TryGetNumberField(TEXT("damageType"), Tag) ||
-        !Rules.TryGetNumberField(TEXT("attackMul"), AttackMul) ||
-        !Rules.TryGetNumberField(TEXT("flatDamage"), FlatDamage) ||
-        !Rules.TryGetNumberField(TEXT("upgradeMul"), UpgradeMul))
+        !TryReadFixed(Rules, TEXT("attackMul"), AttackMul) ||
+        !TryReadFixed(Rules, TEXT("flatDamage"), FlatDamage) ||
+        !TryReadFixed(Rules, TEXT("upgradeMul"), UpgradeMul))
         return false;
     Kind = DamageKindFromTag(Tag);
     if (Kind == EDamageKind::NonPhysical)
@@ -30,8 +30,8 @@ bool FBomberRules::Load(const FRow& Row)
            Rules.TryGetBoolField(TEXT("deathBlastActive"), DeathBlastActive) &&
            ImpactTicks > 0 && AttackMul > 0 && FlatDamage >= 0 && (UpgradeMul == 0 || UpgradeMul >= 1) &&
            HPMul >= 1 && MoveMul >= 1 &&
-           ChargeTicks >= 0 && ChargeBonus >= 0 && FMath::IsWithinInclusive(SplashFraction, 0.f, 1.f) &&
-           FMath::IsWithinInclusive(DecayFraction, 0.f, 1.f);
+           ChargeTicks >= 0 && ChargeBonus >= 0 && FMath::IsWithinInclusive(SplashFraction, FFixed(0), FFixed(1)) &&
+           FMath::IsWithinInclusive(DecayFraction, FFixed(0), FFixed(1));
 }
 
 void FBattle::TickBomberDecay(FSoldier& U)
@@ -39,13 +39,13 @@ void FBattle::TickBomberDecay(FSoldier& U)
     // 3052 spends life directly, even when frozen. It cannot consume a ward or grant a kill.
     const auto& Spec = Cards[U.Card].Spec(U.Form);
     U.Bomber.DecayAt += BattleTime::Hz;
-    const float Loss = FMath::Min(U.HP, MaxHP(U) * Spec.Bomber.DecayFraction);
+    const FFixed Loss = FMath::Min(U.HP, MaxHP(U) * Spec.Bomber.DecayFraction);
     if (U.OnTower())
     {
         // The tower pays the skill's life cost. A lethal decay can still trigger the advanced blast.
         auto& Site = Tiles[U.Cell];
-        Site.HP = FMath::Max(0.f, Site.HP - Loss);
-        U.HP = FMath::Max(1.f, Site.HP);
+        Site.HP = FMath::Max(FFixed(0), Site.HP - Loss);
+        U.HP = FMath::Max(FFixed(1), Site.HP);
         if (Site.HP <= 0 && Spec.Bomber.DeathBlast) U.Bomber.BlastAt = Tick;
         return;
     }
@@ -108,28 +108,60 @@ void FBattle::ResolveBlasts()
 {
     // Remove every due source from combat before applying hits. Death blasts from those hits
     // join the next batch in this same tick. Army indices are stable until Step compacts it.
-    struct FPendingBlast { int32 Index; float Attack; };
+    struct FPendingBlast { int32 Index; FFixed Attack; };
     TArray<FPendingBlast, TInlineAllocator<8>> Due;
+    struct FDelivery { FUnitGear::FCharge Payload; int32 Cell, Slot; };
+    TArray<FDelivery, TInlineAllocator<4>> Deliveries;
     do
     {
         Due.Reset();
+        Deliveries.Reset();
         for (int32 I = 0; I < Army.Num(); ++I)
         {
             auto& U = Army[I];
+            if (U.Gear.Charge.Card >= 0 && (!U.Guarding(Tick) || U.HP <= 0))
+            {
+                if (U.Side == U.Gear.Charge.Side)
+                    Deliveries.Add({U.Gear.Charge, U.Cell, U.Slot});
+                U.Gear.Charge = {};
+            }
             if (U.Bomber.BlastAt == INDEX_NONE || U.Bomber.BlastAt > Tick)
                 continue;
             // 3052 already has zero HP. Sample the cell's auras before any hit in this batch.
-            Due.Add({I, EffectiveAttack(U, AurasAt(U), false, 0)});
+            const FFixed Power = EffectiveAttack(U, AurasAt(U), false);
+            FSoldier* Carrier = nullptr;
+            if (U.HP > 0 && !U.OnTower() && HasSet(U.Side, Equipment::ShieldCharge))
+                for (int32 J : Tiles[U.Cell].Occupants)
+                {
+                    auto& T = Army[J];
+                    if (T.Side == U.Side && T.HP > 0 && !T.OnTower() && T.Guarding(Tick) &&
+                        T.Gear.Charge.Card < 0 && (!Carrier || T.Serial < Carrier->Serial))
+                        Carrier = &T;
+                }
+            if (Carrier)
+                Carrier->Gear.Charge = {U.Serial, U.Card, U.Side, U.Stars(Cards[U.Card]), U.Form, Power};
+            else
+                Due.Add({I, Power});
             U.Bomber.BlastAt = INDEX_NONE;
             if (U.OnTower()) Tiles[U.Cell].HP = 0;
             else U.HP = 0; // Voluntary detonation never invokes RecordDeath a second time.
         }
         for (const auto& Blast : Due)
             Detonate(Army[Blast.Index], Blast.Attack);
-    } while (!Due.IsEmpty());
+        for (const auto& Item : Deliveries)
+        {
+            const auto& P = Item.Payload;
+            FSoldier Source{P.Side, P.Card, Item.Cell, INDEX_NONE, 0};
+            Source.HandStars = P.Stars;
+            Source.Form = P.Form;
+            Source.Serial = P.Serial;
+            Source.Slot = Item.Slot;
+            Detonate(Source, P.Attack, true);
+        }
+    } while (!Due.IsEmpty() || !Deliveries.IsEmpty());
 }
 
-void FBattle::Detonate(const FSoldier& U, float Attack)
+void FBattle::Detonate(const FSoldier& U, FFixed Attack, bool Delivered)
 {
     const auto& Card = Cards[U.Card];
     const auto& Rules = Card.Spec(U.Form).Bomber;
@@ -137,17 +169,17 @@ void FBattle::Detonate(const FSoldier& U, float Attack)
     // 3052 triggers the same explosion. Its damage comes from the current 1015/1053 slot.
     const int32 Slot = Rules.LiveSlot(U.Stars(Card));
     const bool Upgraded = Slot == FBomberRules::Upgrade;
-    const float Damage = (Attack * Rules.AttackMul + Rules.FlatDamage) * (Upgraded ? Rules.UpgradeMul : 1.f);
+    const FFixed Damage = (Attack * Rules.AttackMul + Rules.FlatDamage) * (Upgraded ? Rules.UpgradeMul : 1);
     // Sample all valid neighbors, including empty cells. Rendering must use this same roll.
     const int32 Splash = Upgraded && Rules.SplashFraction > 0 && !Adjacent.IsEmpty()
-        ? Adjacent[Random.RandRange(0, Adjacent.Num() - 1)] : INDEX_NONE;
-    TerminalAttacks.Add({Tick, U, Splash});
+        ? Adjacent[BattleRandom::Range(Random, 0, Adjacent.Num() - 1)] : INDEX_NONE;
+    TerminalAttacks.Add({Tick, U, Splash, Delivered});
 
-    auto HitUnits = [&](int32 Cell, float Power)
+    auto HitUnits = [&](int32 Cell, FFixed Power)
     {
         for (int32 I : Tiles[Cell].Occupants)
             if (Army[I].Side != U.Side && Army[I].HP > 0)
-                Strike(I, Power, Rules.Kind == EDamageKind::Magic ? .8f : 1.f, &U, false,
+                Strike(I, Power, Rules.Kind == EDamageKind::Magic ? FFixed::Percent(80) : 1, &U, false,
                        INDEX_NONE, false, nullptr, EMageHit::None, Rules.Kind);
     };
     const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};

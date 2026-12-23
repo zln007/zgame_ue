@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -157,19 +158,19 @@ bool FZMonkTest::RunTest(const FString&)
     const auto& Ward = G.Army[1].Ward;
     TestTrue(TEXT("Ward prefers another ally and expires at ten seconds"),
              Ward.Amount == 128 && Ward.Maximum == 128 && Ward.Active(G.Tick + 10 * BattleTime::Hz - 1) && !Ward.Active(G.Tick + 10 * BattleTime::Hz));
-    const float BoneHit = G.Cards[Index(2001)].Attack * 1.1f;
-    for (float Absorb : {5.f, BoneHit + 9.f})
+    const FFixed BoneHit = G.Cards[Index(2001)].Attack * 1.1f;
+    for (FFixed Absorb : {FFixed(5), BoneHit + 9})
     {
         Reset(2);
         Add(1004, 0, 0).Ward = {Absorb, Absorb, 100};
         Add(2001, 1, 0).Cooldown = 0;
         G.Cards[Index(2001)].Crit = 0;
         G.Step();
-        const float Lost = FMath::Max(0.f, BoneHit - Absorb - Card.Armor(2));
+        const FFixed Lost = FMath::Max(0.f, BoneHit - Absorb - Card.Armor(2));
         TestTrue(TEXT("The skeleton spends ward before defense and reports only HP loss"),
-                 FMath::IsNearlyEqual(G.Army[0].HP, Card.MaxHP(2) - Lost, .001f) &&
-                 FMath::IsNearlyEqual(G.Army[0].Ward.Amount, FMath::Max(0.f, Absorb - BoneHit), .001f) &&
-                 FMath::IsNearlyEqual(G.Reports[0][M].Taken, Lost, .001f));
+                 FixedNear(G.Army[0].HP, Card.MaxHP(2) - Lost, .001f) &&
+                 FixedNear(G.Army[0].Ward.Amount, FMath::Max(0.f, Absorb - BoneHit), .001f) &&
+                 FixedNear(G.Reports[0][M].Taken, Lost, .001f));
     }
     Reset(1);
     auto& Protected = Add(1001, 0, 0);
@@ -189,7 +190,7 @@ bool FZMonkTest::RunTest(const FString&)
     Through(Card.Monk.ReleaseTicks);
     TestTrue(TEXT("Only the advanced form targets the nearest undead cell"),
              G.Army[0].Monk.Slot == 6 && G.Army[0].Monk.Ready(6) == 1 + 8 * BattleTime::Hz && G.Army.Num() == 7);
-    const float SmiteHP = G.Army[1].HP + G.Army[2].HP;
+    const FFixed SmiteHP = G.Army[1].HP + G.Army[2].HP;
     G.Step();
     TestTrue(TEXT("Smite bypasses ward, excluding elite, human, friendly and other cells"),
              !G.Soldier(1) && !G.Soldier(2) && G.Army.Num() == 5 && G.Kills[0] == 2 &&
@@ -291,7 +292,7 @@ bool FZWardMatchTest::RunTest(const FString&)
                 TestTrue(TEXT("The live effect and the bar share the same lifetime"),
                          Ward.Fraction(G.Tick) == 1 && Ward.Fraction(Ward.Until) == 0);
                 UE_LOG(LogTemp, Display, TEXT("Ward match: advanced %d, seed %d, tick %d, camp %d, target cell %d, ward %g"),
-                       Advanced, Seed, G.Tick, Caster->Home, Target->Cell, Ward.Amount);
+                       Advanced, Seed, G.Tick, Caster->Home, Target->Cell, double(Ward.Amount));
                 Protected = true;
                 break;
             }

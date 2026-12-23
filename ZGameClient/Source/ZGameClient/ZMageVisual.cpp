@@ -5,6 +5,8 @@ namespace ZGame
 {
 namespace
 {
+namespace MageVisual
+{
 const FLinearColor IceBlue(.14f,.82f,1), MageViolet(.56f,.19f,1), Amber(1,.49f,.07f), Pale(1,.93f,.64f);
 constexpr float Tau = 2 * PI;
 float Clamp01(float T) { return FMath::Clamp(T, 0.f, 1.f); }
@@ -27,10 +29,12 @@ void Orbit(FSurface& S, FVector P, FVector X, FVector Y, float Start, float Swee
         Last = Next;
     }
 }
+} // namespace MageVisual
 }
 
 void FMagePaint::Cast(FVector Tip, float Scale, float Phase, bool Falling) const
 {
+    using namespace MageVisual;
     if (Phase < 0 || Phase >= 1.34f)
         return;
     const float T = Clamp01(Phase), A = FMath::Min(Clamp01(Phase * 6), Clamp01((1.34f - Phase) * 3));
@@ -62,6 +66,7 @@ void FMagePaint::Cast(FVector Tip, float Scale, float Phase, bool Falling) const
 
 void FMagePaint::Orb(FVector Source, FVector Target, float Scale, const FImpact& Hit, int32 NowMs) const
 {
+    using namespace MageVisual;
     const int32 Age = NowMs - Hit.ContactMs();
     if (NowMs < Hit.LaunchMs() || Age >= 245)
         return;
@@ -180,9 +185,40 @@ void FMagePaint::SpaceGate(FSurface& Gates, FVector Center, float Scale, int32 A
     }
 }
 
+void FMagePaint::FormationBurst(FVector Foot, float Scale, int32 Age, bool Arrival) const
+{
+    using namespace MageVisual;
+    const float T = Age / (Arrival ? 480.f : 360.f);
+    if (T < 0 || T >= 1) return;
+    const FVector R = X * Scale, U = Y * Scale;
+    const float Alpha = 1 - FMath::SmoothStep(.24f, 1.f, T);
+    const float Open = Arrival ? 1 - FMath::Square(1 - T) : FMath::Square(1 - T);
+    const float Radius = 19 + 39 * Open;
+    const FLinearColor Tint = Arrival ? IceBlue : MageViolet;
+    const FLinearColor White(.94f, .97f, 1, Alpha);
+    Glow.Disc(Foot + U * 16, R * 65, U * 54, Tint.CopyWithNewOpacity(.74f * Alpha), FLinearColor::Transparent);
+    Orbit(Ink, Foot, R * Radius, U * (Radius * .36f), 0, Tau, .14f, Tint.CopyWithNewOpacity(Alpha));
+    Orbit(Ink, Foot, R * Radius, U * (Radius * .36f), 0, Tau, .05f, White);
+    // Inward streaks collapse at the entrance. The exit fans out past the outer soldiers.
+    const int32 Count = Mobile ? 8 : 14;
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const float Angle = I * Tau / Count + Open;
+        const float Height = 14 + (32 + (I * 17) % 43) * (Arrival ? T : 1 - T);
+        const FVector P = Foot + R * (Radius * FMath::Cos(Angle)) + U * (Height + 12 * FMath::Sin(Angle));
+        const FVector Trail = U * (Arrival ? -Height : Height) * .64;
+        Ink.Quad(P - R * 1.3, P + R * 1.3, P + Trail + R, P + Trail - R,
+                 Tint.CopyWithNewOpacity(.88f * Alpha), Tint.CopyWithNewOpacity(0));
+        const float Size = (2 + I % 3) * Alpha;
+        Diamond(Ink, P, R * Size, U * (Size * 1.8), White);
+        Glow.Disc(P, R * 8, U * 12, Tint.CopyWithNewOpacity(Alpha), FLinearColor::Transparent, 8);
+    }
+}
+
 void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScale,
                         int32 Age, int32 Duration, int32 First, int32 Count) const
 {
+    using namespace MageVisual;
     if (Age < 0 || Age >= Duration)
         return;
     const float T = float(Age) / Duration;
@@ -225,6 +261,7 @@ namespace ZGame
 void FMagePaint::Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVector Ground, float Scale,
                         float Top, float RightSpace) const
 {
+    using namespace MageVisual;
     const int32 HitAge = NowMs - Shot.Contact * BattleTime::Ms;
     if (NowMs < Shot.Launch * BattleTime::Ms || HitAge >= Shot.BurstMs)
         return;

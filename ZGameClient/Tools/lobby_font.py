@@ -9,7 +9,11 @@ from fontTools.varLib.instancer import instantiateVariableFont
 project = Path(__file__).resolve().parents[1]
 root = project.parents[2]
 chars = set(map(chr, range(32, 127)))
-chars.update(sys.stdin.read())
+cartoon_only = "--cartoon-only" in sys.argv
+if cartoon_only:
+    chars.update(map(chr, TTFont(project / "Content/B/fonts/landscape-sc.ttf").getBestCmap()))
+else:
+    chars.update(sys.stdin.read())
 # Prefer the just-exported hand table. Landscape-only staging uses the live card names.
 for name in ('Hand.rules', 'Equipment.rules'):
     hand = Path("Content/B/config") / name
@@ -38,7 +42,10 @@ options.name_IDs += [13, 14]  # Preserve the license and its URL.
 sub = subset.Subsetter(options)
 sub.populate(text="".join(sorted(chars)))
 sub.subset(font)
-instantiateVariableFont(font, {"wght": 540}, inplace=True)
-font.save(project / "Content/B/fonts/landscape-sc.ttf")
+# Heavy, rounded strokes keep the Chinese labels readable against the wood and enamel.
+instantiateVariableFont(font, {"wght": 820}, inplace=False).save(project / "Content/B/fonts/lobby-sc.ttf")
+if not cartoon_only:
+    instantiateVariableFont(font, {"wght": 540}, inplace=True)
+    font.save(project / "Content/B/fonts/landscape-sc.ttf")
 (project / "Content/B/fonts/noto-OFL.txt").write_bytes((root / "docs/licenses/noto-OFL.txt").read_bytes())
 print(f"Slate font: {len(chars)} glyphs")

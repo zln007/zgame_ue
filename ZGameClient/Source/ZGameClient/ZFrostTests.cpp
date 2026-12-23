@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -28,7 +29,7 @@ bool FZIceTest::RunTest(const FString&)
     if (Cell < 0 || Infantry < 0 || Angel < 0)
         return false;
     // Keep this crossing mid-edge until the freeze at 2 s even when faction.xlsx changes infantry speed.
-    const float NormalSpeed = G.Cards[Infantry].Speed;
+    const FFixed NormalSpeed = G.Cards[Infantry].Speed;
     G.Programs[0].Add(1001); // Measure ice speed without the guard movement penalty.
     G.Cards[Infantry].Speed = 1.f;
     const int32 Next = Cell + 1;
@@ -50,7 +51,7 @@ bool FZIceTest::RunTest(const FString&)
     U.Cooldown = 3;
     StepTo(Freeze - 1);
     TestFalse(TEXT("No early freeze"), U.Frost.Frozen(G.Tick));
-    const float Progress = U.Progress;
+    const FFixed Progress = U.Progress;
     G.Step();
     TestTrue(TEXT("Freeze stops mid-edge before movement"), U.Frost.Frozen(Freeze) && !G.MoveRate(U) &&
              U.Progress == Progress && U.Next == Next + 1);
@@ -89,7 +90,7 @@ bool FZIceTest::RunTest(const FString&)
         return false;
     for (auto& Soldier : G.Army)
         Soldier.Cooldown = 2.1f;
-    TestEqual(TEXT("FlyingAffected also slows flyers"), G.MoveRate(G.Army[0]), .5f);
+    TestFixedEqual(*this, TEXT("FlyingAffected also slows flyers"), G.MoveRate(G.Army[0]), .5f);
     StepTo(ThawAt - 1);
     TestTrue(TEXT("Both sides frozen, neither can start an attack"), G.Army[0].Frost.Frozen(ThawAt - 1) &&
              G.Army[1].Frost.Frozen(ThawAt - 1) && G.Impacts.IsEmpty());

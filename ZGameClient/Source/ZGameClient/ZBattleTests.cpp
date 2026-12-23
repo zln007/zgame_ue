@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "Algo/Count.h"
 #include "ZBattle.h"
 
@@ -63,16 +64,31 @@ bool FZDeckTest::RunTest(const FString&)
     Deck[6] = INDEX_NONE;
     TestFalse(TEXT("Unknown card"), G.ValidDeck(Deck));
     Deck.Pop();
-    TestFalse(TEXT("Incomplete deck"), G.ValidDeck(Deck));
+    TestFalse(TEXT("Empty slot is never a playable card"), G.ValidDeck(Deck));
+    TestFalse(TEXT("Three cards with all required ranks"), G.ValidDeck({0, 2, 4}));
+    TestTrue(TEXT("Minimum deck with no legend"), G.ValidDeck({0, 1, 2, 4}));
+    TestTrue(TEXT("Minimum deck with a legend"), G.ValidDeck({0, 2, 4, 6}));
+    TestFalse(TEXT("No rare"), G.ValidDeck({0, 1, 4, 6}));
+    TestFalse(TEXT("No epic"), G.ValidDeck({0, 1, 2, 6}));
+    for (int32 Size = MinDeckSize; Size <= DeckSize; ++Size)
+    {
+        Deck = {0, 2, 4, 6, 1, 3, 5, 7, 8, 9};
+        Deck.SetNum(Size);
+        TestTrue(TEXT("Every size between four and ten is usable"), G.ValidDeck(Deck));
+    }
 
     Deck = {4, 5, 12, 13, 6, 7, 14, 15};
     G.CompleteDeck(Deck);
     TestTrue(TEXT("Preserve legal slots, repair both overflows and fill the two new slots"),
              G.ValidDeck(Deck) && Deck == TArray<int32>({4, 5, 12, 0, 6, 7, 14, 1, 2, 3}));
     Deck = {2, 3, 9, 10, 11, 4, 5, 12, 6, 7};
-    TestTrue(TEXT("No minimum for commons"), G.ValidDeck(Deck) && !G.BuildOdds(0, 2).Weights[0]);
+    TestTrue(TEXT("Only old recordings can omit commons"), !G.ValidDeck(Deck) &&
+             G.ValidDeck(Deck, EReplayRules::Hand117Building57) && !G.BuildOdds(0, 2).Weights[0]);
+    G.CompleteDeck(Deck);
+    TestTrue(TEXT("Repair the last redundant slot in an old deck"), G.ValidDeck(Deck) &&
+             Deck == TArray<int32>({2, 3, 9, 10, 11, 4, 5, 12, 6, 0}));
     Deck = {2, 3, 9, 10, 11, 4, 5, 12, 0, 1};
-    if (!TestTrue(TEXT("No minimum by rank"), G.ValidDeck(Deck)))
+    if (!TestTrue(TEXT("Legendaries are optional"), G.ValidDeck(Deck)))
         return false;
     for (int32 Marker = 2; Marker <= 5; ++Marker)
     {
@@ -384,12 +400,12 @@ bool FZGMPlacementTest::RunTest(const FString&)
         G.Cards[Ground].Cap = 2;
         Camp.Timer = C.AdvancedSpec.Spawn;
         G.Step();
-        TestEqual(TEXT("Full camp clears saved progress"), Camp.Timer, 0.f);
+        TestFixedEqual(*this, TEXT("Full camp clears saved progress"), Camp.Timer, 0.f);
         G.Step();
-        TestEqual(TEXT("Full camp stays idle"), Camp.Timer, 0.f);
+        TestFixedEqual(*this, TEXT("Full camp stays idle"), Camp.Timer, 0.f);
         G.Army[0].HP = 0;
         G.Step();
-        TestEqual(TEXT("Casualty starts a fresh cooldown"), Camp.Timer, BattleTime::Seconds);
+        TestFixedEqual(*this, TEXT("Casualty starts a fresh cooldown"), Camp.Timer, BattleTime::Seconds);
         TestEqual(TEXT("No instant replacement"), G.Population(0), 1);
         Camp.Timer = C.AdvancedSpec.Spawn - BattleTime::Seconds;
         G.Step();
@@ -640,6 +656,7 @@ bool FZLoadTest::RunTest(const FString&)
 #include "ZManorLight.h"
 #include "ZNighthallLight.h"
 #include "ZPagodaLight.h"
+#include "ZArbiterLight.h"
 #include "ZOssuaryMist.h"
 #include "ZRoostLight.h"
 #include "ZFoundryLight.h"
@@ -649,6 +666,7 @@ bool FZLoadTest::RunTest(const FString&)
 #include "ZLandscapeUI.h"
 #include "ZTable.h"
 #include "ZPlagueVisual.h"
+#include "ZJudgmentBalance.h"
 #include "Camera/CameraTypes.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
@@ -659,6 +677,43 @@ bool FZLoadTest::RunTest(const FString&)
 #include "Input/HittestGrid.h"
 #include "UnrealClient.h"
 #include "Widgets/SWindow.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZJudgmentBalanceTest, "ZGame.Landscape.JudgmentBalance",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZJudgmentBalanceTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    const FAtlasRect Sheet{0, {0, 0}, {896, 1168}, {1, 1}};
+    FVector Corners[6];
+    for (int32 K = 0; K < 6; ++K) Corners[K] = GetDefault<AZTable>()->Corner(K);
+    for (float Angle : {-.26f, 0.f, .26f})
+    {
+        const FJudgmentBalance Balance(Sheet, FVector::ZeroVector, 1008, Angle, .7f, 0.f);
+        const auto& Beam = Balance.Parts[0];
+        const auto& Left = Balance.Parts[1];
+        const auto& Right = Balance.Parts[2];
+        TestTrue(TEXT("Pans remain level at opposite ends of the rotating beam"),
+            Balance.Parts.Num() == 3 && Left.X.X == 0 && Right.X.X == 0 &&
+            (Right.Center - Left.Center).GetSafeNormal().Equals(Beam.X.GetSafeNormal(), .0001));
+        for (const auto& Part : Balance.Parts)
+        {
+            // At a map edge the part must end at the last included cell, with no atlas bleed.
+            FSurface Cut;
+            Part.Draw(Cut, Part.Center, Corners);
+            if (Cut.Indices.IsEmpty()) return false;
+            for (int32 I = 0; I < Cut.P.Num(); ++I)
+            {
+                const auto Offset = Cut.P[I] - Part.Center;
+                const auto UV = (Cut.UV[I] - Part.Art.Pixel) / Part.Art.Size;
+                if (FMath::Abs(Offset.Y) > 56.001 || FMath::Abs(Offset.X) + FMath::Abs(Offset.Y) * 98 / 168 > 65.334 ||
+                    UV.X < -.0001 || UV.Y < -.0001 || UV.X > 1.0001 || UV.Y > 1.0001)
+                    return false;
+            }
+        }
+    }
+    const FJudgmentBalance Flash(Sheet, FVector::ZeroVector, 1008, 0.f, .7f, 1.f);
+    return TestEqual(TEXT("One flare per gem after exchange"), Flash.Parts.Num(), 5);
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZPlagueVisualTest, "ZGame.Landscape.PlagueAura",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -871,6 +926,7 @@ bool FZBuildingSpacingTest::RunTest(const FString&)
     Art.Add(AbbeyAsset(TEXT("mine")), ESite::Mine);
     Art.Add(AbbeyAsset(TEXT("mine_lv2")), ESite::Mine);
     Art.Add(AbbeyCamp(2011, 2), ESite::Camp);
+    Art.Add(AbbeyCamp(2012, 2), ESite::Camp);
     Art.Add(GuardTowerArt, ESite::Tower);
     for (const auto& Card : Game.Cards)
     {
@@ -972,9 +1028,9 @@ bool FZSanctumLightTest::RunTest(const FString&)
             return Light;
         };
         const auto Blue = Sample(2.f), Red = Sample(2.f, true), Paused = Sample(2.f);
-        TestTrue(TEXT("Hidden chapel emits no light"), Sample(2.f, false, 0.f).P.IsEmpty());
+        TestTrue(TEXT("Hidden monastery emits no light"), Sample(2.f, false, 0.f).P.IsEmpty());
         TestTrue(TEXT("Paused light holds its position and intensity"), Blue.P == Paused.P && Blue.Colors == Paused.Colors);
-        TestTrue(TEXT("Window breathes on both levels"), Blue.Colors != Sample(2.8f).Colors);
+        TestTrue(TEXT("Healing mark breathes on both levels"), Blue.Colors != Sample(2.8f).Colors);
         if (!TestEqual(TEXT("Matching light geometry"), Blue.P.Num(), Red.P.Num()))
             return false;
         for (int32 I = 0; I < Blue.P.Num(); ++I)
@@ -983,7 +1039,7 @@ bool FZSanctumLightTest::RunTest(const FString&)
                 AddError(FString::Printf(TEXT("Sanctum mirror mismatch at vertex %d"), I));
                 return false;
             }
-        bool WingLight = false;
+        bool RidgeLight = false, BookLight = false, BellLight = false;
         for (int32 Frame = 0; Frame < 96; ++Frame)
             for (const FVector& P : Sample(Frame / 30.f).P)
             {
@@ -993,9 +1049,12 @@ bool FZSanctumLightTest::RunTest(const FString&)
                                              Advanced ? 2 : 1, Frame, P.Y + 128., -P.Z));
                     return false;
                 }
-                WingLight |= P.Y < -50 && P.Z > -170;
+                RidgeLight |= FMath::Abs(P.Y) < 16 && P.Z > -115;
+                BookLight |= FMath::Abs(P.Y + 2) < 4 && FMath::Abs(P.Z + 156) < 4;
+                BellLight |= P.Y < -65 && P.Z > -135;
             }
-        TestEqual(TEXT("Only the priest camp lights the outer wings"), WingLight, Advanced);
+        TestTrue(TEXT("Both levels light the book and bronze bell"), BookLight && BellLight);
+        TestEqual(TEXT("The roof emerald belongs to the priest camp"), RidgeLight, Advanced);
     }
     return true;
 }
@@ -1013,8 +1072,8 @@ bool FZRiderExitTest::RunTest(const FString&)
     for (int32 Card : {1006, 2007})
     for (bool Advanced : {false, true})
     {
-        const auto Blue = FRiderExit::At(Head, Up, 256, false, Card, Advanced);
-        const auto Red = FRiderExit::At(Head, Up, 256, true, Card, Advanced);
+        const auto Blue = FRiderExit::At(Head, Up, 256, false, Card);
+        const auto Red = FRiderExit::At(Head, Up, 256, true, Card);
         const FVector Goal(58, 110, 4), Mirror(1, -1, 1);
         const auto End = FRiderExit::EndMs;
         TestTrue(TEXT("The recruit starts inside the gate"), Blue.Foot(Up, Goal, 0.f, 0).Equals(Blue.Sill + Up * 16));
@@ -1073,7 +1132,11 @@ bool FZCavalryLightTest::RunTest(const FString&)
                 {
                     const FVector P = Blue.P[I];
                     if (!P.Equals(Red.P[I] * FVector(1, -1, 1)) || FMath::Abs(P.Y) > 122 || P.Z > -72 || P.Z < -248)
+                    {
+                        AddError(FString::Printf(TEXT("Cavalry glint mismatch at %dms, level %d, mobile %d, (%.2f, %.2f)"),
+                                                 Ms, Royal ? 2 : 1, Mobile, P.Y + 128., -P.Z));
                         return false;
+                    }
                 }
             }
         }
@@ -1419,9 +1482,9 @@ bool FZExitPaceTest::RunTest(const FString&)
         TestTrue(TEXT("Threshold before real movement"), G.Army[0].Progress == 0 && G.Army[0].Cell == Home);
         if (Id == 1002)
         {
-            const float Step = Spec.Speed * G.MoveRate(G.Army[0]) * BattleTime::Seconds;
+            const FFixed Step = Spec.Speed * G.MoveRate(G.Army[0]) * BattleTime::Seconds;
             G.Step();
-            TestTrue(TEXT("First movement uses the configured pike speed"), FMath::IsNearlyEqual(G.Army[0].Progress, Step));
+            TestTrue(TEXT("First movement uses the configured pike speed"), FixedNear(G.Army[0].Progress, Step));
             G.Army[0].Frost.FrozenAt = G.Tick;
             G.Army[0].Frost.Until = G.Tick + 3;
             G.Step();
@@ -1432,19 +1495,19 @@ bool FZExitPaceTest::RunTest(const FString&)
             G.Army[0].Frost.ChillMove = .5f;
             G.Step();
             TestTrue(TEXT("Thaw resumes at half speed without catching up"),
-                     FMath::IsNearlyEqual(G.Army[0].Progress, 1.5f * Step));
+                     FixedNear(G.Army[0].Progress, 1.5f * Step));
             G.Step();
-            TestTrue(TEXT("Ordinary step after chill ends"), FMath::IsNearlyEqual(G.Army[0].Progress, 2.5f * Step));
+            TestTrue(TEXT("Ordinary step after chill ends"), FixedNear(G.Army[0].Progress, 2.5f * Step));
         }
         for (int32 I = 0; I < 100 && G.Army[0].LeavingCamp; ++I)
         {
             const auto& U = G.Army[0];
-            const float Progress = U.Progress, Step = Spec.Speed * G.MoveRate(U) * BattleTime::Seconds;
+            const FFixed Progress = U.Progress, Step = Spec.Speed * G.MoveRate(U) * BattleTime::Seconds;
             G.Step();
             const auto& Next = G.Army[0];
-            if (Next.LeavingCamp && !FMath::IsNearlyEqual(Next.Progress - Progress, Step, .0001f))
+            if (Next.LeavingCamp && !FixedNear(Next.Progress - Progress, Step, .0001f))
             {
-                AddError(FString::Printf(TEXT("Unexpected first step for %d: %.4f instead of %.4f"), Id, Next.Progress - Progress, Step));
+                AddError(FString::Printf(TEXT("Unexpected first step for %d: %.4f instead of %.4f"), Id, double(Next.Progress - Progress), double(Step)));
                 return false;
             }
         }
@@ -1628,6 +1691,44 @@ bool FZPagodaArrivalTest::RunTest(const FString&)
                 Game.Step();
                 March.Advance(Game, Centers);
             }
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZArbiterLightTest, "ZGame.Landscape.ArbiterLight",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZArbiterLightTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    TestTrue(TEXT("The two neutral camps use distinct plates"),
+             AbbeyCamp(2011, 2) == AbbeyAsset(TEXT("grim_reaper")) &&
+             AbbeyCamp(2012, 2) == AbbeyAsset(TEXT("scales_arbiter")));
+    for (bool Reduced : {false, true})
+    {
+        const auto Sample = [Reduced](float Time, int32 Age = INDEX_NONE, bool Red = false, float Alpha = 1.f)
+        {
+            FSurface S;
+            DrawArbiterLight(S, FVector::ZeroVector, FVector::UpVector, 256, Red, 137, Time, Alpha, Age, Reduced);
+            return S;
+        };
+        const auto Idle = Sample(2), End = Sample(2, FMarchPose::SpawnDurationMs);
+        const auto Born = Sample(2, 220), Paused = Sample(2, 220), Red = Sample(2, 220, true);
+        TestTrue(TEXT("Idle light cycles"), !Idle.P.IsEmpty() && Idle.Colors != Sample(3).Colors);
+        TestTrue(TEXT("Only an arrival adds streams"), Born.P.Num() > Idle.P.Num() &&
+                 Idle.P == End.P && Idle.Colors == End.Colors);
+        TestTrue(TEXT("No lingering light on a hidden altar"), Sample(2, 220, false, 0).P.IsEmpty());
+        TestTrue(TEXT("Pause freezes all effects"), Born.P == Paused.P && Born.Colors == Paused.Colors);
+        bool Mirrored = Red.P.Num() == Born.P.Num() && Red.Colors == Born.Colors;
+        for (int32 I = 0; Mirrored && I < Born.P.Num(); ++I)
+            Mirrored = Red.P[I].Equals(FVector(0, -Born.P[I].Y, Born.P[I].Z));
+        TestTrue(TEXT("The hearts keep their colours on the opposite side"), Mirrored);
+        for (int32 Age = 0; Age <= FMarchPose::SpawnDurationMs; Age += 15)
+        {
+            const auto Frame = Sample(Age / 135.f, Age);
+            if (!TestFalse(TEXT("Arbiter light does not spill outside its lot"),
+                Frame.P.ContainsByPredicate([](FVector V)
+                { return V.ContainsNaN() || FMath::Abs(V.Y) > 122 || V.Z > 0 || V.Z < -248; }))) return false;
         }
     }
     return true;
@@ -1941,7 +2042,7 @@ bool FZBuildingUpgradeTest::RunTest(const FString&)
         if (Id == 1003)
             TestEqual(TEXT("Archers start with the plain bullseye"), Base, AbbeyAsset(TEXT("archery")));
         if (Id == 1004)
-            TestEqual(TEXT("Monks start with the stone wings"), Base, AbbeyAsset(TEXT("sanctum")));
+            TestEqual(TEXT("Monks start in the bell monastery"), Base, AbbeyAsset(TEXT("sanctum")));
         if (Id == 1005)
             TestEqual(TEXT("Base foundry"), Base, AbbeyAsset(TEXT("foundry")));
         if (Id == 1006)
@@ -2189,7 +2290,7 @@ bool FZFeedbackTest::RunTest(const FString&)
         return false;
     const auto& Ally = Game.Reports[0][Infantry];
     const auto& Enemy = Game.Reports[1][Infantry];
-    const float Hit = Game.Impacts[0].Amount;
+    const FFixed Hit = Game.Impacts[0].Amount;
     TestTrue(TEXT("Enemy crit on friendly unit"), Game.Impacts[0].Critical && Game.Impacts[0].Target == Game.Army[0].Serial &&
              Game.Army[0].ShowHealth(Game.Tick) && !Game.Army[1].ShowHealth(Game.Tick));
     TestTrue(TEXT("Only the attacker gains DPS"), Hit > 0 && Enemy.Damage == Hit && Enemy.DPS() == Hit / 5 &&
@@ -2199,7 +2300,7 @@ bool FZFeedbackTest::RunTest(const FString&)
     Game.Army[1].Cooldown = 100;
     TestTrue(TEXT("Second hit refreshes visibility for three seconds"), Game.Army[0].ShowHealth(1 + 3 * BattleTime::Hz) &&
              !Game.Army[0].ShowHealth(2 + 3 * BattleTime::Hz));
-    const float Total = Enemy.Damage;
+    const FFixed Total = Enemy.Damage;
     while (Game.Tick < 1 + 5 * BattleTime::Hz)
         Game.Step();
     TestTrue(TEXT("First hit expires independently"), Enemy.DPS() == (Total - Hit) / 5);
@@ -2498,6 +2599,16 @@ void AZBattleHUD::CheckControls()
         }
         const int32 Id = Single ? Only : Camps[Pair];
         const bool Solo = Single && FParse::Param(FCommandLine::Get(), TEXT("ZSingleCamp"));
+        // Optional second family for checking similar silhouettes and simultaneous gate effects.
+        int32 Beside = INDEX_NONE;
+        const bool Compare = Single && !Solo && FParse::Value(FCommandLine::Get(), TEXT("ZBesideCard="), Beside);
+        if (Compare && !Algo::Find(Camps, Beside))
+        {
+            UE_LOG(LogTemp, Error, TEXT("Invalid neighbouring camp %d"), Beside);
+            TestStep = INDEX_NONE;
+            return;
+        }
+        const int32 Lots = Compare ? 4 : Solo ? 1 : 2;
         const int32 Side = FParse::Param(FCommandLine::Get(), TEXT("ZRedBarracks")) ? 1 : 0;
         const int32 Dir = Side ? -1 : 1;
         if (!N)
@@ -2508,18 +2619,20 @@ void AZBattleHUD::CheckControls()
             Game.Gold[Side] = 1000;
             Accumulator = 0;
             Table->March.Reset();
-            const int32 Card = Game.Cards.IndexOfByPredicate([Id](const FCard& C){ return C.Id == Id; });
             const int32 Base = Game.Castle[Side] + Dir;
-            for (int32 Level = 1; Level <= (Solo ? 1 : 2); ++Level)
+            for (int32 Lot = 0; Lot < Lots; ++Lot)
             {
-                const int32 Cell = Base + (Level - 1) * Dir;
+                const int32 Family = Lot < 2 ? Id : Beside;
+                const int32 Card = Game.Cards.IndexOfByPredicate([Family](const FCard& C){ return C.Id == Family; });
+                const int32 Level = 1 + Lot % 2;
+                const int32 Cell = Base + Lot * Dir;
                 FString Error = Game.HandMode ? DeployTestCamp(Game, Side, Cell, Card, Level == 2)
                                               : Game.GMBuild(Side, Cell, ESite::Camp, Card);
                 if (Error.IsEmpty() && !Game.HandMode && Level == 2)
                     Error = Game.GMUpgradeCamp(Cell);
                 if (!Error.IsEmpty())
                 {
-                    UE_LOG(LogTemp, Error, TEXT("Camp exit %d level %d: %s"), Id, Level, *Error);
+                    UE_LOG(LogTemp, Error, TEXT("Camp exit %d level %d: %s"), Family, Level, *Error);
                     TestStep = INDEX_NONE;
                     return;
                 }
@@ -2530,19 +2643,24 @@ void AZBattleHUD::CheckControls()
                 else
                     Tile.Timer = Unit.Spawn - 1.5f;
             }
-            Table->Zoom = Table->Scenic ? 3.45f : 1.f;
-            Table->Focus({(Table->Centers[Base].Y + Table->Centers[Base + Dir].Y) * .5, 0.});
+            // Include the castle and both pairs in a comparison, keeping the original single-pair framing.
+            const double CenterY = Compare ? Table->Centers[Base + Dir].Y :
+                (Table->Centers[Base].Y + Table->Centers[Base + Dir].Y) * .5;
+            Table->Zoom = Table->Scenic ? (Compare ? 1.92f : 3.45f) : 1.f;
+            Table->Focus({CenterY, 0.});
             if (Table->Scenic)
-                Table->Pan = {(Table->Centers[Base].Y + Table->Centers[Base + Dir].Y) * .5, Table->Centers[Base].X - 38.};
+                Table->Pan = {CenterY, Table->Centers[Base].X - 38.};
         }
         if (N == 53)
         {
-            for (int32 Level = 1; Level <= (Solo ? 1 : 2); ++Level)
+            for (int32 Lot = 0; Lot < Lots; ++Lot)
             {
-                const int32 Cell = Game.Castle[Side] + Level * Dir;
+                const int32 Cell = Game.Castle[Side] + (Lot + 1) * Dir;
+                const int32 Family = Lot < 2 ? Id : Beside;
+                const int32 Level = 1 + Lot % 2;
                 if (!Game.Army.ContainsByPredicate([&](const FSoldier& U)
-                    { return (U.Home == Cell || U.SpawnCamp == Cell) && Game.Cards[U.Card].Id == Id && (U.Form == EUnitForm::Advanced) == (Level == 2); }))
-                    UE_LOG(LogTemp, Error, TEXT("Missing camp exit %d level %d"), Id, Level);
+                    { return (U.Home == Cell || U.SpawnCamp == Cell) && Game.Cards[U.Card].Id == Family && (U.Form == EUnitForm::Advanced) == (Level == 2); }))
+                    UE_LOG(LogTemp, Error, TEXT("Missing camp exit %d level %d"), Family, Level);
             }
         }
         if ((Table->Scenic || Single ? N >= 36 : N == 48 || N == 53 || N == 58 || N == 64 || N == 73 || N == 85 || N == 98) &&
@@ -3152,28 +3270,28 @@ void AZBattleHUD::CheckControls()
         ++TestStep;
         return;
     }
+    auto Absolute = [&](FVector2D Point)
+    {
+        const auto& Geo = Interface->GetCachedGeometry();
+        return Geo.LocalToAbsolute((Origin + Point * Ratio) * (Geo.GetLocalSize().X / Screen.X));
+    };
     // Route a complete gesture between frames, including the hit test and capture in PIE.
-    auto Gesture = [&](FVector2D From, FVector2D To, bool Right = false, float HoldSeconds = 0)
+    auto Gesture = [&](FVector2D From, FVector2D To, FKey Button = EKeys::LeftMouseButton,
+                       float HoldSeconds = 0, int32 FramesAtEnd = 0)
     {
         auto& App = FSlateApplication::Get();
         const auto Widget = Interface->TakeWidget();
         const auto Window = App.FindWidgetWindow(Widget);
         if (!Window)
             return false;
-        const auto& Geo = Interface->GetCachedGeometry();
-        auto Absolute = [&](FVector2D Point)
-        {
-            return Geo.LocalToAbsolute((Origin + Point * Ratio) * (Geo.GetLocalSize().X / Screen.X));
-        };
         const FVector2D StartPos = Absolute(From), EndPos = Absolute(To);
         const FWidgetPath Path(Window->GetHittestGrid().GetBubblePath(StartPos, 0, false, 0));
         if (!Path.ContainsWidget(&Widget.Get()))
             return false;
-        const FKey Button = Right ? EKeys::RightMouseButton : EKeys::LeftMouseButton;
         const TSet<FKey> Pressed{Button}, Released;
         auto Event = [&](FVector2D Pos, FVector2D Prev, bool Held)
         {
-            if (Mobile && !Right)
+            if (Mobile && Button == EKeys::LeftMouseButton)
                 return FPointerEvent(0u, 0u, Pos, Prev, Held ? 1.f : 0.f, Held);
             return FPointerEvent(FSlateApplication::CursorPointerIndex, Pos, Prev, Held ? Pressed : Released,
                                  Button, 0.f, FModifierKeysState());
@@ -3182,7 +3300,33 @@ void AZBattleHUD::CheckControls()
         PressTime -= HoldSeconds; // Simulate holding before moving within this single-frame gesture.
         if (StartPos != EndPos)
             App.RoutePointerMoveEvent(Path, Event(EndPos, StartPos, true), false);
+        for (int32 I = 0; I < FramesAtEnd; ++I)
+            HandleInput(1.f / 30); // Hold still under capture, without another move event.
         return App.RoutePointerUpEvent(Path, Event(EndPos, EndPos, false)).IsEventHandled() && Handled && !Down;
+    };
+    auto CheckBattlePan = [&]()
+    {
+        const FVector2D From(688, 410), To(800, 453);
+        const auto Before = Table->Pan;
+        const auto Anchor = Table->GroundAt(Origin + From * Ratio);
+        for (const FKey& Button : {EKeys::LeftMouseButton, EKeys::RightMouseButton, EKeys::MiddleMouseButton})
+        {
+            if (!Gesture(From, To, Button)) return false;
+            Configure();
+            const auto After = Table->Pan;
+            const auto End = Table->GroundAt(Origin + To * Ratio);
+            if (After.X >= Before.X || (Table->MaxPan.Y > 0 && After.Y <= Before.Y) ||
+                (!FMath::IsNearlyEqual(After.X, -Table->MaxPan.X) && !FMath::IsNearlyEqual(Anchor.X, End.X, .05)) ||
+                (!FMath::IsNearlyEqual(After.Y, Table->MaxPan.Y) && !FMath::IsNearlyEqual(Anchor.Y, End.Y, .05)))
+                return false;
+            if (!Gesture(To, From, Button) || Table->Pan.X <= After.X ||
+                (Table->MaxPan.Y > 0 && Table->Pan.Y >= After.Y))
+                return false;
+            Table->Focus(Before);
+            Configure();
+            if (Mobile) break; // The primary gesture uses touch events on mobile.
+        }
+        return true;
     };
     auto Trackpad = [&](FVector2D Point, FVector2D Delta)
     {
@@ -3193,7 +3337,15 @@ void AZBattleHUD::CheckControls()
         const FPointerEvent Scroll(Pos, Pos, {}, FModifierKeysState(), EGestureEvent::Scroll, EGesturePhase::Update, Pixels, false);
         return Interface->NativeOnTouchGesture(Geo, Scroll).IsEventHandled();
     };
-    auto Press = [&](A Action, int32 Index = 0, int32 InlineLink = INDEX_NONE)
+    auto TapKey = [](const FKey& Key, uint32 Character)
+    {
+        auto& App = FSlateApplication::Get();
+        App.SetAllUserFocusToGameViewport();
+        const FKeyEvent Event(Key, FModifierKeysState(), 0u, false, Character, 0);
+        App.ProcessKeyDownEvent(Event);
+        App.ProcessKeyUpEvent(Event);
+    };
+    auto Press = [&](A Action, int32 Index = 0, int32 InlineLink = INDEX_NONE, FKey Button = EKeys::LeftMouseButton)
     {
         for (const auto& Region : Hits)
         {
@@ -3203,7 +3355,7 @@ void AZBattleHUD::CheckControls()
             const auto Actual = HitAt(Center);
             if (Actual.Action != Action || Actual.Index != Index || Actual.InlineLink != InlineLink)
                 continue;
-            const bool Handled = Gesture(Center, Center);
+            const bool Handled = Gesture(Center, Center, Button);
             // This fixture asserts the command result on the same line, including while time is stopped.
             if (Handled && InBattle && (Action == A::Build || Action == A::TowerChoice || Action == A::Improve ||
                                        Action == A::SellTower || Action == A::Cast || Action == A::Auto || Action == A::Recruit))
@@ -3228,6 +3380,43 @@ void AZBattleHUD::CheckControls()
         return Count == Upgrades;
     };
     const bool Capture = FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI"));
+    if (Preview && FParse::Param(FCommandLine::Get(), TEXT("ZCheckReplayUI")))
+    {
+        bool OK = true;
+        if (TestStep == 0) LeaveMatch();
+        if (TestStep == 4) OK = Press(A::Replay) && ReplayLibrary;
+        if (TestStep == 10 && Capture)
+            FScreenshotRequest::RequestScreenshot(TEXT("ReplayLibrary.png"), true, false);
+        if (TestStep == 14) OK = Press(A::ReplayPick) && Watching();
+        if (TestStep == 18) OK = Press(A::ReplayHold) && ReplayHeld;
+        if (TestStep == 22)
+        {
+            const auto* Bar = Hits.FindByPredicate([](const FZHit& Hit){ return Hit.Action == A::ReplayScrub; });
+            OK = Bar && Gesture(FMath::Lerp(Bar->Min, Bar->Max, .12), (Bar->Min + Bar->Max) * .5);
+        }
+        if (TestStep == 23 && Match->Seeking()) return;
+        if (TestStep == 24)
+        {
+            OK = Watching() && ReplayHeld && Game.Tick == FMath::RoundToInt(.5 * Match->Tape.Hashes.Num()) - BattleTime::Countdown;
+            if (Capture) FScreenshotRequest::RequestScreenshot(TEXT("ReplayTimeline.png"), true, false);
+        }
+        if (TestStep == 28) OK = Press(A::ReplayJump, -5);
+        if (TestStep == 29 && Match->Seeking()) return;
+        if (TestStep == 30)
+            OK = Game.Tick == FMath::RoundToInt(.5 * Match->Tape.Hashes.Num()) - BattleTime::Countdown - 5*BattleTime::Hz &&
+                 Press(A::ReplayHold) && !ReplayHeld;
+        if (!OK)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Replay UI failed step=%d tick=%d"), TestStep, Game.Tick);
+            TestStep = -1;
+        }
+        else if (++TestStep == 36)
+        {
+            UE_LOG(LogTemp, Display, TEXT("Replay UI verified mobile=%d tick=%d"), int32(Mobile), Game.Tick);
+            TestStep = -1;
+        }
+        return;
+    }
     if (Preview && FParse::Param(FCommandLine::Get(), TEXT("ZCheckResult")))
     {
         // Keep the preview's actual armies, control of the map and damage. Change only the ending.
@@ -3276,7 +3465,8 @@ void AZBattleHUD::CheckControls()
         }
         else if (TestStep == 45)
         {
-            OK = Hits.Num() == 2 && !Press(A::Play);
+            OK = Hits.Num() == 3 && !Press(A::Play) && Hits.ContainsByPredicate(
+                [](const FZHit& Hit) { return Hit.Action == A::ReplayRestart; });
             Shot(TEXT("Replay"));
         }
         else if (TestStep == 47)
@@ -3366,13 +3556,7 @@ void AZBattleHUD::CheckControls()
                 OK &= Images.FindRef(Scene) != nullptr;
             }
             if (OK && TestStep < TapStep)
-            {
-                auto& App = FSlateApplication::Get();
-                App.SetAllUserFocusToGameViewport();
-                const FKeyEvent Tab(EKeys::Tab, FModifierKeysState(), 0u, false, 9, 0);
-                App.ProcessKeyDownEvent(Tab);
-                App.ProcessKeyUpEvent(Tab);
-            }
+                TapKey(EKeys::Tab, 9);
         }
         if (TestStep == TapStep)
         {
@@ -3520,13 +3704,13 @@ void AZBattleHUD::CheckControls()
         case 14: OK = Press(A::GMHandAdd, 0) && Hand.Slots[4].Advanced(); break;
         case 16: OK = Press(A::GMHandSpecials); break;
         case 18: Shot(TEXT("Specials")); break;
-        case 20: OK = Press(A::GMHandAdd, 8) && Hand.Slots[5].Special == 8; break;
+        case 20: OK = Press(A::GMHandAdd, 8) && Hand.Slots[Game.HandConfig.TroopCapacity].Special == 8; break;
         case 22: OK = Press(A::GMHandCamps) && GMHandOptions().Num() == Game.Cards.Num(); break;
         case 24: Shot(TEXT("Camps")); break;
-        case 26: OK = Press(A::GMHandAdd, 0) && Hand.Slots[6].IsBuilding() && Hand.Slots[6].Advanced(); break;
+        case 26: OK = Press(A::GMHandAdd, 0) && Hand.Slots[5].IsBuilding() && Hand.Slots[5].Advanced(); break;
         case 27: OK = Press(A::GMHandMine) && Hand.Mines() == 2 && Hand.Count() == 7; break;
         case 28:
-            for (int32 I = Hand.Count(); OK && I < Game.HandConfig.Capacity; ++I)
+            for (int32 I = Hand.Count(); OK && I < Game.HandConfig.TroopCapacity + 1; ++I)
                 OK = Press(A::GMHandAdd, 0) && Hand.Count() == I + 1;
             break;
         case 30:
@@ -3534,7 +3718,7 @@ void AZBattleHUD::CheckControls()
             const uint32 Before = Game.StateHash();
             OK = !Press(A::GMHandAdd, 0) && Game.StateHash() == Before && Game.Tick == GMCheckTick;
             const int32 Expected = FMath::Min(3, Game.HandConfig.MineQuota.Limit);
-            OK &= Press(A::GMHandMine) && Hand.Mines() == Expected && Hand.Count() == Game.HandConfig.Capacity;
+            OK &= Press(A::GMHandMine) && Hand.Mines() == Expected && Hand.Count() == Game.HandConfig.TroopCapacity + 1;
             Shot(TEXT("Full"));
             break;
         }
@@ -3594,7 +3778,8 @@ void AZBattleHUD::CheckControls()
     if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckHand")))
     {
         auto& Hand = Game.Hands[0];
-        const int32 Capacity = Game.HandConfig.Capacity;
+        const int32 Capacity = Game.HandConfig.TotalCapacity();
+        const int32 FirstSpecial = Game.HandConfig.TroopCapacity;
         auto Point = [&](int32 Token)
         {
             for (const auto& Hit : Hits)
@@ -3606,13 +3791,513 @@ void AZBattleHUD::CheckControls()
             if (Capture) FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Hand-%s-%s.png"),
                 Mobile ? TEXT("Mobile") : TEXT("Desktop"), Name), true, false);
         };
+        // A gesture runs between paints. Aim above the mobile card detail from the previous paint.
+        const FVector2D FieldPoint(640, Mobile ? 280 : 380);
+        auto SelectSpecial = [&](int32 Token)
+        {
+            const uint32 Before = Game.StateHash();
+            if (!Press(A::HandCard, Token)) return false;
+            Match->ApplyTestInputs(Game);
+            return ActiveToken() == Token && Hand.Find(Token) && BattlePopup == A::None && Before == Game.StateHash();
+        };
         auto CampKit = [&](int32 Id)
         {
             return Game.HandConfig.Specials.IndexOfByPredicate(
                 [Id](const FSpecialCard& C) { return C.Id == Id && C.Effect == ESpecialEffect::Camp; });
         };
         bool OK = true;
-        if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckTowerDetails")))
+        if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckTroopView")))
+        {
+            auto Pitch = [&]()
+            {
+                FMinimalViewInfo View;
+                Table->CalcCamera(0, View);
+                return View.Rotation.Pitch;
+            };
+            auto PitchIs = [&](double Expected) { return FMath::IsNearlyEqual(Pitch(), Expected, .01); };
+            auto Transitioning = [&]() { return Pitch() < -16.5 && Pitch() > -42; };
+            const int32 Arrow = HandRules::TowerToken(1);
+            const int32 Magic = HandRules::TowerToken(3);
+            // Keep the mouse button down across rendered frames, including the automatic view change.
+            auto DragTo = [&](FVector2D At, bool Held = true)
+            {
+                if (Mobile)
+                {
+                    Pointer = At;
+                    PointerInput(Held);
+                    return;
+                }
+                const auto& Geo = Interface->GetCachedGeometry();
+                const FKey Button = EKeys::LeftMouseButton;
+                const TSet<FKey> Pressed{Button}, Released;
+                const FPointerEvent Event(FSlateApplication::CursorPointerIndex, Absolute(At), Absolute(Down ? Pointer : At),
+                                          Held ? Pressed : Released, Button, 0.f, FModifierKeysState());
+                if (!Held) Interface->NativeOnMouseButtonUp(Geo, Event);
+                else if (!Down) Interface->NativeOnMouseButtonDown(Geo, Event);
+                else Interface->NativeOnMouseMove(Geo, Event);
+            };
+            auto Deploy = [&](int32 Token, ESite Site = ESite::Empty)
+            {
+                for (int32 Cell : Game.Tiles[Game.Castle[0]].Adjacent)
+                {
+                    const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
+                    if (!Game.CanDrop(0, Token, Cell) || HitAt(P).Action != A::Select) continue;
+                    if (DraggingHand()) DragTo(P, false);
+                    else if (!Gesture(P, P)) return false;
+                    Match->ApplyTestInputs(Game);
+                    if (Site != ESite::Empty) return Game.Tiles[Cell].Site == Site && !Hand.Find(Token);
+                    return !Hand.Find(Token) && !Game.Army.IsEmpty() && Game.Army.Last().Cell == Cell;
+                }
+                return false;
+            };
+            switch (TestStep)
+            {
+            case 0:
+                OK = !AutoPlacementView && PitchIs(-16.5);
+                AutoPlacementView = true; // Exercise the opt-in camera before testing both menu toggles.
+                Game.Auto = Game.RedAuto = false;
+                Game.Tick = BattleTime::Hz;
+                Game.Gold[0] = 999;
+                SpecialPoolShownAt = -1;
+                Hand = {};
+                for (int32 I = 0; I < 3; ++I) Hand.Slots[I] = {I + 1, Game.Deck[0][0], 1};
+                Hand.NextToken = 4;
+                Hand.AddMine(INDEX_NONE);
+                Hand.TowerCredits[0] = 1;
+                Table->Zoom = 1.1f;
+                Table->Focus({-300, 0});
+                break;
+            case 1:
+            {
+                const auto Before = Table->Pan;
+                OK = CheckBattlePan();
+                Table->Focus(Before);
+                const auto Edge = (FVector2D(Screen.X - 2, Screen.Y * .5) - Origin) / Ratio;
+                OK &= Gesture(Point(1), Edge, EKeys::LeftMouseButton, 0, 1) && Hand.Find(1) && !DraggingHand();
+                const auto Step = Table->Pan - Before;
+                const double Travel = Step.X * Table->ScaleAt({Before.Y, Before.X, 0}) / Ratio;
+                OK &= Mobile ? Step.IsZero() : FMath::IsNearlyEqual(Travel, 1300. / 30, .01) && Step.Y == 0;
+                OK &= Gesture(Point(1), Edge, EKeys::LeftMouseButton, 0, 2) && Table->Pan.Equals(Before + Step * 3, .01);
+                OK &= Gesture(Point(1), Point(1) + FVector2D(12, 0), EKeys::LeftMouseButton, 0, 2) &&
+                      Table->Pan.Equals(Before + Step * 3, .01);
+                Table->Focus(Before);
+                break;
+            }
+            case 2:
+                DragTo(Point(1));
+                DragTo(Point(2));
+                break;
+            case 3:
+                OK = DraggingHand() && PitchIs(-16.5);
+                DragTo({420, 310});
+                break;
+            case 4:
+                OK = Transitioning() && Table->PlacementAmount() < Table->PlacementBlend;
+                Shot(TEXT("TroopEntering"));
+                break;
+            case 5:
+                if (Table->PlacementBlend < 1) return;
+                OK = PitchIs(-42) && !Table->bTopDown;
+                Shot(TEXT("TroopDrag"));
+                if (Mobile) Table->Focus({-360, 0});
+                else DragTo({46, 480}); // Card flush left, pointer still half a card inside the field.
+                break;
+            case 6:
+                if (Mobile) break;
+                OK = Table->Pan.X < -300 && DraggingHand() && PitchIs(-42);
+                Shot(TEXT("HandAtLeftEdge"));
+                break;
+            case 7:
+                TestPlacementPan = Mobile ? FVector2D(-300, 0) : Table->Pan;
+                OK = Table->Pan.X < -300 && Deploy(1);
+                break;
+            case 8:
+                OK = Transitioning() && (Mobile ? Table->Pan.X > -360 && Table->Pan.X < -300 :
+                                          Table->Pan.Equals(TestPlacementPan, .01));
+                Shot(TEXT("TroopReturning"));
+                break;
+            case 9:
+                if (Table->PlacementBlend > 0) return;
+                OK = PitchIs(-16.5) && Table->Pan.Equals(TestPlacementPan, .01) && Table->Zoom == 1.1f;
+                if (!Mobile)
+                {
+                    UE_LOG(LogTemp, Display, TEXT("ZGame left card edge pan at release=%.1f after placement=%.1f"),
+                           TestPlacementPan.X, Table->Pan.X);
+                    if (Table->Units.IsEmpty()) { OK = false; break; }
+                    const auto& Unit = Table->Units[0];
+                    // The first legal drop can end up outside the low-angle view after the tilt.
+                    Table->Focus({Unit.Foot.Y, Unit.Foot.X});
+                    Configure();
+                    const auto Focused = Table->Pan;
+                    const auto P = (Table->ProjectAt((Unit.Head + Unit.Foot) * .5) - Origin) / Ratio;
+                    OK &= HitAt(P).Action == A::Soldier && Gesture(P, P, EKeys::MiddleMouseButton) &&
+                          SelectedSoldier == INDEX_NONE && Table->Pan.Equals(Focused, .01);
+                    Table->Focus(TestPlacementPan);
+                    Configure();
+                }
+                Shot(TEXT("TroopPlaced"));
+                break;
+            case 10: OK = Press(A::HandCard, 2); break;
+            case 12: OK = Transitioning() && Deploy(2); break; // Release on the visible, moving grid.
+            case 14: OK = PitchIs(-16.5) && Press(A::HandCard, 4); break;
+            case 16: OK = Transitioning() && Press(A::HandCard, 3); break;
+            case 18: OK = Transitioning() && Press(A::HandCard, 3); break;
+            case 20:
+                if (Table->PlacementBlend > 0) return;
+                OK = PitchIs(-16.5) && Press(A::ViewMode);
+                break;
+            case 21: OK = CheckBattlePan() && Press(A::HandCard, 3); break;
+            case 22:
+                if (!Mobile)
+                    OK = Gesture({688, 410}, {688, 410}, EKeys::MiddleMouseButton) && ActiveToken() == 3;
+                break;
+            case 23: OK = PitchIs(-42) && Press(A::HandCard, 3); break;
+            case 25: OK = PitchIs(-42) && Table->bTopDown && Press(A::ViewMode); break;
+            case 26: OK = Press(A::Pause) && Paused; break;
+            case 28: Shot(TEXT("SystemOn")); break;
+            case 29: OK = Press(A::ToggleAutoPlacementView) && !AutoPlacementView && Paused; break;
+            case 30: Shot(TEXT("SystemOff")); break;
+            case 31: OK = Press(A::Pause) && !Paused; break;
+            case 32: OK = Press(A::HandCard, 4) && ActiveToken() == 4; break;
+            case 33: OK = PitchIs(-16.5) && Press(A::HandCard, Arrow) && ActiveToken() == Arrow; break;
+            case 34: OK = PitchIs(-16.5) && Press(A::HandCard, 3); break;
+            case 35: OK = PitchIs(-16.5) && Deploy(3); break;
+            case 37: OK = Press(A::Pause); break;
+            case 38: OK = Press(A::ToggleAutoPlacementView) && AutoPlacementView; break;
+            case 39:
+                OK = Press(A::Pause);
+                Hand.Slots[0] = {Hand.NextToken++, Game.Deck[0][0], 1};
+                break;
+            case 41: OK = Press(A::HandCard, Hand.Slots[0].Token); break;
+            case 43:
+                if (Table->PlacementBlend < 1) return;
+                Table->Focus({-360, 0});
+                OK = PitchIs(-42) && Press(A::HandCard, Hand.Slots[0].Token);
+                break;
+            case 44:
+                // Reselect during the return. Keep the original pan until the final release.
+                OK = Transitioning() && Press(A::HandCard, Hand.Slots[0].Token);
+                break;
+            case 45:
+                OK = PitchIs(-42);
+                Hand.Slots[0] = {}; // Auto-play consumed the selected deal.
+                break;
+            case 47:
+                if (Table->PlacementBlend > 0) return;
+                OK = PitchIs(-16.5) && ActiveToken() == INDEX_NONE && Table->Pan.Equals(TestPlacementPan, .01);
+                // Keep the touch fixture within both pitch limits on the narrower map 102.
+                Table->Focus({Mobile ? -360. : -550., 0});
+                break;
+            case 48:
+                DragTo(Point(Arrow));
+                DragTo({420, 310});
+                OK = DraggingHand() && ActiveToken() == Arrow;
+                break;
+            case 49:
+                if (Table->PlacementBlend < 1) return;
+                OK = PitchIs(-42);
+                Shot(TEXT("TowerDrag"));
+                if (!Mobile) DragTo({1559 - 46, 480}); // Touch the field boundary before the sidebar.
+                break;
+            case 50:
+                TestPlacementPan = Table->Pan;
+                OK = (Mobile || Table->Pan.X > -550) && Deploy(Arrow, ESite::Tower) && Hand.TowerCredits[0] == 0;
+                break;
+            case 51:
+                if (Table->PlacementBlend > 0) return;
+                OK = PitchIs(-16.5) && Table->Pan.Equals(TestPlacementPan, .01) &&
+                     Press(A::HandCard, Arrow) && ActiveToken() == INDEX_NONE;
+                break;
+            case 52: OK = PitchIs(-16.5) && Press(A::HandCard, 4); break;
+            case 53:
+                if (Table->PlacementBlend < 1) return;
+                OK = PitchIs(-42);
+                Shot(TEXT("MinePlacement"));
+                break;
+            case 54: OK = Deploy(4, ESite::Mine); break;
+            case 56:
+                if (Table->PlacementBlend > 0) return;
+                OK = PitchIs(-16.5) && Hand.Mines() == 0 && Table->Zoom == 1.1f;
+                Hand.Slots[0] = {Hand.NextToken++, Game.Deck[0][0], 1};
+                break;
+            case 57:
+                DragTo(Point(Hand.Slots[0].Token));
+                DragTo({420, 310});
+                break;
+            case 58:
+                OK = Transitioning();
+                DragTo({Mobile ? 1288. : 1513., 480});
+                break;
+            case 59:
+                // Cancelling back onto the source slot during the tilt also keeps the scroll.
+                OK = Mobile ? Table->Pan.Equals(TestPlacementPan, .01) : Table->Pan.X > TestPlacementPan.X;
+                TestPlacementPan = Table->Pan;
+                DragTo(Point(Hand.Slots[0].Token), false);
+                break;
+            case 60:
+                if (Table->PlacementBlend > 0) return;
+                OK = PitchIs(-16.5) && Table->Pan.Equals(TestPlacementPan, .01) &&
+                     ActiveToken() == INDEX_NONE && Hand.Slots[0].IsTroop();
+                Hand.TowerCredits[2] = 1;
+                break;
+            case 61:
+                DragTo(Point(Magic));
+                DragTo(FieldPoint);
+                OK = DraggingHand() && ActiveToken() == Magic;
+                break;
+            case 62: // Dragging the magic tower.
+            case 66: // Click the arrow tower, then point at the grid.
+            case 69: // Repeat with an aura and the card details still open.
+            {
+                if (Table->PlacementBlend < 1) return;
+                const int32 Token = TestStep == 66 ? Arrow : Magic;
+                // Aim at a visible buildable hex after the camera settles.
+                int32 Aim = INDEX_NONE;
+                double Nearest = DBL_MAX;
+                for (int32 Cell = 0; Cell < Game.Tiles.Num(); ++Cell)
+                {
+                    if (!Game.CanDrop(0, Token, Cell)) continue;
+                    const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
+                    const double Dist = (P - FieldPoint).SizeSquared();
+                    if (Dist >= Nearest || HitAt(P).Action != A::Select) continue;
+                    Aim = Cell;
+                    Nearest = Dist;
+                }
+                if (Aim == INDEX_NONE) { OK = false; break; }
+                DragTo((Table->ProjectAt(Table->Centers[Aim]) - Origin) / Ratio);
+                OK = HandDropCell() == Aim && ActiveToken() == Token && DraggingHand() == (TestStep == 62);
+                Shot(TestStep == 62 ? TEXT("TowerAuraDrag") : Token == Arrow ? TEXT("TowerClick") : TEXT("TowerAuraClick"));
+                break;
+            }
+            case 63:
+                DragTo(Point(Magic));
+                OK = DraggingHand() && HandDropCell() == INDEX_NONE;
+                Shot(TEXT("TowerDragOffBoard"));
+                break;
+            case 64:
+                DragTo(Point(Magic), false);
+                OK = ActiveToken() == INDEX_NONE && Hand.TowerCredits[2] == 1;
+                Hand.TowerCredits[0] = 1;
+                break;
+            case 65: OK = Press(A::HandCard, Arrow) && ActiveToken() == Arrow; break;
+            case 68: OK = Press(A::HandCard, Magic) && ActiveToken() == Magic; break;
+            case 67:
+            case 70:
+            {
+                const int32 Cell = HandDropCell();
+                DragTo(Pointer, false);
+                Match->ApplyTestInputs(Game);
+                OK = ActiveToken() == INDEX_NONE && Game.Tiles.IsValidIndex(Cell) &&
+                     Game.Tiles[Cell].Site == ESite::Tower && Game.Tiles[Cell].Tower == Game.TowerRoot(TestStep == 67 ? 1 : 3);
+                if (TestStep == 67) break;
+                if (!OK) break;
+                UE_LOG(LogTemp, Display, TEXT("ZGame troop view OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckDeckEdit")))
+        {
+            const TArray<int32> Small{0, 1, 2, 4};
+            switch (TestStep)
+            {
+            case 0: Activate(A::Home); break;
+            case 1: OK = Press(A::Slot, 9); break;
+            case 2: case 3: case 4: case 5: case 6:
+                OK = Press(A::RemoveCard) && EditingDeck().Num() == 11 - TestStep &&
+                     Slot == EditingDeck().Num() - 1 && Game.Deck[0] == EditingDeck();
+                break;
+            case 7:
+                OK = Press(A::RemoveCard) && EditingDeck().Num() == 5 && Notice.Contains(TEXT("史诗"));
+                break;
+            case 8: OK = Press(A::Slot, 3); break;
+            case 9: OK = Press(A::RemoveCard) && EditingDeck() == Small; break;
+            case 10: Shot(TEXT("SmallDeck")); break;
+            case 11:
+                OK = Press(A::RemoveCard) && EditingDeck() == Small && Notice.Contains(TEXT("至少上阵 4"));
+                ApplySwap(2, 5);
+                OK &= EditingDeck() == Small && Notice.Contains(TEXT("稀有"));
+                ApplySwap(3, 3);
+                OK &= EditingDeck() == Small && Notice.Contains(TEXT("史诗"));
+                NoticeTime = 0;
+                break;
+            case 12: OK = Press(A::Roster, AddCardPane) && Pane == AddCardPane && Inspect == 3; break;
+            case 13: Shot(TEXT("AddCard")); OK = !Press(A::Choose, 0) && Press(A::Choose, 5); break;
+            case 14: OK = Press(A::AddCard) && EditingDeck().Num() == 5 && EditingDeck().Last() == 5; break;
+            case 15: OK = Press(A::RemoveCard) && EditingDeck() == Small; break;
+            case 16: OK = Press(A::Preset, 1); break;
+            case 17: OK = Press(A::Slot, 9); break;
+            case 18: OK = Press(A::RemoveCard) && EditingDeck().Num() == 9 && Game.Deck[0] == Small; break;
+            case 19:
+            {
+                const FString Saved = EncodeProfile();
+                Decks[0] = Decks[1] = Decks[2];
+                DecodeProfile(Saved);
+                ResetSelection(BattleLobby);
+                OK = EncodeProfile() == Saved && EditingDeck() == Small && Decks[1].Num() == 9 && Slot == 3;
+                break;
+            }
+            case 20: Shot(TEXT("SmallLobby")); break;
+            case 21: OK = Press(A::Play) && Game.Deck[0] == Small && Game.Deck[1] == Small; break;
+            case 22: OK = Press(A::Odds); break;
+            case 23: Shot(TEXT("SmallOdds")); break;
+            case 24: OK = Press(A::BattleDeck); break;
+            case 25: Shot(TEXT("SmallBattleDeck")); OK = !Press(A::Slot, 4) && Press(A::Slot, 3) && Inspect == 4; break;
+            case 26: Activate(A::Home); break;
+            case 27: OK = Press(A::Preset, 2); break;
+            case 28: OK = Press(A::Roster, AllCardsPane); break;
+            case 29: OK = Press(A::Choose, 1); break;
+            case 30: OK = Press(A::RemoveCard) && Pane == AllCardsPane && !EditingDeck().Contains(1) && Inspect == 1; break;
+            case 31: OK = Press(A::AddCard) && EditingDeck().Num() == DeckSize && EditingDeck().Last() == 1; break;
+            case 32: OK = Press(A::SetActive) && Press(A::Roster, BattleLobby); break;
+            case 33: OK = Press(A::Play) && Game.Deck[0].Num() == DeckSize; break;
+            case 34: OK = Press(A::Odds); break;
+            case 35: Shot(TEXT("FullOdds")); break;
+            case 36:
+                UE_LOG(LogTemp, Display, TEXT("ZGame deck editing OK mobile=%d"), Mobile);
+                TestStep = INDEX_NONE;
+                return;
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckLobbyStyle")))
+        {
+            constexpr auto Human=ECastleRace::Human, Undead=ECastleRace::Undead;
+            const auto& Set=TowerPresets[0];
+            switch (TestStep)
+            {
+            case 0: Activate(A::Home); break;
+            case 2: Shot(TEXT("Hall")); break;
+            case 3: OK=Press(A::LobbyTowerSlot,2); break;
+            case 4: OK=Press(A::TowerPage,3); break;
+            case 5: OK=Press(A::ApplyTower,4) && Set.Find(4)==2; break;
+            case 6: OK=Press(A::Roster,BattleLobby); break;
+            case 7: OK=Press(A::CastleMenu) && CastleMenuOpen; break;
+            case 8:
+                Shot(TEXT("CastleList"));
+                OK=Algo::CountIf(Hits,[](const FZHit& Hit) { return Hit.Action==A::CastleRace; })==
+                   FMath::Min(5,int32(UE_ARRAY_COUNT(CastleTraits::Races))) && !Press(A::Play);
+                break;
+            case 9: OK=Press(A::Tip,2) && CastleMenuOpen && Tip==2 && CastlePresets[0]==Human && Set.Find(4)==2; break;
+            case 10: Shot(TEXT("ReadTrait")); break;
+            case 11: OK=Press(A::Tip,2) && Tip==0; break;
+            case 12: OK=Press(A::CastleRace,2) && !CastleMenuOpen && Tip==2 && Game.CastleRaces[0]==Undead && Game.TowerSets[0].Count()==2 &&
+                      Set.Kinds[0]==1 && Set.Kinds[1]==2 && !Set.Kinds[2] && TowerPresets[1].Count()==3; break;
+            case 13: Shot(TEXT("Unloaded")); break;
+            case 14: OK=Press(A::TipBack) && !Tip; break;
+            case 15: OK=Press(A::LobbyTowerSlot,2); break;
+            case 16: OK=Press(A::TowerPage,3); break;
+            case 17:
+                Shot(TEXT("Locked"));
+                OK=!Press(A::ApplyTower,4);
+                Activate(A::ApplyTower,4);
+                OK &= !Set.Kinds[2];
+                NoticeTime=0;
+                break;
+            case 18: OK=Press(A::TowerPage,4); break;
+            case 19: OK=Press(A::ApplyTower,5) && Set.Find(5)==2; break;
+            case 20: OK=Press(A::Roster,BattleLobby); break;
+            case 21:
+            {
+                const FString Saved=EncodeProfile();
+                DecodeProfile(Saved.Left(Saved.Find(TEXT(" castles-v1"))));
+                OK=CastlePresets[0]==Human && !Set.Kinds[2];
+                DecodeProfile(Saved);
+                OK &= Set.Kinds[2]==5 && CastlePresets[0]==Undead && EncodeProfile()==Saved;
+                break;
+            }
+            case 22: Shot(TEXT("BoneTower")); break;
+            case 23: OK=Press(A::CastleMenu) && CastleMenuOpen; break;
+            case 24: OK=Press(A::CastleRace,1) && !CastleMenuOpen && Set.Count()==2 && Set.Find(5)<0; break;
+            case 25: OK=Tip==int32(Human); Shot(TEXT("Workshop")); break;
+            case 26: OK=Press(A::CastleMenu) && CastleMenuOpen && !Tip; break;
+            case 27: OK=Press(A::CastleRace,2) && !CastleMenuOpen && Set.Count()==2; break;
+            case 28: OK=Press(A::Preset,1) && CastlePresets[1]==Human && TowerPresets[1].Count()==3; break;
+            case 29: OK=Press(A::Preset,0) && Set.Count()==2 && CastlePresets[0]==Undead; NoticeTime=0; break;
+            case 30: OK=Press(A::Slot,7); break;
+            case 31: Shot(TEXT("CardDeck")); break;
+            case 32: OK=Press(A::Roster,AllCardsPane); break;
+            case 34: Shot(TEXT("Album")); break;
+            case 35: OK=Press(A::Roster,EquipmentPane); break;
+            case 36: OK=Press(A::PreviewRank,4); break;
+            case 37: Shot(TEXT("Rank")); break;
+            case 38: OK=EquipmentSets[0].RankAt(0)==1 && Press(A::Roster,SpecialPane); break;
+            case 40: Shot(TEXT("Specials")); break;
+            case 41: OK=Press(A::Roster,BattleLobby); break;
+            case 42: OK=Press(A::Play) && InBattle && Game.CastleRaces[0]==Undead && !Game.TowerSets[0].Kinds[2]; break;
+            case 44:
+                UE_LOG(LogTemp,Display,TEXT("ZGame lobby style OK mobile=%d"),Mobile);
+                TestStep=INDEX_NONE;
+                return;
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckCastles")))
+        {
+            switch (TestStep)
+            {
+            case 0:
+                OK = Game.CastleRaces[0] == ECastleRace::Human && Game.CastleRaces[1] == ECastleRace::Undead &&
+                     Game.HandCost(0, Hand.MineCards[0].Token) == 48;
+                Game.Auto = Game.RedAuto = false;
+                while (Game.Tick < BattleTime::Hz && OK) OK = Match->Step(Game);
+                SpecialPoolShownAt = SpecialPoolExitAt = -1;
+                break;
+            case 2: OK = Press(A::Center); break;
+            case 5: Shot(TEXT("HumanCastle")); break;
+            case 6: Activate(A::Home); break;
+            case 8: Shot(TEXT("HumanLobby")); break;
+            case 9: OK = Press(A::Preset, 1); break;
+            case 10: OK = Press(A::CastleMenu) && CastleMenuOpen; break;
+            case 11:
+                OK = Press(A::CastleRace, int32(ECastleRace::Undead)) &&
+                     CastlePresets[1] == ECastleRace::Undead && Game.CastleRaces[0] == ECastleRace::Human;
+                break;
+            case 13: OK = Press(A::SetActive); break;
+            case 14:
+            {
+                const auto Saved = EncodeProfile();
+                DecodeProfile(Saved.Left(Saved.Find(TEXT(" castles-v1"))));
+                OK = CastlePresets[1] == ECastleRace::Human;
+                DecodeProfile(Saved);
+                OK &= CastlePresets[0] == ECastleRace::Human && CastlePresets[1] == ECastleRace::Undead &&
+                      ActivePreset == 1 && EncodeProfile() == Saved;
+                NoticeTime = 0;
+                break;
+            }
+            case 16: Shot(TEXT("UndeadLobby")); break;
+            case 17: OK = Press(A::CastleMenu) && CastleMenuOpen; break;
+            case 18:
+            {
+                const FVector2D Outside(Mobile ? 1150 : 1650, Mobile ? 675 : 970);
+                OK = CastleMenuOpen && Gesture(Outside,Outside) && !CastleMenuOpen && !InBattle &&
+                     CastlePresets[1] == ECastleRace::Undead;
+                break;
+            }
+            case 19: OK = Press(A::CastleMenu) && CastleMenuOpen; break;
+            case 20: OK = Press(A::CastleRace,2) && !CastleMenuOpen && !Tip; break;
+            case 21: OK = Press(A::CastleMenu) && CastleMenuOpen; break;
+            case 22: TapKey(EKeys::Escape,27); break;
+            case 24: OK = !CastleMenuOpen && !InBattle && CastlePresets[1] == ECastleRace::Undead; break;
+            case 25:
+                OK = Press(A::Play) && Game.CastleRaces[0] == ECastleRace::Undead &&
+                     Game.CastleRaces[1] == ECastleRace::Human && Game.HandCost(0, Hand.MineCards[0].Token) == 60;
+                Game.Auto = Game.RedAuto = false;
+                while (Game.Tick < CastleTraits::CampInterval + 3 * BattleTime::Hz && OK) OK = Match->Step(Game);
+                break;
+            case 27:
+                OK = Press(A::Center) && Game.Tiles.ContainsByPredicate([](const FTile& T) { return T.CastleCamp(); }) &&
+                     !Game.Army.IsEmpty();
+                break;
+            case 35: Shot(TEXT("UndeadCastle")); break;
+            case 37: Selected = Game.Tiles.IndexOfByPredicate([](const FTile& T) { return T.CastleCamp(); }); break;
+            case 40: Shot(TEXT("SkeletonCamp")); break;
+            case 41:
+                UE_LOG(LogTemp, Display, TEXT("ZGame castle controls OK mobile=%d"), Mobile);
+                TestStep = INDEX_NONE;
+                return;
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckTowerDetails")))
         {
             // Two overview frames per route, then click, capture and verify each configured form.
             int32 Frame = TestStep - 4, RouteIndex = 0;
@@ -3751,9 +4436,32 @@ void AZBattleHUD::CheckControls()
         }
         else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckNeutralCamp")))
         {
+            const bool Judge = FParse::Param(FCommandLine::Get(), TEXT("ZArbiter"));
+            const bool Sequence = Judge && FParse::Param(FCommandLine::Get(), TEXT("ZArbiterSequence"));
             const int32 Kit = CampKit(13);
-            const int32 Summon = Game.HandConfig.Specials.IndexOfByPredicate(
-                [](const FSpecialCard& R) { return R.Id == 41; });
+            const auto SummonIndex = [&](int32 Id)
+            {
+                return Game.HandConfig.Specials.IndexOfByPredicate([Id](const FSpecialCard& R) { return R.Id == Id; });
+            };
+            const int32 Summon = SummonIndex(Judge ? 59 : 41);
+            // Keep the live spawn clock for a side-by-side capture through the first wave.
+            if (Sequence && TestStep >= 19)
+            {
+                const int32 Frame = TestStep - 19;
+                if (Frame < 360)
+                {
+                    if (Capture && (Table->Scenic || Frame == 50 || Frame == 305 || Frame == 325))
+                        Shot(*FString::Printf(TEXT("ArbiterCamp-%03d"), Frame));
+                    ++TestStep;
+                    return;
+                }
+                const bool Spawned = Game.Army.ContainsByPredicate([&](const FSoldier& U)
+                    { return U.Side == NeutralSide && U.Home != INDEX_NONE && Game.Cards[U.Card].Id == 2012; });
+                if (Spawned) { UE_LOG(LogTemp, Display, TEXT("ZGame arbiter camp sequence OK")); }
+                else { UE_LOG(LogTemp, Error, TEXT("Missing arbiter from the altar")); }
+                TestStep = INDEX_NONE;
+                return;
+            }
             switch (TestStep)
             {
             case 0:
@@ -3764,17 +4472,18 @@ void AZBattleHUD::CheckControls()
                 Game.SpecialPool = {Kit, Summon};
                 GMCheckProfile = EncodeProfile();
                 Hand = {};
-                for (int32 I = 0; I < 4; ++I)
-                    Hand.Slots[I] = {Hand.NextToken++, INDEX_NONE, 0, INDEX_NONE, false, I % 2 ? Summon : Kit};
+                Hand.Slots[FirstSpecial] = {1, INDEX_NONE, 0, INDEX_NONE, false, Kit};
+                Hand.Slots[FirstSpecial + 1] = {2, INDEX_NONE, 0, INDEX_NONE, false, Summon};
+                Hand.NextToken = 5; // Reserve tokens 3 and 4 for the second pair.
                 break;
             case 1:
-                Pointer = Point(3);
-                PointerInput(true, false);
-                Pointer = Point(4);
-                PointerInput(true, false);
+                Pointer = Point(1);
+                PointerInput(true);
+                Pointer = Point(2);
+                PointerInput(true);
                 break;
             case 2:
-                OK = DraggingHand() && ActiveToken() == 3 && Hand.Count() == 4;
+                OK = DraggingHand() && ActiveToken() == 1 && Hand.Count() == 2;
                 Shot(TEXT("LegendaryDrag"));
                 break;
             case 3:
@@ -3785,12 +4494,14 @@ void AZBattleHUD::CheckControls()
             case 7:
                 OK = Press(A::HandCard, Mobile ? 1 : 2);
                 Match->ApplyTestInputs(Game);
-                OK &= Hand.Index(5) == (Mobile ? 0 : 1) && Hand.Find(5)->IsBuilding() && Game.Army.IsEmpty();
+                OK &= Hand.Index(5) == 0 && Hand.Find(5)->IsBuilding() && Game.Army.IsEmpty();
+                Hand.Slots[FirstSpecial] = {3, INDEX_NONE, 0, INDEX_NONE, false, Kit};
+                Hand.Slots[FirstSpecial + 1] = {4, INDEX_NONE, 0, INDEX_NONE, false, Sequence ? SummonIndex(41) : Summon};
                 break;
             case 10:
                 OK = Mobile ? Gesture(Point(3), Point(4)) : Gesture(Point(4), Point(3));
                 Match->ApplyTestInputs(Game);
-                OK &= Hand.Index(6) == (Mobile ? 3 : 2) && Hand.Find(6)->Advanced() && Hand.Count() == 2;
+                OK &= Hand.Index(6) == 1 && Hand.Find(6)->Advanced() && Hand.Count() == 2;
                 break;
             case 14: OK = Press(A::HandCard, 5) && UnitInspection().HandCard == Hand.Find(5); break;
             case 16: Shot(TEXT("NeutralCampDetail")); break;
@@ -3803,6 +4514,7 @@ void AZBattleHUD::CheckControls()
                 for (int32 Cell = 0; Cell < Game.Tiles.Num(); ++Cell)
                 {
                     if (!Game.CanDrop(0, 5, Cell) || Game.Distance(Cell, Game.Castle[0]) <= 2) continue;
+                    if (Sequence && (Cell % Game.Cols == 0 || !Game.CanDrop(0, 6, Cell - 1))) continue;
                     const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
                     const double D = (P - FVector2D(Mobile ? 720 : 860, Mobile ? 340 : 430)).Size();
                     if (D >= Best || HitAt(P).Action != A::Select || Table->Pick(Origin + P * Ratio) != Cell) continue;
@@ -3814,13 +4526,34 @@ void AZBattleHUD::CheckControls()
                 OK = Gesture(Point(5), Target);
                 Match->ApplyTestInputs(Game);
                 const auto& T = Game.Tiles[At];
-                OK &= T.TemporaryCamp() && Game.Cards[T.Card].Id == 2011 && !Hand.Find(5);
+                OK &= T.TemporaryCamp() && Game.Cards[T.Card].Id == (Judge ? 2012 : 2011) && !Hand.Find(5);
+                if (OK && Sequence)
+                {
+                    const int32 Beside = At - 1;
+                    OK = Game.PlayCard(0, 6, Beside).IsEmpty();
+                    if (Table->bTopDown)
+                    {
+                        const int32 Rear = Game.Tiles[At].Adjacent.IndexOfByPredicate([&](int32 Cell)
+                        {
+                            const auto Delta = Table->Centers[Cell] - Table->Centers[At];
+                            return Delta.X > 0 && Delta.Y < 0;
+                        });
+                        const int32 Manor = Game.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2005; });
+                        Game.Gold[0] = 1000;
+                        OK &= Rear >= 0 && DeployTestCamp(Game, 0, Game.Tiles[At].Adjacent[Rear], Manor, false).IsEmpty();
+                    }
+                    const FVector Mid = (Table->Centers[At] + Table->Centers[Beside]) * .5;
+                    Table->Scenic = !Mobile && FParse::Param(FCommandLine::Get(), TEXT("ZAltarClose"));
+                    Table->Zoom = Table->Scenic ? 3.1f : 1.f;
+                    Table->Pan = {Mid.Y, Mid.X + (Table->Scenic ? 45. : 0.)};
+                }
                 break;
             }
             case 47: Shot(TEXT("NeutralCampBuilt")); break;
             case 49:
                 for (int32 I = 0; I < 240 && Game.Army.IsEmpty() && OK; ++I) OK = Match->Step(Game);
                 OK &= Game.Winner == -2 && Game.Army.Num() == 1 && Game.Army[0].Side == NeutralSide &&
+                      Game.Cards[Game.Army[0].Card].Id == (Judge ? 2012 : 2011) &&
                       Game.Tiles.IsValidIndex(Game.Army[0].Home) && Game.Tiles[Game.Army[0].Home].TemporaryCamp() &&
                       EncodeProfile() == GMCheckProfile;
                 break;
@@ -3831,10 +4564,273 @@ void AZBattleHUD::CheckControls()
                 return;
             }
         }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckTerrainHand")))
+        {
+            const int32 Center = (Game.Rows / 2 - 1) * Game.Cols + Game.Cols / 2;
+            const int32 Cells[] = {Center - 3, Center, Center + 3};
+            const int32 Grounds[] = {104, 103, 101};
+            switch (TestStep)
+            {
+            case 0:
+                Game.Auto = Game.RedAuto = false;
+                Game.Tick = 1;
+                SpecialPoolShownAt = -1;
+                Table->Focus({0, 0});
+                Hand = {};
+                Game.SpecialPool.Reset();
+                for (int32 Id : {60, 61, 62})
+                {
+                    const auto& Cards = Game.HandConfig.Specials;
+                    const int32 Index = Cards.IndexOfByPredicate([Id](const FSpecialCard& R) { return R.Id == Id; });
+                    if (Index < 0 || !Image(Cards[Index].Icon)) { OK = false; break; }
+                    const int32 N = Game.SpecialPool.Add(Index);
+                    Hand.Slots[FirstSpecial + N] = {1 + N, INDEX_NONE, 0, INDEX_NONE, false, Index};
+                }
+                Hand.NextToken = 4;
+                break;
+            case 5: OK = SelectSpecial(1); break;
+            case 8: Shot(TEXT("TerrainDetail")); break;
+            case 12:
+            case 24:
+            case 36:
+            {
+                const int32 N = TestStep / 12 - 1;
+                const auto P = (Table->ProjectAt(Table->Centers[Cells[N]]) - Origin) / Ratio;
+                OK = Gesture(N ? Point(N + 1) : P, P);
+                Match->ApplyTestInputs(Game);
+                OK &= !Hand.Find(N + 1) && Game.Tiles[Cells[N]].Terrain == Grounds[N];
+                break;
+            }
+            case 55:
+                OK = Table->Centers[Cells[0]].Z > 0 && Table->Centers[Cells[1]].Z == Table->Centers[Cells[2]].Z;
+                if (!FParse::Param(FCommandLine::Get(), TEXT("ZTerrainFlashFrames"))) Shot(TEXT("TerrainCards"));
+                break;
+            case 58:
+                UE_LOG(LogTemp, Display, TEXT("ZGame terrain hand controls OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+            if (TestStep >= 10 && TestStep <= 55 && FParse::Param(FCommandLine::Get(), TEXT("ZTerrainFlashFrames")))
+                Shot(*FString::Printf(TEXT("TerrainFlash-%03d"), TestStep));
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckCastleTransfer")))
+        {
+            // Map 101, 30 FPS. Aim with real taps on the contested hex beside the red castle.
+            const int32 Castle = Game.Castle[1], From = Castle - 1, To = Castle - 5;
+            auto TapHex = [&](int32 Cell)
+            {
+                const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
+                const bool Pressed = Gesture(P, P);
+                Match->ApplyTestInputs(Game);
+                return Pressed;
+            };
+            switch (TestStep)
+            {
+            case 0:
+            {
+                if (Game.MapId != 101) { OK = false; break; }
+                Game.Auto = Game.RedAuto = false;
+                Game.Tick = 1;
+                SpecialPoolShownAt = -1;
+                Hand = {};
+                Game.SpecialPool.Reset();
+                for (int32 Id : {55, 57})
+                {
+                    const int32 Index = Game.HandConfig.Specials.IndexOfByPredicate(
+                        [Id](const FSpecialCard& R) { return R.Id == Id; });
+                    if (Index < 0) { OK = false; break; }
+                    const int32 PoolSlot = Game.SpecialPool.Add(Index);
+                    Hand.Slots[FirstSpecial + PoolSlot] = {1 + PoolSlot, INDEX_NONE, 0, INDEX_NONE, false, Index};
+                }
+                Hand.NextToken = 3;
+                const auto At = Table->Centers[(From + To) / 2];
+                Table->Focus({At.Y, At.X});
+                Game.Tiles[Castle].Cooldown = 300;
+                for (int32 Side : {0, 1})
+                {
+                    const int32 Card = Game.Cards.IndexOfByPredicate([Side](const FCard& C)
+                        { return C.Id == (Side ? 2001 : 1001); });
+                    OK &= Game.GMSpawn(Side, From, Card, false).IsEmpty();
+                    if (Side) OK &= Game.GMSpawn(Side, To, Card, false).IsEmpty();
+                }
+                for (auto& U : Game.Army) U.CastingUntil = 300;
+                break;
+            }
+            case 5: OK = SelectSpecial(1); break;
+            case 12: OK = TapHex(From) && FirstChoice(1) == From; break;
+            case 20: OK = TapHex(To) && !Hand.Find(1) && Game.RuleEffects.Num() == 1; break;
+            case 50: OK = Game.Army[0].Cell == From && Game.Teleports.IsEmpty(); break;
+            case 85:
+                OK = Game.Teleports.Num() == 2 && Game.Army[0].Cell == To && Game.Army[1].Cell == To &&
+                     Game.Army[2].Cell == To && Game.Army[2].TeleportedAt == INDEX_NONE;
+                break;
+            case 105: OK = SelectSpecial(2); break;
+            case 115: OK = TapHex(From) && !Hand.Find(2) && Game.DropLocked(Castle, Game.Tick); break;
+            case 140:
+                UE_LOG(LogTemp, Display, TEXT("ZGame castle transfer controls OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+            if (FParse::Param(FCommandLine::Get(), TEXT("ZTransferFrames")))
+                Shot(*FString::Printf(TEXT("CastleTransfer-%03d"), TestStep));
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckRuleHand")))
+        {
+            auto Drop = [&](int32 Token, A Type, int32 Id)
+            {
+                DropHand(Token, FZHit{{}, {}, Type, Id});
+                Match->ApplyTestInputs(Game);
+            };
+            switch (TestStep)
+            {
+            case 0:
+            {
+                Game.Auto = Game.RedAuto = false;
+                Game.Tick = 1;
+                SpecialPoolShownAt = -1;
+                Table->Focus({0, 0});
+                Hand = {};
+                Game.SpecialPool.Reset();
+                const int32 Foot = Game.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+                if (Foot < 0) { OK = false; break; }
+                Hand.Slots[0] = {1, Foot, 3};
+                int32 N = 0;
+                for (int32 Id : {51, 55, 56, 57, 58})
+                {
+                    const int32 I = Game.HandConfig.Specials.IndexOfByPredicate([Id](const FSpecialCard& R) { return R.Id == Id; });
+                    if (I < 0) { OK = false; break; }
+                    Game.SpecialPool.Add(I);
+                    Hand.Slots[FirstSpecial + N] = {N + 2, INDEX_NONE, 0, INDEX_NONE, false, I};
+                    ++N;
+                }
+                Hand.NextToken = 7;
+                break;
+            }
+            case 3:
+            {
+                const auto& Swap = Game.HandConfig.Specials[Game.SpecialPool[1]];
+                double Best = MAX_dbl;
+                int32 At = INDEX_NONE;
+                for (int32 I = 0; I < Game.Tiles.Num(); ++I)
+                {
+                    if (!Game.CanRuleCell(0, Swap, I) || !Game.CanDrop(0, 1, I)) continue;
+                    const auto P = (Table->ProjectAt(Table->Centers[I]) - Origin) / Ratio;
+                    const double D = (P - FVector2D(Mobile ? 650 : 790, Mobile ? 340 : 430)).Size();
+                    if (D < Best) { Best = D; At = I; }
+                }
+                if (At == INDEX_NONE) { OK = false; break; }
+                for (int32 Side : {0, 1})
+                {
+                    OK &= Game.GMSpawn(Side, At, Hand.Slots[0].Card, false).IsEmpty();
+                    Game.Army.Last().HandStars = Side ? 3 : 2;
+                    Game.Army.Last().CastingUntil = 300;
+                }
+                break;
+            }
+            case 5: OK = SelectSpecial(4); break;
+            case 6: Shot(TEXT("LifeLinkDetail")); break;
+            case 7:
+                Drop(4, A::Select, Game.Army[0].Cell);
+                OK = !Hand.Find(4) && Game.RuleEffects.Num() == 1 &&
+                     Game.RuleEffects[0].HasLink(Game.Army[0].Serial) && Game.RuleEffects[0].HasLink(Game.Army[1].Serial);
+                break;
+            case 9: Shot(TEXT("LifeLink")); break;
+            case 11: OK = SelectSpecial(2); break;
+            case 13:
+                Drop(2, A::Select, Game.Army[0].Cell);
+                OK = !Hand.Find(2) && Game.RuleEffects.Last().PendingNote();
+                break;
+            case 15:
+                Pointer = (Table->ProjectAt(Table->Centers[Game.Army[0].Cell]) - Origin) / Ratio;
+                Drop(1, A::Select, Game.Army[0].Cell);
+                OK = !Hand.Find(1) && Game.RuleEffects.Last().First == 3;
+                if (OK) Game.Army.Last().CastingUntil = 300;
+                break;
+            case 17: OK = SelectSpecial(3); break;
+            case 18: Shot(TEXT("TransferDetail")); break;
+            case 19:
+                Drop(3, A::Select, Game.Army[0].Cell);
+                OK = FirstChoice(3) == Game.Army[0].Cell;
+                break;
+            case 21:
+            {
+                const int32 From = FirstChoice(3);
+                const auto& Swap = Game.HandConfig.Specials[Game.SpecialPool[1]];
+                int32 Dest = INDEX_NONE;
+                double Best = MAX_dbl;
+                for (int32 I = 0; I < Game.Tiles.Num(); ++I)
+                {
+                    if (!Game.CanRuleCell(0, Swap, From, I) || !Game.Tiles[I].CanStand(0, false) ||
+                        Game.Tiles[I].Terrain || Game.Distance(From, I) < 4) continue;
+                    const auto P = (Table->ProjectAt(Table->Centers[I]) - Origin) / Ratio;
+                    const double D = (P - FVector2D(Mobile ? 1030 : 1320, Mobile ? 250 : 310)).Size();
+                    if (D < Best) { Best = D; Dest = I; }
+                }
+                if (Dest < 0) { OK = false; break; }
+                Drop(3, A::Select, Dest);
+                OK = !Hand.Find(3) && Game.RuleEffects.Num() == 3;
+                break;
+            }
+            case 24: Shot(TEXT("RuleWarning")); break;
+            case 27: Drop(6, A::Select, Game.Army[0].Cell); OK = !Hand.Find(6); break;
+            case 29: Drop(5, A::Select, Game.Army[0].Cell); OK = !Hand.Find(5); break;
+            case 55:
+                OK = Game.Army.Num() == 3 && Game.RuleEffects.Num() == 5 && Game.Teleports.IsEmpty();
+                Shot(TEXT("TransferCharge"));
+                break;
+            case 85:
+                OK = Game.Army.Num() == 3 && Game.RuleEffects.Num() == 4 && Game.Teleports.Num() == 3 &&
+                     Game.Teleports[0].Formation && Game.Army[0].Cell == Game.Teleports[0].To;
+                Shot(TEXT("TransferRelease"));
+                break;
+            case 91:
+                Shot(TEXT("RuleField"));
+                break;
+            case 97:
+            {
+                const int32 Start = Game.Army[0].Cell;
+                int32 Dest = INDEX_NONE;
+                for (int32 I = 0; I < Game.Tiles.Num(); ++I)
+                    if (Game.Distance(Start, I) == 2 && Game.Tiles[I].CanStand(1, false) && !Game.Tiles[I].Terrain &&
+                        (Dest < 0 || Table->Centers[I].Y < Table->Centers[Dest].Y)) Dest = I;
+                if (Dest < 0) { OK = false; break; }
+                Game.Army[1].Cell = Dest;
+                Game.Army[1].TeleportedAt = Game.Tick;
+                Game.IndexArmy();
+                break;
+            }
+            case 102:
+                OK = Game.RuleEffects.ContainsByPredicate([&](const FHandRuleEffect& R)
+                    { return R.HasLink(Game.Army[0].Serial) && R.HasLink(Game.Army[1].Serial); });
+                Shot(TEXT("LifeLinkRange"));
+                break;
+            case 105:
+                UE_LOG(LogTemp, Display, TEXT("ZGame rule hand controls OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+        }
         else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckNeutralHand")))
         {
+            const bool Judge = FParse::Param(FCommandLine::Get(), TEXT("ZArbiter"));
+            // Record a full trial in real battle time, without the keyframe jumps below.
+            if (Judge && TestStep >= 8 && FParse::Param(FCommandLine::Get(), TEXT("ZArbiterSequence")))
+            {
+                if (TestStep < 164)
+                {
+                    Shot(*FString::Printf(TEXT("Arbiter-%03d"), TestStep - 8));
+                    ++TestStep;
+                    return;
+                }
+                const bool Exchanged = Game.ScaleTrials.Num() == 1 && Game.ScaleTrials[0].Judged.Num() == 2 &&
+                    Game.Army.Num() == 3 && Game.Army[1].HP > Game.Army[2].HP;
+                if (Exchanged) { UE_LOG(LogTemp, Display, TEXT("ZGame arbiter sequence OK")); }
+                else { UE_LOG(LogTemp, Error, TEXT("ZGame arbiter sequence missed exchange")); }
+                TestStep = -1;
+                return;
+            }
             const int32 Index = Game.HandConfig.Specials.IndexOfByPredicate(
-                [](const FSpecialCard& R) { return R.Id == 41; });
+                [Judge](const FSpecialCard& R) { return R.Id == (Judge ? 59 : 41); });
             switch (TestStep)
             {
             case 0:
@@ -3844,15 +4840,17 @@ void AZBattleHUD::CheckControls()
                 SpecialPoolShownAt = -1;
                 Hand = {};
                 Game.SpecialPool = {Index};
-                Hand.Slots[0] = {1, INDEX_NONE, 0, INDEX_NONE, false, Index};
+                Hand.Slots[FirstSpecial] = {1, INDEX_NONE, 0, INDEX_NONE, false, Index};
                 Hand.NextToken = 2;
                 GMCheckProfile = EncodeProfile();
                 Table->Focus({0, 0});
                 break;
             case 3: OK = Press(A::HandCard, 1) && ActiveToken() == 1 && Hand.Find(1); break;
-            case 5: Shot(TEXT("ReaperDetail")); break;
+            case 5: Shot(Judge ? TEXT("ArbiterDetail") : TEXT("ReaperDetail")); break;
             case 7:
             {
+                // Show the entire seal on desktop and exercise clipping at the back row on mobile.
+                const FVector2D Aim = Mobile ? FVector2D(650, 340) : FVector2D(790, Judge && !Table->bTopDown ? 545 : 430);
                 int32 Cell = INDEX_NONE;
                 FVector2D Target = FVector2D::ZeroVector;
                 double Best = MAX_dbl;
@@ -3860,7 +4858,7 @@ void AZBattleHUD::CheckControls()
                 {
                     if (!Game.CanSummonNeutral(0, Game.HandConfig.Specials[Index], I)) continue;
                     const auto P = (Table->ProjectAt(Table->Centers[I]) - Origin) / Ratio;
-                    const double D = (P - FVector2D(Mobile ? 650 : 790, Mobile ? 340 : 430)).Size();
+                    const double D = (P - Aim).Size();
                     if (D < Best && HitAt(P).Action == A::Select && Table->Pick(P * Ratio + Origin) == I)
                     {
                         Best = D;
@@ -3872,13 +4870,58 @@ void AZBattleHUD::CheckControls()
                 Match->ApplyTestInputs(Game);
                 OK &= !Hand.Find(1) && Game.Army.Num() == 1 && Game.Army[0].Cell == Cell &&
                       Game.Army[0].Side == NeutralSide && EncodeProfile() == GMCheckProfile;
-                if (OK) Game.Army[0].CastingUntil = Game.Army[0].ExpiresAt;
+                if (OK && Judge)
+                {
+                    const int32 Foot = Game.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+                    const auto& Ring = Game.Tiles[Cell].Adjacent;
+                    if (Foot < 0 || Ring.Num() < 2) { OK = false; break; }
+                    for (int32 Side : {0, 1})
+                    {
+                        OK &= Game.GMSpawn(Side, Side ? Ring.Last() : Ring[0], Foot, false).IsEmpty();
+                        auto& U = Game.Army.Last();
+                        U.Frost.FrozenAt = Game.Tick;
+                        U.Frost.Until = 500;
+                        if (!Side) U.HP = Game.MaxHP(U) / 5;
+                        U.RevealHealth(Game.Tick);
+                    }
+                }
+                else if (OK) Game.Army[0].CastingUntil = Game.Army[0].ExpiresAt;
                 break;
             }
-            case 14: Shot(TEXT("ReaperSpawn")); break;
-            case 18: Game.Tick = Game.Army[0].ExpiresAt - 4; break;
-            case 30: OK = Game.Army.IsEmpty() && Game.Deaths.IsEmpty(); Shot(TEXT("ReaperMist")); break;
-            case 36: Shot(TEXT("ReaperWisp")); break;
+            case 9: if (Judge) Shot(TEXT("ArbiterIdle")); break;
+            case 10:
+                if (Judge) Game.Tick = Game.Army[0].AI.Born + Game.Cards[Game.Army[0].Card].Judgment.First - 1;
+                break;
+            case 14: Shot(Judge ? TEXT("ArbiterWarning") : TEXT("ReaperSpawn")); break;
+            case 16:
+                if (Judge)
+                {
+                    OK = Game.ScaleTrials.Num() == 1 && Game.ScaleTrials[0].Release > Game.Tick;
+                    if (OK) Game.Tick = Game.ScaleTrials[0].Release - 4;
+                }
+                break;
+            case 17: if (Judge) Shot(TEXT("ArbiterCharged")); break;
+            case 18:
+                Game.Tick = Judge ? Game.ScaleTrials[0].Release - 1 : Game.Army[0].ExpiresAt - 4;
+                break;
+            case 22: if (Judge) Shot(TEXT("ArbiterExchange")); break;
+            case 30:
+                if (Judge)
+                {
+                    OK = Game.Army.Num() == 3 && Game.Army[1].HP > Game.Army[2].HP &&
+                        Game.ScaleTrials.Num() == 1 && Game.ScaleTrials[0].Judged.Num() == 2;
+                    if (OK) Game.Tick = Game.Army[0].ExpiresAt - 4;
+                }
+                else { OK = Game.Army.IsEmpty() && Game.Deaths.IsEmpty(); Shot(TEXT("ReaperMist")); }
+                break;
+            case 36: if (!Judge) Shot(TEXT("ReaperWisp")); break;
+            case 41:
+                if (Judge)
+                {
+                    OK = Game.Army.Num() == 2 && Game.ScaleTrials.IsEmpty();
+                    Shot(TEXT("ArbiterExpired"));
+                }
+                break;
             case 49:
                 UE_LOG(LogTemp, Display, TEXT("ZGame neutral summon controls OK mobile=%d"), Mobile);
                 TestStep = -1;
@@ -3904,7 +4947,7 @@ void AZBattleHUD::CheckControls()
                 Hand = {};
                 for (int32 I = 0; I < 3; ++I) Hand.Slots[I] = {I + 1, Game.Deck[0][I]};
                 Hand.Random.Initialize(Seed);
-                Hand.Slots[3] = {4, INDEX_NONE, 0, INDEX_NONE, false, Wheel};
+                Hand.Slots[FirstSpecial] = {4, INDEX_NONE, 0, INDEX_NONE, false, Wheel};
                 Hand.NextToken = 5;
                 if (Multiple)
                 {
@@ -3914,8 +4957,9 @@ void AZBattleHUD::CheckControls()
                 }
                 break;
             }
+            case 5: OK = SelectSpecial(4) && Hand.WheelSpins.IsEmpty(); break;
             case 8:
-                OK = Mobile ? Gesture(Point(4), {640, 380}) : Press(A::HandCard, 4);
+                OK = Gesture(Point(4), FieldPoint);
                 Match->ApplyTestInputs(Game);
                 OK &= !Hand.Find(4) && Hand.WheelSpins.Num() == 1 &&
                       Hand.WheelSpins[0].Results.Num() == (Multiple ? 3 : 1);
@@ -3971,7 +5015,7 @@ void AZBattleHUD::CheckControls()
                         [Id](const FSpecialCard& R) { return R.Id == Id; });
                     if (Index < 0) { OK = false; break; }
                     Game.SpecialPool.Add(Index);
-                    Hand.Slots[Id - 39] = {Id - 38, INDEX_NONE, 0, INDEX_NONE, false, Index};
+                    Hand.Slots[FirstSpecial + Id - 39] = {Id - 38, INDEX_NONE, 0, INDEX_NONE, false, Index};
                 }
                 Hand.NextToken = 3;
                 Table->Focus({0, 0});
@@ -4051,9 +5095,9 @@ void AZBattleHUD::CheckControls()
                 Hand.Random.Initialize(312 ^ 0x42d5ac19);
                 Hand.Slots[0] = {1, Game.Deck[0][0], 4};
                 Hand.Slots[1] = {2, Game.Deck[0][7], 1};
-                for (int32 I = 0; I < 5; ++I)
-                    Hand.Slots[I + 2] = {I + 3, INDEX_NONE, 0, INDEX_NONE, false, Game.SpecialPool[I]};
-                Hand.NextToken = 8;
+                for (int32 I = 0; I < 3; ++I)
+                    Hand.Slots[FirstSpecial + I] = {I + 3, INDEX_NONE, 0, INDEX_NONE, false, Game.SpecialPool[I]};
+                Hand.NextToken = 6;
                 break;
             case 6: OK = Press(A::HandCard, 4); break;
             case 8: OK = Press(A::HandCard, 1) && FirstChoice(4) == 1; break;
@@ -4063,14 +5107,15 @@ void AZBattleHUD::CheckControls()
                 Match->ApplyTestInputs(Game);
                 OK &= Hand.Slots[0].Level == 1 && Hand.Slots[1].Level == 4 && !Hand.Find(4);
                 break;
-            case 14: OK = Press(A::HandCard, 5) && BattlePopup == A::Chest; break;
+            case 13: OK = SelectSpecial(5); break;
+            case 14: OK = Gesture(Point(5), FieldPoint) && BattlePopup == A::Chest; break;
             case 16: OK = Press(A::ChooseChest, 0); break;
             case 18: OK = Press(A::ChooseChest, 2) && MarketMask == 5; break;
             case 20: Shot(TEXT("Market")); break;
             case 21:
                 OK = Press(A::ConfirmMarket);
                 Match->ApplyTestInputs(Game);
-                OK &= BattlePopup == A::None && !Hand.Find(5) && Hand.Count() == 7 &&
+                OK &= BattlePopup == A::None && !Hand.Find(5) && Hand.Count() == 5 &&
                       Game.Hands[1].Count() == Game.HandConfig.Opening + 1;
                 break;
             case 24: OK = Press(A::HandCard, 3) && ActiveToken() == 3; break;
@@ -4142,7 +5187,7 @@ void AZBattleHUD::CheckControls()
                 Game.Tick = 1;
                 OK = Cast && Press(A::HandCard, 1);
                 Pointer = Active;
-                PointerInput(true, false);
+                PointerInput(true);
                 OK &= InspectedEquipmentSlot() < 0;
                 PressTime -= .5f;
                 break;
@@ -4151,31 +5196,49 @@ void AZBattleHUD::CheckControls()
                 Shot(TEXT("ActiveDetail"));
                 break;
             case 14:
-                PointerInput(false, false);
+                PointerInput(false);
                 Match->ApplyTestInputs(Game);
                 OK = InspectedEquipmentSlot() < 0 && ActiveToken() == 1 && !Game.Haste &&
-                     Game.Uses[0] == int32(Game.HandConfig.EquipmentRules[int32(E::Haste)].Params[3]);
+                     Game.Uses[0] == INDEX_NONE && Game.Ready[0] <= Game.Tick;
                 break;
-            case 15: OK = Press(A::Cast) && Game.Haste > Game.Tick && ActiveToken() < 0; break;
+            case 15: OK = Press(A::Cast) && Game.Haste > Game.Tick && Game.Ready[0] > Game.Tick && ActiveToken() < 0; break;
             case 16:
                 Set = {{int32(E::DeathBook), int32(E::Crown), int32(E::Cloak), int32(E::Ring)}};
-                Game.Uses[0] = INDEX_NONE;
+                Game.Ready[0] = 0;
                 Game.Haste = 0;
                 break;
             case 17:
-                OK = Cast && Gesture(Active, Active, false, .5f) && !AimDeathBook && Game.Ready[0] <= Game.Tick;
+                OK = Cast && Gesture(Active, Active, EKeys::LeftMouseButton, .5f) && !AimDeathBook && Game.Ready[0] <= Game.Tick;
                 Pointer = Active;
-                PointerInput(true, false);
+                PointerInput(true);
                 PressTime -= .5f;
                 break;
-            case 19: OK = InspectedEquipmentSlot() == 0; Shot(TEXT("ActiveSetDetail")); break;
+            case 19:
+                OK = InspectedEquipmentSlot() == 0 && Algo::CountIf(Hits, [](const FZHit& Hit)
+                {
+                    return Hit.Action == A::Tip && Hit.Index == 105;
+                }) == 2;
+                Shot(TEXT("ActiveSetDetail"));
+                break;
             case 20:
-                PointerInput(false, false);
+                PointerInput(false);
                 OK = !AimDeathBook && Press(A::Cast) && AimDeathBook;
                 break;
             case 21: OK = Press(A::EquipmentSlot, 1) && !AimDeathBook && InspectedEquipmentSlot() == 1; break;
             case 22: OK = Press(A::HandCard, 1) && InspectedEquipmentSlot() < 0 && ActiveToken() == 1; break;
             case 23:
+                Set = {{int32(E::Haste), int32(E::SpellDrop), int32(E::WaxSeal), int32(E::Income)}};
+                break;
+            case 25: OK = Press(A::EquipmentSlot, 1); break;
+            case 27: OK = Press(A::Tip, Equipment::ContractBuff, 0) && Tip == Equipment::ContractBuff; break;
+            case 29: Shot(TEXT("BattleContract")); break;
+            case 30: OK = Press(A::TipBack) && !Tip && InspectedEquipmentSlot() == 1; break;
+            case 31: Set.Ids[2] = int32(E::FeatherRobe); break;
+            case 32: OK = Press(A::EquipmentSlot, 2); break;
+            case 34: OK = Press(A::Tip, 116, 0) && Tip == 116; break;
+            case 36: Shot(TEXT("BattleHolyShield")); break;
+            case 37: OK = Press(A::TipBack) && !Tip && InspectedEquipmentSlot() == 2; break;
+            case 38:
                 UE_LOG(LogTemp, Display, TEXT("ZGame equipment detail OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
@@ -4199,7 +5262,7 @@ void AZBattleHUD::CheckControls()
                 // Phones point at the selected slot, desktops keep details below the minimap.
                 const auto Card = Point(Token);
                 return Mobile ? Close->Min.X > Card.X && Close->Min.X < Card.X + 200 &&
-                                Close->Max.Y < Card.Y && HitAt({Card.X, 612}).Action == A::None :
+                                Close->Max.Y < Card.Y && HitAt({Card.X, Close->Max.Y + 32}).Action == A::None :
                                 Close->Min.X > 1559 && Close->Min.Y > 245 && Close->Max.Y < Ranks[0].Bounds.Min.Y;
             };
             const int32 Arrow = HandRules::TowerToken(1);
@@ -4261,7 +5324,7 @@ void AZBattleHUD::CheckControls()
             case 30:
                 Match->ApplyTestInputs(Game);
                 OK = Hand.Count() == 3 && Hand.NextToken == 6 && Game.Army.Num() == 1 && CampKit(12) >= 0;
-                Hand.Slots[5] = {Hand.NextToken++, INDEX_NONE, 0, INDEX_NONE, false, CampKit(12)};
+                Hand.Slots[FirstSpecial] = {Hand.NextToken++, INDEX_NONE, 0, INDEX_NONE, false, CampKit(12)};
                 break;
             case 32: OK = Press(A::HandCard, 5); break;
             case 34: OK = DetailVisible(5) && Press(A::HandCard, Arrow); break;
@@ -4272,20 +5335,20 @@ void AZBattleHUD::CheckControls()
             case 44: OK = Press(A::HandCard, 6); break;
             case 46:
                 OK = DetailVisible(6);
-                Hand.Slots[5] = {};
+                Hand.Slots[FirstSpecial] = {};
                 Hand.AddMine(Game.Tick);
                 break;
             case 48:
                 Match->ApplyTestInputs(Game);
                 OK = ActiveToken() < 0 && !Press(A::Close) && Hand.Count() == 3 && Hand.Mines() == 2 && Hand.NextToken == 8;
-                Hand.Slots[5] = {Hand.NextToken++, INDEX_NONE, 0, INDEX_NONE, false,
+                Hand.Slots[FirstSpecial] = {Hand.NextToken++, INDEX_NONE, 0, INDEX_NONE, false,
                     Game.HandConfig.Specials.IndexOfByPredicate([](const FSpecialCard& Rule)
                         { return Rule.Effect == ESpecialEffect::Bombard; })};
-                OK &= Hand.Slots[5].IsSpecial();
+                OK &= Hand.Slots[FirstSpecial].IsSpecial();
                 break;
             case 50:
                 Pointer = Point(8);
-                PointerInput(true, false);
+                PointerInput(true);
                 PressTime -= .5f;
                 break;
             case 52:
@@ -4293,7 +5356,7 @@ void AZBattleHUD::CheckControls()
                 Shot(TEXT("HeldSpecial"));
                 break;
             case 54:
-                PointerInput(false, false);
+                PointerInput(false);
                 Match->ApplyTestInputs(Game);
                 OK = ActiveToken() < 0 && Hand.Find(8) && Game.Meteors.IsEmpty();
                 if (!OK) break;
@@ -4317,24 +5380,27 @@ void AZBattleHUD::CheckControls()
             case 4:
                 Game.Tick = 1;
                 Hand.MineCards.Reset();
-                Hand.Slots[3] = {4, INDEX_NONE, 0, 1, false, Chest};
+                Hand.Slots[FirstSpecial] = {4, INDEX_NONE, 0, 1, false, Chest};
                 Hand.NextToken = 5;
                 break;
-            case 7: OK = Press(A::HandCard, 4) && BattlePopup == A::Chest; break;
+            case 5: OK = SelectSpecial(4); break;
+            case 6: Shot(TEXT("ChestSelected")); break;
+            case 7: OK = Gesture(FieldPoint, FieldPoint) && BattlePopup == A::Chest; break;
             case 9:
                 OK = !Press(A::HandCard, 1) && !Press(A::Cast) && Hand.Find(4);
                 Shot(TEXT("ChestChoices"));
                 break;
             case 11: OK = Press(A::Chest) && BattlePopup == A::None && Hand.Find(4); break;
-            case 13: OK = Gesture(Point(4), FVector2D(640, 380)) && BattlePopup == A::Chest; break;
+            case 13: OK = Gesture(Point(4), FieldPoint) && BattlePopup == A::Chest; break;
             case 15:
             {
                 const auto Options = Game.ChestOptions(0, 4);
                 OK = Options.Num() == 3 && Press(A::ChooseChest, 1) && BattlePopup == A::None;
                 Match->ApplyTestInputs(Game);
-                OK = OK && Hand.Count() == 4 && !Hand.Find(4) && Hand.Slots[3].Token == 5 &&
-                    Hand.Slots[3].Special == Options[1].Special && Hand.Slots[3].Card == Options[1].Card &&
-                    Hand.Slots[3].Level == Options[1].Level;
+                const auto* Reward = Hand.Find(5);
+                OK = OK && Hand.Count() == 4 && !Hand.Find(4) && Reward &&
+                    Reward->Special == Options[1].Special && Reward->Card == Options[1].Card &&
+                    Reward->Level == Options[1].Level && (Hand.Index(5) >= Game.HandConfig.TroopCapacity) == Reward->IsSpecial();
                 break;
             }
             case 30: Shot(TEXT("ChestReward")); break;
@@ -4363,11 +5429,11 @@ void AZBattleHUD::CheckControls()
                 SpecialPoolShownAt = -1;
                 Game.SpecialPool = {Kit};
                 Hand = {};
-                Hand.Slots[0] = {1, INDEX_NONE, 0, INDEX_NONE, false, Kit};
+                Hand.Slots[FirstSpecial] = {1, INDEX_NONE, 0, INDEX_NONE, false, Kit};
                 Hand.Slots[1] = {2, Archer, 3};
                 Hand.Slots[2] = {3, Oni, HandRules::Breakthrough};
                 Hand.Slots[3] = {4, Ghost, HandRules::Breakthrough};
-                Hand.Slots[4] = {5, INDEX_NONE, 0, INDEX_NONE, false, Kit};
+                Hand.Slots[FirstSpecial + 1] = {5, INDEX_NONE, 0, INDEX_NONE, false, Kit};
                 Hand.Slots[5] = {6, Mage, 4};
                 Hand.NextToken = 7;
                 break;
@@ -4391,7 +5457,8 @@ void AZBattleHUD::CheckControls()
                 break;
             case 23: OK = Press(A::HandCard, 7); break;
             case 25:
-                OK = Game.Loadouts[0].Has(Equipment::EEffect::Blade) && Game.HornAttackRate(0) > 1.f;
+                OK = Table->TopDownAmount() > 0 && Game.Loadouts[0].Has(Equipment::EEffect::Blade) &&
+                     Game.HornAttackRate(0) > 1.f;
                 Shot(TEXT("ArrowMerged"));
                 break;
             case 28:
@@ -4419,8 +5486,13 @@ void AZBattleHUD::CheckControls()
             }
             case 49:
             {
-                const int32 Cell = Game.Tiles.IndexOfByPredicate([](const FTile& Tile) { return Tile.Garrisoned(); });
-                if (Cell == INDEX_NONE) { OK = false; break; }
+                // Projection changes which tower has the lower tile index. Inspect the archer, not the ghost.
+                const int32 Cell = Game.Tiles.IndexOfByPredicate([&](const FTile& Tile)
+                {
+                    const auto* Unit = Game.TowerGuard(Tile);
+                    return Unit && Unit->Card == Archer;
+                });
+                if (Cell == INDEX_NONE || Table->PlacementBlend > 0) { OK = false; break; }
                 Activate(A::Select, Cell);
                 const auto* Guard = Game.TowerGuard(Game.Tiles[Cell]);
                 OK = Guard && UnitInspection().Soldier == Guard && Game.AttackRate(*Guard) == Game.HornAttackRate(0) &&
@@ -4477,8 +5549,8 @@ void AZBattleHUD::CheckControls()
                 Hand.Slots[0] = {1, Game.Deck[0][0], 2};
                 Hand.Slots[1] = {2, Game.Deck[0][2], 5};
                 Hand.Slots[2] = {3, Game.Deck[0][4], 3};
-                Hand.Slots[3] = {4, INDEX_NONE, 0, 1, false, Kit};
-                Hand.Slots[4] = {5, INDEX_NONE, 0, 1, false, Kit};
+                Hand.Slots[FirstSpecial] = {4, INDEX_NONE, 0, 1, false, Kit};
+                Hand.Slots[FirstSpecial + 1] = {5, INDEX_NONE, 0, 1, false, Kit};
                 Hand.NextToken = 6;
                 break;
             case 6: OK = Press(A::HandCard, 4) && ActiveToken() == 4; break;
@@ -4492,7 +5564,7 @@ void AZBattleHUD::CheckControls()
                 OK = Gesture(Point(1), Point(5));
                 Match->ApplyTestInputs(Game);
                 OK &= Hand.Find(7) && Hand.Find(7)->IsBuilding() && Hand.Find(7)->Level == 2;
-                Hand.Slots[0] = {Hand.NextToken++, Game.Deck[0][0], 1};
+                Hand.Slots[4] = {Hand.NextToken++, Game.Deck[0][0], 1};
                 Hand.Slots[3] = {Hand.NextToken++, Game.Deck[0][0], 0};
                 break;
             case 17: OK = Press(A::HandCard, 8) && ActiveToken() == 8; break;
@@ -4500,13 +5572,13 @@ void AZBattleHUD::CheckControls()
             case 20:
                 OK = Press(A::HandCard, 7);
                 Match->ApplyTestInputs(Game);
-                OK &= Hand.Slots[4].Token == 10 && Hand.Slots[4].Special == Kit && Hand.Slots[4].Level == 3;
+                OK &= Hand.Slots[0].Token == 10 && Hand.Slots[0].Special == Kit && Hand.Slots[0].Level == 3;
                 break;
             case 24:
                 OK = Gesture(Point(9), Point(10));
                 Match->ApplyTestInputs(Game);
-                OK &= !Hand.Find(9) && Hand.Slots[4].Token == 11 && Hand.Slots[4].Special == Kit &&
-                      Hand.Slots[4].Level == 4;
+                OK &= !Hand.Find(9) && Hand.Slots[0].Token == 11 && Hand.Slots[0].Special == Kit &&
+                      Hand.Slots[0].Level == 4;
                 break;
             case 31: Shot(TEXT("CampMerged")); break;
             case 32: OK = Press(A::HandCard, 11) && UnitInspection().HandCard == Hand.Find(11) &&
@@ -4532,8 +5604,8 @@ void AZBattleHUD::CheckControls()
                 break;
             }
             case 40:
-                Hand.Slots[3] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Epic};
-                Hand.Slots[4] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Legendary};
+                Hand.Slots[FirstSpecial] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Epic};
+                Hand.Slots[FirstSpecial + 1] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Legendary};
                 Hand.Slots[5] = {Hand.NextToken++, Game.Deck[0][2], HandRules::Breakthrough};
                 Hand.Slots[0] = {Hand.NextToken++, Game.Deck[0][0], 0};
                 Hand.Slots[1] = {Hand.NextToken++, Game.Deck[0][6], 2};
@@ -4548,18 +5620,18 @@ void AZBattleHUD::CheckControls()
             case 49:
                 OK = Gesture(Point(3), Point(13));
                 Match->ApplyTestInputs(Game);
-                OK &= Hand.Slots[4].Special == Legendary && Hand.Slots[4].Level == 3;
+                OK &= Hand.Slots[2].Special == Legendary && Hand.Slots[2].Level == 3;
                 break;
             case 65: Shot(TEXT("CampBuilt")); break;
             case 67:
                 for (int32 I = 0; I < 42; ++I) OK &= Match->Step(Game);
-                Hand.Slots[6] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Refresh};
+                Hand.Slots[FirstSpecial] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Refresh};
                 break;
             case 78: Shot(TEXT("CampSpawn")); break;
             case 79:
             {
-                const int32 Token = Hand.Slots[6].Token;
-                OK = Mobile ? Gesture(Point(Token), FVector2D(640, 380)) : Press(A::HandCard, Token);
+                const int32 Token = Hand.Slots[FirstSpecial].Token;
+                OK = Gesture(Point(Token), FieldPoint);
                 OK &= Match->Step(Game) && !Hand.Find(Token);
                 for (const auto& Tile : Game.Tiles)
                     if (Tile.TemporaryCamp() && Tile.Side == 0)
@@ -4626,7 +5698,7 @@ void AZBattleHUD::CheckControls()
                 Game.Tick = BattleTime::Hz;
                 SpecialPoolShownAt = -1;
                 Hand.MineCards.Reset();
-                Hand.Slots[3] = {4, INDEX_NONE, 0, INDEX_NONE, false, Fortune};
+                Hand.Slots[FirstSpecial] = {4, INDEX_NONE, 0, INDEX_NONE, false, Fortune};
                 Hand.NextToken = 5;
                 const int32 Mid = (Game.Rows / 2 + 1) * Game.Cols + Game.Cols / 2;
                 for (int32 I = 0; I < 4; ++I)
@@ -4642,9 +5714,10 @@ void AZBattleHUD::CheckControls()
                 Table->Focus({Center.Y, Center.X + 50});
                 break;
             }
+            case 4: OK = SelectSpecial(4) && !Game.FortuneTicks(0); break;
             case 5: Shot(TEXT("FortuneHand")); break;
             case 8:
-                OK = Press(A::HandCard, 4);
+                OK = Gesture(FieldPoint, FieldPoint);
                 Match->ApplyTestInputs(Game);
                 OK &= !Hand.Find(4) && Game.FortuneTicks(0) > 0;
                 break;
@@ -4675,8 +5748,8 @@ void AZBattleHUD::CheckControls()
             {
                 Game.Tick = 1;
                 Hand.MineCards.Reset();
-                Hand.Slots[3] = {4, INDEX_NONE, 0, 1, false, 8};
-                Hand.Slots[4] = {5, INDEX_NONE, 0, 1, false, 9};
+                Hand.Slots[FirstSpecial] = {4, INDEX_NONE, 0, 1, false, 8};
+                Hand.Slots[FirstSpecial + 1] = {5, INDEX_NONE, 0, 1, false, 9};
                 Hand.NextToken = 6;
                 const auto& Rim = Game.Tiles[Game.Castle[0]].Adjacent;
                 for (int32 I = 0; I < 6; ++I)
@@ -4686,16 +5759,19 @@ void AZBattleHUD::CheckControls()
                 }
                 break;
             }
+            case 6: OK = SelectSpecial(5); break;
+            case 8: Shot(TEXT("IceSelected")); break;
             case 10:
-                OK = Press(A::HandCard, 5);
+                OK = Gesture(FieldPoint, FieldPoint);
                 Match->ApplyTestInputs(Game);
                 OK &= !Hand.Find(5) && Game.SnowEnd > Game.Tick;
                 for (const auto& U : Game.Army)
                     OK &= U.Frost.Frozen(Game.Tick) == (U.Side != MySide());
                 break;
             case 30: Shot(TEXT("FieldIce")); break;
+            case 42: OK = SelectSpecial(4) && Game.Meteors.IsEmpty(); break;
             case 45:
-                OK = Press(A::HandCard, 4);
+                OK = Gesture(Point(4), FieldPoint);
                 Match->ApplyTestInputs(Game);
                 OK &= !Hand.Find(4) && Game.Meteors.Num() == Game.HandConfig.Specials[8].Shots;
                 break;
@@ -4733,13 +5809,18 @@ void AZBattleHUD::CheckControls()
             case 1: case 57: case 69:
                 OK = SpecialPoolShownAt == Clock && SpecialPoolExitAt < 0 && HitAt(Center).Action == A::None;
                 break;
-            case 20: case 62:
+            case 20:
                 OK = SpecialPoolShownAt >= 0 && SpecialPoolShownAt < Clock && SpecialPoolExitAt < 0 &&
-                     HitAt(Center).Action == A::None;
+                     Press(A::InspectSpecial, Game.SpecialPool.Last()) && SpecialFocus == Game.SpecialPool.Last();
+                break;
+            case 62:
+                OK = SpecialPoolShownAt >= 0 && SpecialPoolShownAt < Clock && SpecialPoolExitAt < 0 &&
+                     Press(A::InspectSpecial, Game.SpecialPool[0]) && SpecialFocus == Game.SpecialPool[0];
                 break;
             case 32: case 66: case 72:
                 OK = SpecialPoolExitAt >= SpecialPoolShownAt && SpecialPoolShownAt >= 0 &&
-                     HitAt(Center).Action == A::Select && BattlePopup == A::None;
+                     HitAt(Center).Action == A::Select && BattlePopup == A::None && SpecialFocus == INDEX_NONE &&
+                     !Press(A::InspectSpecial, Game.SpecialPool[0]);
                 break;
             case 56: OK = SpecialPoolShownAt < 0 && Press(A::SpecialPool) && BattlePopup == A::SpecialPool; break;
             case 68: OK = SpecialPoolExitAt >= 0 && Press(A::SpecialPool) && BattlePopup == A::SpecialPool; break;
@@ -4759,7 +5840,7 @@ void AZBattleHUD::CheckControls()
             case 0:
                 if (Game.HandConfig.Specials.Num() < 8) { OK = false; break; }
                 Game.Auto = Game.RedAuto = false;
-                Game.SpecialPool = {0, 2, 3, 4, 6};
+                Game.SpecialPool = {0, 2, 3, 4, 6, 5, 7};
                 break;
             case 2: Shot(TEXT("SpecialOpening")); break;
             case 4:
@@ -4768,19 +5849,71 @@ void AZBattleHUD::CheckControls()
                 Hand.Slots[0] = {1, Game.Deck[0][6], 4};
                 Hand.Slots[1] = {2, Game.Deck[0][7], 1};
                 Hand.Slots[2] = {3, Game.Deck[0][0], 2};
-                for (int32 I = 0; I < 5; ++I) Hand.Slots[3 + I] = {4 + I, INDEX_NONE, 0, 1, false, Game.SpecialPool[I]};
+                if (Game.HandConfig.SpecialCapacity != 5) { OK = false; break; }
+                for (int32 I = 0; I < Game.HandConfig.SpecialCapacity; ++I)
+                    Hand.Slots[FirstSpecial + I] = {4 + I, INDEX_NONE, 0, 1, false, Game.SpecialPool[I]};
                 Hand.NextToken = 9;
                 break;
+            case 5:
+            {
+                // Reuse the same visible slot and token to exercise every enabled special's tap path.
+                const auto OriginalPool = Game.SpecialPool;
+                auto& TestCard = Hand.Slots[FirstSpecial];
+                const int32 Original = TestCard.Special;
+                for (int32 I = 0; I < Game.HandConfig.Specials.Num(); ++I)
+                {
+                    TestCard.Special = I;
+                    Game.SpecialPool = {I};
+                    OK = SelectSpecial(4) && Press(A::HandCard, 4) && ActiveToken() < 0;
+                    // A move beyond the drag threshold that ends inside the slot must not play it.
+                    const auto Start = Point(4);
+                    OK &= Gesture(Start, Start + FVector2D(12, 0));
+                    Match->ApplyTestInputs(Game);
+                    OK &= Hand.Find(4) && BattlePopup == A::None && ActiveToken() < 0;
+                    if (!OK)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("ZGame special tap or return failed id=%d"), Game.HandConfig.Specials[I].Id);
+                        break;
+                    }
+                }
+                TestCard.Special = Original;
+                Game.SpecialPool = OriginalPool;
+                break;
+            }
             case 6: OK = Press(A::SpecialPool) && BattlePopup == A::SpecialPool; break;
-            case 8: Shot(TEXT("SpecialPool")); break;
-            case 10: OK = Press(A::SpecialPool) && BattlePopup == A::None; break;
-            case 11: OK = Press(A::HandCard, 8) && ActiveToken() == 8; break;
+            case 7: SpecialPoolShownAt = 0; break; // Use the warmup time to finish the staggered reveal.
+            case 8:
+            {
+                const uint32 Before = Game.StateHash();
+                for (int32 Index : Game.SpecialPool)
+                    OK &= Press(A::InspectSpecial, Index) && SpecialFocus == Index && BattlePopup == A::SpecialPool;
+                Match->ApplyTestInputs(Game);
+                OK &= ActiveToken() == INDEX_NONE && Game.StateHash() == Before;
+                Shot(TEXT("SpecialPool"));
+                break;
+            }
+            case 9:
+            {
+                const auto* Close = Hits.FindByPredicate([](const FZHit& R) { return R.Action == A::Close; });
+                const auto* LastCard = Hits.FindByPredicate([&](const FZHit& R)
+                    { return R.Action == A::InspectSpecial && R.Index == Game.SpecialPool.Last(); });
+                OK = Close && LastCard && Close->Min.X > LastCard->Max.X && Press(A::Close) &&
+                     SpecialFocus == INDEX_NONE && BattlePopup == A::SpecialPool;
+                break;
+            }
+            case 10:
+                OK = Press(A::InspectSpecial, Game.SpecialPool[0]) && Press(A::SpecialPool) &&
+                     BattlePopup == A::None && SpecialFocus == INDEX_NONE;
+                break;
+            case 11:
+                OK = Press(A::HandCard, 1) && ActiveToken() == 1 && SelectSpecial(8);
+                break;
             case 12: OK = Press(A::HandCard, 8) && ActiveToken() < 0 && Hand.Find(8); break;
             case 13: Shot(TEXT("SpecialHand")); break;
             case 14: OK = Press(A::HandCard, 4) && ActiveToken() == 4; break;
             case 16: Shot(TEXT("SpecialTarget")); break;
             case 17:
-                OK = Gesture(Point(4), FVector2D(640, 380));
+                OK = Gesture(Point(4), FieldPoint);
                 Match->ApplyTestInputs(Game);
                 OK &= Hand.Find(4) && ActiveToken() == 4 && Hand.NextToken == 9;
                 break;
@@ -4789,8 +5922,9 @@ void AZBattleHUD::CheckControls()
                 Match->ApplyTestInputs(Game);
                 OK &= !Hand.Find(4) && Hand.Slots[2].Level == 3 && Hand.Find(1) && Hand.Find(2);
                 break;
+            case 19: OK = SelectSpecial(5); break;
             case 20:
-                OK = Press(A::HandCard, 5);
+                OK = Gesture(Point(5), FieldPoint);
                 Match->ApplyTestInputs(Game);
                 OK &= Hand.Count() == 6 && Hand.Slots[0].Advanced() && Hand.Slots[1].Level == 2;
                 break;
@@ -4799,14 +5933,14 @@ void AZBattleHUD::CheckControls()
             case 36:
                 OK = Gesture(Point(8), Point(Hand.Slots[0].Token));
                 Match->ApplyTestInputs(Game);
-                OK &= !Hand.Find(8) && Hand.Slots[7].Card == Hand.Slots[0].Card && Hand.Slots[7].Advanced() &&
-                      Hand.Slots[0].Advanced() && Hand.Slots[7].Token != Hand.Slots[0].Token && Hand.LastSpecial.Source == 0;
+                OK &= !Hand.Find(8) && Hand.Slots[3].Card == Hand.Slots[0].Card && Hand.Slots[3].Advanced() &&
+                      Hand.Slots[0].Advanced() && Hand.Slots[3].Token != Hand.Slots[0].Token && Hand.LastSpecial.Source == 0;
                 break;
             case 42: Shot(TEXT("SpecialCopy")); break;
             case 44:
-                OK = Gesture(Point(6), FVector2D(640, 380));
+                OK = Gesture(Point(6), FieldPoint);
                 Match->ApplyTestInputs(Game);
-                OK &= !Hand.Find(6) && Hand.Slots[5].Card >= 0 && Game.Cards[Hand.Slots[5].Card].Rank == 3;
+                OK &= !Hand.Find(6) && Hand.Slots[4].Card >= 0 && Game.Cards[Hand.Slots[4].Card].Rank == 3;
                 break;
             case 50:
                 Shot(TEXT("SpecialSummon"));
@@ -4822,13 +5956,13 @@ void AZBattleHUD::CheckControls()
             case 54: Shot(TEXT("SpecialReforge")); break;
             case 55:
                 // No green or blue troops remain. Selection is safe, dragging to the field discards.
-                Hand.Slots[6] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Game.SpecialPool[3]};
+                Hand.Slots[FirstSpecial + 1] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Game.SpecialPool[3]};
                 break;
-            case 56: OK = Press(A::HandCard, Hand.Slots[6].Token) && ActiveToken() == Hand.Slots[6].Token; break;
+            case 56: OK = Press(A::HandCard, Hand.Slots[FirstSpecial + 1].Token) && ActiveToken() == Hand.Slots[FirstSpecial + 1].Token; break;
             case 58:
-                OK = Gesture(Point(Hand.Slots[6].Token), FVector2D(640, 380));
+                OK = Gesture(Point(Hand.Slots[FirstSpecial + 1].Token), FieldPoint);
                 Match->ApplyTestInputs(Game);
-                OK &= Hand.Slots[6].Token < 0 && !Hand.LastSpecial.Hits && Notice.Contains(TEXT("丢弃"));
+                OK &= Hand.Slots[FirstSpecial + 1].Token < 0 && !Hand.LastSpecial.Hits && Notice.Contains(TEXT("丢弃"));
                 break;
             case 60: Shot(TEXT("SpecialDiscard")); break;
             case 61:
@@ -4836,17 +5970,16 @@ void AZBattleHUD::CheckControls()
                 const int32 Midas = Game.HandConfig.Specials.IndexOfByPredicate(
                     [](const FSpecialCard& Card) { return Card.Id == 8; });
                 if (Midas < 0) { OK = false; break; }
-                Game.SpecialPool[3] = Midas;
-                Hand.Slots[6] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Midas};
+                Hand.Slots[FirstSpecial + 1] = {Hand.NextToken++, INDEX_NONE, 0, Game.Tick, false, Midas};
                 Hand.Slots[2] = {Hand.NextToken++, Game.Deck[0][0], HandRules::Breakthrough};
                 break;
             }
-            case 63: OK = Press(A::HandCard, Hand.Slots[6].Token) && ActiveToken() == Hand.Slots[6].Token; break;
+            case 63: OK = Press(A::HandCard, Hand.Slots[FirstSpecial + 1].Token) && ActiveToken() == Hand.Slots[FirstSpecial + 1].Token; break;
             case 64: Shot(TEXT("MidasTarget")); break;
             case 65:
                 OK = Press(A::HandCard, Hand.Slots[2].Token);
                 Match->ApplyTestInputs(Game);
-                OK &= Hand.Slots[6].Token < 0 && Hand.Slots[2].Advanced() && Game.Cards[Hand.Slots[2].Card].Rank == 4;
+                OK &= Hand.Slots[FirstSpecial + 1].Token < 0 && Hand.Slots[2].Advanced() && Game.Cards[Hand.Slots[2].Card].Rank == 4;
                 break;
             case 67:
                 Shot(TEXT("MidasResult"));
@@ -4860,8 +5993,28 @@ void AZBattleHUD::CheckControls()
             const auto& Cards = Game.HandConfig.Specials;
             const int32 Meteor = Cards.IndexOfByPredicate(
                 [](const FSpecialCard& Card) { return Card.Effect == ESpecialEffect::Bombard; });
-            const int32 Reaper = Cards.IndexOfByPredicate(
-                [](const FSpecialCard& Card) { return Card.Effect == ESpecialEffect::SummonNeutral; });
+            auto SummonIndex = [&](int32 UnitId)
+            {
+                return Cards.IndexOfByPredicate([UnitId](const FSpecialCard& Card)
+                {
+                    return Card.Effect == ESpecialEffect::SummonNeutral && Card.Params[0] == UnitId;
+                });
+            };
+            const int32 Reaper = SummonIndex(2011), Judge = SummonIndex(2012);
+            auto SummonDetail = [&](int32 Index)
+            {
+                const int32 Unit = Game.PlayerCardCount + Cards[Index].NeutralIndex;
+                if (SpecialFocus != Index || AbilityCard != Unit || Inspect != EditingDeck()[Slot] ||
+                    Game.Cards.Num() != Game.PlayerCardCount || Abilities.Offset != 0) return false;
+                const auto& Portrait = Game.DeployUnit(Unit).Portrait(true, NeutralSide, EUnitForm::Advanced);
+                return !Portrait.CardDir.IsEmpty() && Images.Contains(Portrait.CardDir / TEXT("1")) &&
+                    !Hits.ContainsByPredicate([](const FZHit& Hit)
+                    {
+                        return Hit.Action == A::Promote || Hit.Action == A::Detail || Hit.Action == A::ToggleCardForm ||
+                               Hit.Action == A::CardOdds || Hit.Action == A::EditAI || Hit.Action == A::AddCard ||
+                               Hit.Action == A::RemoveCard;
+                    });
+            };
             const int32 Refresh = Cards.IndexOfByPredicate(
                 [](const FSpecialCard& Card) { return Card.Effect == ESpecialEffect::RefreshBuildings; });
             const int32 Fortune = Cards.IndexOfByPredicate(
@@ -4878,12 +6031,15 @@ void AZBattleHUD::CheckControls()
                      Image(TEXT("card_hd/icons/skill_meteor")) != nullptr &&
                      Image(TEXT("card_hd/icons/skill_freeze")) != nullptr &&
                      Image(TEXT("card_hd/icons/skill_camp")) != nullptr;
-                OK &= Reaper >= 0 && Cards[Reaper].Icon == TEXT("card_hd/icons/skill_summonneutral") &&
-                      Image(Cards[Reaper].Icon) != nullptr;
+                OK &= Judge >= 0 && Reaper >= 0 && Cards[Reaper].Icon == TEXT("card_hd/icons/skill_summonneutral") &&
+                      Image(Cards[Reaper].Icon) && Image(TEXT("card_hd/icons/career_10")) && Image(TEXT("common/lobby/job10"));
                 OK &= Refresh >= 0 && Cards[Refresh].Icon == TEXT("card_hd/icons/skill_refreshbuildings") &&
                       Image(Cards[Refresh].Icon) != nullptr;
                 OK &= Fortune >= 0 && Cards[Fortune].Icon == TEXT("card_hd/icons/skill_fortune") &&
                       Image(Cards[Fortune].Icon) != nullptr;
+                for (const auto& Entry : Cards)
+                    if (Entry.RuleCard() || Entry.Effect == ESpecialEffect::SummonNeutral)
+                        OK &= Image(Entry.Icon) != nullptr;
                 for (int32 I = 0; I < FMath::Min(Cards.Num(), 12) && OK; ++I)
                     OK = Press(A::InspectSpecial, I) && SpecialFocus == I;
                 OK &= Press(A::InspectSpecial, Meteor);
@@ -4907,18 +6063,33 @@ void AZBattleHUD::CheckControls()
             }
             case 15: OK = Press(A::InspectSpecial, CampKit(13)) && SpecialFocus == CampKit(13); break;
             case 16: Shot(TEXT("LegendaryCampDetail")); break;
-            case 17: SpecialGrid.Offset = SpecialGrid.MaxOffset; break;
+            case 17:
+                // The six-column catalogue can extend past the reaper's row.
+                SpecialGrid.Offset = FMath::Min(SpecialGrid.MaxOffset, (Reaper / 6) * (SpecialGrid.Step / .3f));
+                break;
             case 18: OK = Press(A::InspectSpecial, Reaper) && SpecialFocus == Reaper; break;
-            case 19: Shot(TEXT("ReaperCollection")); break;
-            case 20: OK = Press(A::InspectSpecial, Refresh) && SpecialFocus == Refresh; break;
-            case 21: Shot(TEXT("RefreshBuildingsDetail")); break;
-            case 22: OK = Press(A::InspectSpecial, Fortune) && SpecialFocus == Fortune; break;
-            case 23: Shot(TEXT("FortuneDetail")); break;
-            case 24: OK = Press(A::Roster, EquipmentPane); break;
-            case 25: OK = Pane == EquipmentPane && !Press(A::InspectSpecial, 0) && Press(A::Roster, SpecialPane); break;
-            case 26: OK = SpecialGrid.Offset == 0 && SpecialFocus == 0 && Press(A::Roster, 0); break;
-            case 27: OK = Pane == 0 && Press(A::Slot, 0); break;
-            case 29:
+            case 19: OK = SummonDetail(Reaper); Shot(TEXT("ReaperCollection")); break;
+            case 20: OK = Press(A::Tip, 1) && Tip == 1; break;
+            case 21: Shot(TEXT("ReaperHealth")); break;
+            case 22: OK = Press(A::TipBack) && !Tip; break;
+            case 23: OK = Press(A::InspectSpecial, Refresh) && SpecialFocus == Refresh; break;
+            case 24: OK = !Press(A::Tip, 1); Shot(TEXT("RefreshBuildingsDetail")); break;
+            case 25: OK = Press(A::InspectSpecial, Fortune) && SpecialFocus == Fortune; break;
+            case 26: Shot(TEXT("FortuneDetail")); break;
+            case 27: SpecialGrid.Offset = FMath::Min(SpecialGrid.MaxOffset, (Judge / 6) * (SpecialGrid.Step / .3f)); break;
+            case 28: OK = Press(A::InspectSpecial, Judge); break;
+            case 29: OK = SummonDetail(Judge); Shot(TEXT("JudgeCollection")); break;
+            case 30: OK = Press(A::Tip, 10) && Tip == 10; break;
+            case 31: Shot(TEXT("JudgeTrait")); break;
+            case 32: OK = Press(A::TipBack) && !Tip; break;
+            case 33: SpecialGrid.Offset = SpecialGrid.MaxOffset; break;
+            case 34: OK = Press(A::InspectSpecial, Cards.Num() - 1) && SpecialFocus == Cards.Num() - 1; break;
+            case 35: Shot(TEXT("RuleCollection")); break;
+            case 36: OK = Press(A::Roster, EquipmentPane); break;
+            case 37: OK = Pane == EquipmentPane && !Press(A::InspectSpecial, 0) && Press(A::Roster, SpecialPane); break;
+            case 38: OK = SpecialGrid.Offset == 0 && SpecialFocus == 0 && Press(A::Roster, 0); break;
+            case 39: OK = Pane == 0 && Press(A::Slot, 0); break;
+            case 41:
                 UE_LOG(LogTemp, Display, TEXT("ZGame special collection controls OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
@@ -4955,8 +6126,10 @@ void AZBattleHUD::CheckControls()
                           !Press(A::InspectEquipment, 0) && !Press(A::InspectEquipment, 2) &&
                           Press(A::InspectEquipment, 8); break;
             case 16: Shot(TEXT("ActiveSetFilter")); break;
-            case 17: OK = Press(A::SetLink, Equipment::ZombieParty); break;
-            case 19: OK = Press(A::InspectEquipment, 10) && ChosenSlot < 0 && Pane == EquipmentPane &&
+            case 17: OK = Press(A::Tip, 105, 0) && Tip == 105; break;
+            case 18: OK = Press(A::TipBack) && !Tip && ChosenSlot == 0; break;
+            case 19: OK = Press(A::SetLink, Equipment::ZombieParty); break;
+            case 20: OK = Press(A::InspectEquipment, 10) && ChosenSlot < 0 && Pane == EquipmentPane &&
                           EquipmentFocus == 10 && Set.Ids[0] == 0; break;
             case 21: OK = Press(A::InspectEquipment, 10) && Press(A::Roster, BattleLobby); break;
             case 23: OK = Press(A::EquipmentSlot, 0); break;
@@ -5008,6 +6181,89 @@ void AZBattleHUD::CheckControls()
             case 67: Shot(TEXT("BookBattle")); break;
             case 69:
                 UE_LOG(LogTemp, Display, TEXT("ZGame equipment sets OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckHeroSets")))
+        {
+            if (TestStep == 0) { Activate(A::Home); GMCheckProfile = EncodeProfile(); }
+            if (TestStep == 2) OK = Press(A::Roster, EquipmentPane);
+            if (TestStep == 4) OK = Press(A::FilterEquipment, SetFilter);
+            if (TestStep >= 6 && TestStep < 36)
+            {
+                const int32 Group = (TestStep - 6) / 10;
+                const int32 Id = int32(Equipment::EEffect::SoulHelm) + 3*Group;
+                const int32 SetId = Equipment::UndeadCourt + Group;
+                switch ((TestStep - 6) % 10)
+                {
+                case 0: FocusEquipment(Id+1); break;
+                case 2: OK = Press(A::InspectEquipment, Id+1); break;
+                case 3: OK = Press(A::PreviewRank, 5); break;
+                case 5:
+                    OK = EquipmentFocus == Id+1 && EquipmentRank == 5;
+                    for (int32 I = Id; I < Id+3; ++I)
+                        OK = OK && Image(Equipment::Cards[I].Icon) && Game.HandConfig.EquipmentRules[I].Set == SetId;
+                    Shot(*FString::Printf(TEXT("HeroRank%d"), SetId));
+                    break;
+                case 6: OK = Press(A::SetLink, SetId); break;
+                case 8: Shot(*FString::Printf(TEXT("HeroSet%d"), SetId)); break;
+                case 9: OK = Press(A::InspectEquipment, Id) && !SetTip && EquipmentFocus == Id; break;
+                }
+            }
+            if (TestStep == 37) OK = GMCheckProfile == EncodeProfile() && Press(A::Roster, BattleLobby);
+            // Preview runs never save to the player's profile. Exercise all nine real picker entries.
+            if (TestStep >= 39 && TestStep < 102)
+            {
+                const int32 I = (TestStep - 39) / 7;
+                const int32 HeroKitSlot = 1 + I%3, Id = int32(Equipment::EEffect::SoulHelm) + I;
+                switch ((TestStep - 39) % 7)
+                {
+                case 0: OK = Press(A::EquipmentSlot, HeroKitSlot) && ChosenSlot == HeroKitSlot; break;
+                case 1: OK = Press(A::FilterEquipment, SetFilter); break;
+                case 2: FocusEquipment(Id); break;
+                case 4: OK = Press(A::InspectEquipment, Id); break;
+                case 5: OK = Press(A::Equip, Id) && EquipmentSets[Preset].Ids[HeroKitSlot] == Id; break;
+                case 6:
+                    if (HeroKitSlot == 3)
+                    {
+                        const int32 SetId = Game.HandConfig.EquipmentRules[Id].Set;
+                        OK = Game.EquipmentBuffs.FindChecked(SetId).Complete(EquipmentSets[Preset]);
+                        Shot(*FString::Printf(TEXT("HeroLobby%d"), SetId));
+                    }
+                    break;
+                }
+            }
+            if (TestStep == 103) OK = Press(A::Play) && InBattle && Game.HasSet(0, Equipment::DawnHymn);
+            if (TestStep == 106) OK = Press(A::EquipmentSlot, 1) && InspectedEquipmentSlot() == 1;
+            if (TestStep == 108) Shot(TEXT("HeroBattle"));
+            if (TestStep == 110)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ZGame hero sets OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckHeavyArmor")))
+        {
+            const int32 Id = int32(Equipment::EEffect::HeavyArmor);
+            if (TestStep == 0) { Activate(A::Home); GMCheckProfile = EncodeProfile(); }
+            if (TestStep == 2) OK = Press(A::Roster, EquipmentPane);
+            if (TestStep == 4) FocusEquipment(Id);
+            if (TestStep >= 6 && TestStep < 21)
+            {
+                const int32 Rank = (TestStep - 6) / 3 + 1;
+                if (TestStep % 3 == 0) OK = Press(A::PreviewRank, Rank);
+                if (TestStep % 3 == 2)
+                {
+                    OK = EquipmentFocus == Id && EquipmentRank == Rank && Image(Equipment::Cards[Id].Icon) &&
+                         Game.EquipmentText[Id].Ranks[Rank - 1].Passive.Contains(FString::Printf(TEXT("+%d"), 2 * Rank));
+                    Shot(*FString::Printf(TEXT("HeavyArmorRank%d"), Rank));
+                }
+            }
+            if (TestStep == 23 && (OK = GMCheckProfile == EncodeProfile()))
+            {
+                UE_LOG(LogTemp, Display, TEXT("ZGame heavy armor equipment ranks OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
             }
@@ -5078,8 +6334,131 @@ void AZBattleHUD::CheckControls()
             case 43: OK = Press(A::SetLink, Equipment::ZombieParty); break;
             case 45: OK = Press(A::InspectEquipment, 11) && EquipmentFilter == SetFilter && EquipmentFocus == 11; break;
             case 47: OK = Press(A::FilterEquipment, 0) && GMCheckProfile == EncodeProfile(); break;
-            case 49:
+            case 49: FocusEquipment(int32(Equipment::EEffect::RevivalCrown)); break;
+            case 51: OK = Press(A::InspectEquipment, int32(Equipment::EEffect::RevivalCrown)); break;
+            case 52: OK = Press(A::SetLink, Equipment::AngelGrace); break;
+            case 53: Shot(TEXT("AngelGrace")); break;
+            case 54: OK = Press(A::SetLink) && !SetTip; break;
+            case 55: FocusEquipment(int32(Equipment::EEffect::CourageSword)); break;
+            case 57: OK = Press(A::SetLink, Equipment::Brotherhood); break;
+            case 58: Shot(TEXT("Brotherhood")); break;
+            case 59: OK = Press(A::InspectEquipment, int32(Equipment::EEffect::CourageSpear)); break;
+            case 61: Shot(TEXT("CourageSpear")); break;
+            case 62: FocusEquipment(int32(Equipment::EEffect::YomiBracers)); break;
+            case 64: OK = Press(A::SetLink, Equipment::DemonCourt); break;
+            case 65: Shot(TEXT("DemonCourt")); break;
+            case 66: OK = Press(A::InspectEquipment, int32(Equipment::EEffect::Muramasa)); break;
+            case 68:
+                FocusEquipment(int32(Equipment::EEffect::FeatherRobe));
+                OK = Press(A::PreviewRank, 1);
+                break;
+            case 70: Shot(TEXT("AngelRobe")); break;
+            case 71: OK = Press(A::PreviewRank, 5); break;
+            case 73: Shot(TEXT("AngelRobeMax")); break;
+            case 74: FocusEquipment(int32(Equipment::EEffect::SpellDrop)); break;
+            case 76: Shot(TEXT("SealEarring")); break;
+            case 77: OK = Press(A::PreviewRank, 2); break;
+            case 79: Shot(TEXT("SealEarringSecond")); break;
+            case 80: OK = Press(A::PreviewRank, 5); break;
+            case 82: Shot(TEXT("SealEarringMax")); break;
+            case 83: FocusEquipment(int32(Equipment::EEffect::WaxSeal)); break;
+            case 85: OK = Press(A::PreviewRank, 5); break;
+            case 87: Shot(TEXT("WaxSealMax")); break;
+            case 88: OK = Press(A::SetLink, Equipment::SilenceWager); break;
+            case 90: Shot(TEXT("SilenceWager")); break;
+            case 91:
+                OK = Game.Buffs.Contains(Equipment::ContractBuff) &&
+                     !Game.Buffs[Equipment::ContractBuff].Detail.IsEmpty() &&
+                     Press(A::Tip, Equipment::ContractBuff, 0) && Tip == Equipment::ContractBuff;
+                break;
+            case 93: Shot(TEXT("ContractBuff")); break;
+            case 94: OK = Press(A::TipBack) && !Tip && SetTip == Equipment::SilenceWager; break;
+            case 96: OK = Press(A::SetLink) && !SetTip; break;
+            case 98: OK = Press(A::Tip, Equipment::ContractBuff, 0) && Tip == Equipment::ContractBuff; break;
+            case 100: OK = Press(A::TipBack) && !Tip; break;
+            case 101: FocusEquipment(int32(Equipment::EEffect::DeathBook)); break;
+            case 102:
+                OK = Game.Buffs.Contains(105) && !Game.Buffs[105].Detail.IsEmpty() &&
+                     Press(A::Tip, 105, 0) && Tip == 105;
+                break;
+            case 104: Shot(TEXT("DeathBookInfection")); break;
+            case 105: OK = Press(A::TipBack) && !Tip && EquipmentRank == 1; break;
+            case 106: OK = Press(A::PreviewRank, 5); break;
+            case 107: OK = Press(A::Tip, 105, 0) && Tip == 105; break;
+            case 108: OK = Press(A::TipBack) && !Tip && EquipmentRank == 5; break;
+            case 109: OK = Press(A::SetLink, Equipment::ZombieParty); break;
+            case 110: OK = Press(A::Tip, 105, 0) && Tip == 105; break;
+            case 112: Shot(TEXT("ZombiePartyInfection")); break;
+            case 113: OK = Press(A::TipBack) && !Tip && SetTip == Equipment::ZombieParty; break;
+            case 114: OK = Press(A::SetLink) && !SetTip && EquipmentRank == 5; break;
+            case 115: FocusEquipment(int32(Equipment::EEffect::CourageBow)); break;
+            case 117: Shot(TEXT("CourageBow")); break;
+            case 118: OK = Press(A::PreviewRank, 5); break;
+            case 120: Shot(TEXT("CourageBowMax")); break;
+            case 121: FocusEquipment(int32(Equipment::EEffect::FeatherRobe)); break;
+            case 123: OK = Press(A::Tip, 116, 0) && Tip == 116; break;
+            case 125: Shot(TEXT("RobeHolyShield")); break;
+            case 126: OK = Press(A::TipBack) && !Tip && EquipmentRank == 1; break;
+            case 127: OK = Press(A::PreviewRank, 5); break;
+            case 129: OK = Press(A::Tip, 116, 0) && Tip == 116; break;
+            case 131: Shot(TEXT("RobeHolyShieldMax")); break;
+            case 132: OK = Press(A::TipBack) && !Tip && EquipmentRank == 5; break;
+            case 133: FocusEquipment(int32(Equipment::EEffect::WingAegis)); break;
+            case 135: OK = Press(A::Tip, 116, 0) && Tip == 116; break;
+            case 137: Shot(TEXT("WingHolyShield")); break;
+            case 138: OK = Press(A::TipBack) && !Tip; break;
+            case 139:
+                OK = GMCheckProfile == EncodeProfile();
+                if (!OK) break;
                 UE_LOG(LogTemp, Display, TEXT("ZGame equipment list OK mobile=%d"), Mobile);
+                TestStep = -1;
+                return;
+            }
+        }
+        else if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckGMEquipmentRank")))
+        {
+            using E = Equipment::EEffect;
+            const auto& Set = EquipmentSets[0];
+            switch (TestStep)
+            {
+            case 0: Activate(A::Home); GMCheckProfile = EncodeProfile(); break;
+            case 2: OK = Press(A::EquipmentSlot, 1); break;
+            case 4: OK = Press(A::GMEquipmentRank, 4) && EquipmentRank == 4; break;
+            case 6: OK = Press(A::InspectEquipment, int32(E::Mirror)) && EquipmentRank == 4; break;
+            case 8: OK = Press(A::PreviewRank, 2) && PendingEquipmentRank == 4; break;
+            case 10: OK = Press(A::CloseEquipment) && EncodeProfile() == GMCheckProfile; break;
+            case 12: OK = Press(A::EquipmentSlot, 1) && PendingEquipmentRank == 1; break;
+            case 14: OK = Press(A::GMEquipmentRank, 5); break;
+            case 16: Shot(TEXT("GMEquipmentRank")); break;
+            case 18: OK = Press(A::GMApplyEquipmentRank, int32(E::Income)) && Set.PassiveRank(E::Income) == 5; break;
+            case 20: OK = Press(A::EquipmentSlot, 3) && PendingEquipmentRank == 1; break;
+            case 22: OK = Press(A::GMEquipmentRank, 3); break;
+            case 24: OK = Press(A::InspectEquipment, int32(E::Purse)) && EquipmentRank == 3; break;
+            case 26: OK = Press(A::PreviewRank, 5); break;
+            case 28: OK = Press(A::Equip, int32(E::Purse)) && Set.PassiveRank(E::Purse) == 3; break;
+            case 30: OK = Press(A::EquipmentSlot, 0); break;
+            case 32: OK = Press(A::InspectEquipment, int32(E::Frost)); break;
+            case 34: OK = Press(A::GMEquipmentRank, 4); break;
+            case 36: OK = Press(A::Equip, int32(E::Frost)) && Set.RankAt(0) == 4; break;
+            case 38:
+            {
+                const FString Saved = EncodeProfile();
+                DecodeProfile(GMCheckProfile);
+                OK = !Set.HasGMRanks();
+                DecodeProfile(Saved);
+                OK &= Set.RankAt(0) == 4 && Set.RankAt(1) == 5 && Set.RankAt(2) == 1 && Set.RankAt(3) == 3 &&
+                      !EquipmentSets[1].HasGMRanks() && !EquipmentSets[2].HasGMRanks() && EncodeProfile() == Saved;
+                break;
+            }
+            case 40: Shot(TEXT("GMEquipmentLobby")); break;
+            case 42: OK = Press(A::Play) && Game.GMUsed && !Game.Loadouts[1].HasGMRanks() &&
+                          Game.Gold[0] == Game.HandConfig.InitialGold + 240 &&
+                          Game.Tiles[Game.Castle[0]].Income == Game.Tiles[Game.Castle[1]].Income + 4; break;
+            case 45: Game.Tick = 1; OK = Press(A::Cast) && Game.Slow == Game.Tick + 8 * BattleTime::Hz; break;
+            case 47: OK = Press(A::EquipmentSlot, 1); break;
+            case 49: Shot(TEXT("GMEquipmentBattle")); break;
+            case 51:
+                UE_LOG(LogTemp, Display, TEXT("ZGame GM equipment rank OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
             }
@@ -5105,7 +6484,14 @@ void AZBattleHUD::CheckControls()
                      EquipmentGrid.Offset == EquipmentGrid.MaxOffset;
                 break;
             }
-            case 8: OK = Press(A::InspectEquipment, 17); break;
+            case 8:
+            {
+                // Check the last eligible card even when new equipment has been appended.
+                int32 LastCardId = Equipment::CardCount - 1;
+                while (LastCardId >= 0 && !MatchesEquipment(LastCardId)) --LastCardId;
+                OK = LastCardId >= 0 && Press(A::InspectEquipment, LastCardId) && EquipmentFocus == LastCardId;
+                break;
+            }
             case 10: OK = !Press(A::Play) && Gesture({10,10}, {10,10}) && ChosenSlot < 0 && Set.Ids[3] < 0; break;
             case 12: OK = Press(A::EquipmentSlot, 2); break;
             case 14: OK = Press(A::InspectEquipment, 7); break;
@@ -5138,7 +6524,7 @@ void AZBattleHUD::CheckControls()
                       EquipmentSets[1].Skill() == 0 && EncodeProfile() == Profile;
                 break;
             }
-            case 42: OK = Press(A::Play) && InBattle && Game.Loadouts[0].Skill() == 2 &&
+            case 42: OK = Press(A::Play) && InBattle && !Game.GMUsed && Game.Loadouts[0].Skill() == 2 &&
                           Game.Loadouts[0].Has(Equipment::EEffect::Fortify) &&
                           Game.Loadouts[0].Has(Equipment::EEffect::Mirror); break;
             case 60:
@@ -5192,6 +6578,7 @@ void AZBattleHUD::CheckControls()
             case 25: OK = Click(E::Install, 10); break;
             case 27: Shot(TEXT("TowerAIJob")); break;
             case 28: OK = Click(E::Value, 2); break;
+            case 29: OK = Click(E::Value, 10) && AIEditor.TowerDraft == FAIRef{10,10}; break;
             case 30: OK = Click(E::Back) && Game.TowerTargets[0].FindRef(1) == FAIRef{6,50}; break;
             case 32: OK = Click(E::OpenTower, 1); break;
             case 34: OK = Click(E::Default) && !Game.TowerTargets[0].Contains(1) &&
@@ -5208,6 +6595,11 @@ void AZBattleHUD::CheckControls()
         {
             const int32 Arrow = HandRules::TowerToken(1);
             const int32 Cannon = HandRules::TowerToken(2);
+            if (Capture && TestStep >= 46 && TestStep <= 48 && FParse::Param(FCommandLine::Get(), TEXT("ZTowerSaleSequence")))
+            {
+                Shot(*FString::Printf(TEXT("TowerSale-%04d"), FMath::RoundToInt(Clock * 1000)));
+                if (TestStep == 48 && !Game.TowerSales.IsEmpty()) return;
+            }
             switch (TestStep)
             {
             case 0: Activate(A::Home); break;
@@ -5264,7 +6656,8 @@ void AZBattleHUD::CheckControls()
             case 25:
             {
                 OK = false;
-                for (int32 Cell : Game.Tiles[Game.Castle[0]].Adjacent)
+                // Keep the hammer and platform clear of the castle in both UI layouts.
+                for (int32 Cell : {Game.Castle[0] + 3, Game.Castle[0] + 1, Game.Castle[0] - 1})
                 {
                     if (!Game.CanDrop(0, Arrow, Cell)) continue;
                     const auto P = (Table->ProjectAt(Table->Centers[Cell]) - Origin) / Ratio;
@@ -5275,17 +6668,49 @@ void AZBattleHUD::CheckControls()
                     OK &= Game.Tiles[Cell].Side == 0 && Game.Tiles[Cell].Site == ESite::Tower &&
                           Game.Tiles[Cell].Tower == Game.TowerRoot(1) && Game.Tiles[Cell].Level == 1 &&
                           Game.Gold[0] == 1200 - Game.HandCost(0, Arrow) && Hand.Count() == 8;
-                    OK &= Gesture(P, P) && Selected == Cell;
+                    OK &= Game.TowerBuilding(Game.Tiles[Cell]) == (Game.HandConfig.TowerBuildTicks > 0);
+                    Shot(TEXT("TowerFoundation"));
                     break;
                 }
                 break;
             }
             case 26:
+            {
+                const int32 Cell = Game.Tiles.IndexOfByPredicate([](const FTile& T)
+                    { return T.Site == ESite::Tower && T.Side == 0; });
+                if (Cell < 0) { OK = false; break; }
+                const auto& T = Game.Tiles[Cell];
+                const int32 Duration = Game.HandConfig.TowerBuildTicks;
+                const int32 Elapsed = Game.Tick - T.BuiltTick;
+                if (Elapsed < Duration / 2)
+                {
+                    Game.Tick = T.BuiltTick + Duration / 2;
+                    Shot(TEXT("TowerBuilding"));
+                    return;
+                }
+                if (Selected != Cell)
+                {
+                    // Inspect a damaged, incomplete tower. Its health must not replace the progress bar.
+                    Game.Tick = T.BuiltTick + Duration * 3 / 4;
+                    Game.Tiles[Cell].HP -= 25;
+                    OK = Press(A::Select, Cell) && Selected == Cell;
+                    Shot(TEXT("TowerBuildingSelected"));
+                    if (OK) return;
+                    break;
+                }
+                if (Game.TowerBuilding(T))
+                {
+                    OK = TowerActions(0);
+                    Game.Tick = T.BuiltTick + Duration;
+                    if (OK) return;
+                    break;
+                }
                 Shot(TEXT("TowerUpgradeFirst"));
                 // Only the right-hand inspector keeps a close button.
                 OK = TowerActions(1) && !Hits.ContainsByPredicate([&](const FZHit& R)
                     { return R.Action == A::Close && R.Min.X < UnitDetails.Bounds.Min.X; });
                 break;
+            }
             case 27:
             {
                 OK = Point(Arrow).X > 0 && Press(A::Improve, 0) && Game.Tiles[Selected].Level == 2;
@@ -5382,10 +6807,10 @@ void AZBattleHUD::CheckControls()
                      !Game.TowerStatus(0, 1).CanBuild() && Game.TowerStatus(0, 2).CanBuild();
                 break;
             }
-            case 49: Shot(TEXT("TowerSold")); break;
-            case 50: NoticeTime = 0; OK = Press(A::Odds); break;
-            case 52: Shot(TEXT("TowerOdds")); break;
-            case 54:
+            case 55: Shot(TEXT("TowerSold")); break;
+            case 56: NoticeTime = 0; OK = Press(A::Odds); break;
+            case 58: Shot(TEXT("TowerOdds")); break;
+            case 60:
                 UE_LOG(LogTemp, Display, TEXT("ZGame tower hand controls OK mobile=%d"), Mobile);
                 TestStep = -1;
                 return;
@@ -5406,6 +6831,8 @@ void AZBattleHUD::CheckControls()
                 for (int32 I = 0; I < 3; ++I)
                     Hand.Slots[I] = {I + 1, Game.Deck[0][0], I + 1};
                 break;
+            case 2: OK = Press(A::HandCard, 1) && ActiveToken() == 1; break;
+            case 4: OK = Press(A::HandCard, 1) && ActiveToken() == INDEX_NONE; break;
             case 6:
                 OK = Gesture(Point(1), Point(2));
                 Match->ApplyTestInputs(Game);
@@ -5443,14 +6870,14 @@ void AZBattleHUD::CheckControls()
         case 2: Shot(TEXT("Opening")); break;
         case 4:
             // This fixture deploys a merged unit and a mine without waiting for income.
-            Game.Gold[0] = Game.HandConfig.Cost[Game.Cards[Game.Deck[0][0]].Rank - 1] + Game.HandConfig.MineCost(0);
+            Game.Gold[0] = Game.HandConfig.Cost[Game.Cards[Game.Deck[0][0]].Rank - 1] + Game.MineBuildPrice(0, 0);
             Hand.MineCards.Reset();
             Hand.NextToken = Capacity + 1;
-            for (int32 I = 0; I < FMath::Min(8, Capacity); ++I)
-                Hand.Slots[I] = {I + 1, Game.Deck[0][I == 1 ? 0 : I], I < 2 ? 3 : I == 7 ? 5 : I % 4 + 1};
-            for (int32 I = 8; I < Capacity; ++I)
-                Hand.Slots[I] = Game.SpecialPool.IsValidIndex(I - 8)
-                    ? FHandCard{I + 1, INDEX_NONE, 0, INDEX_NONE, false, Game.SpecialPool[I - 8]}
+            for (int32 I = 0; I < Game.HandConfig.TroopCapacity; ++I)
+                Hand.Slots[I] = {I + 1, Game.Deck[0][I == 1 ? 0 : I % DeckSize], I < 2 ? 3 : I == 7 ? 5 : I % 4 + 1};
+            for (int32 I = Game.HandConfig.TroopCapacity; I < Capacity; ++I)
+                Hand.Slots[I] = Game.SpecialPool.IsValidIndex(I - Game.HandConfig.TroopCapacity)
+                    ? FHandCard{I + 1, INDEX_NONE, 0, INDEX_NONE, false, Game.SpecialPool[I - Game.HandConfig.TroopCapacity]}
                     : FHandCard{I + 1, Game.Deck[0][0]};
             Hand.AddMine(INDEX_NONE);
             Hand.AddMine(Game.Tick);
@@ -5458,7 +6885,11 @@ void AZBattleHUD::CheckControls()
         case 6:
             OK = Point(0).X < 0 && Hand.Count() == Capacity && Hand.Mines() == 2 && Point(Capacity + 2).X < 0;
             for (int32 Token = 1; Token <= Capacity + 1; ++Token)
-                OK &= Point(Token).X > 0 && HitAt(Point(Token)).Index == Token;
+            {
+                const auto P = Point(Token);
+                const bool Upper = Token > FirstSpecial && Token <= Capacity;
+                OK &= P.X > 0 && HitAt(P).Index == Token && (P.Y < (Mobile ? 633 : 898)) == Upper;
+            }
             Shot(TEXT("Full"));
             break;
         case 8:
@@ -5492,7 +6923,15 @@ void AZBattleHUD::CheckControls()
         }
         case 15: OK = !Press(A::Cast, 1) && !Press(A::Cast, 2) && Press(A::Cast) && Game.Haste > Game.Tick; break;
         case 17: OK = Press(A::Odds); break;
-        case 19: Shot(TEXT("Odds")); break;
+        case 19:
+            for (int32 I = FirstSpecial; I < Capacity; ++I)
+            {
+                const int32 Token = Hand.Slots[I].Token;
+                const auto Over = HitAt(Point(Token));
+                OK &= Over.Action == A::HandCard && Over.Index == Token;
+            }
+            Shot(TEXT("Odds"));
+            break;
         case 20: OK = Press(A::BattleDeck) && BattlePopup == A::BattleDeck; break;
         case 21:
             for (int32 I = 0; I < DeckSize; ++I)
@@ -5553,9 +6992,9 @@ void AZBattleHUD::CheckControls()
             OK = EditingDeck()[8] == Decks[0][4] && EditingDeck()[9] == Decks[0][6];
             const FString Full = EncodeProfile();
             ApplySwap(0, Decks[0][5]);
-            OK &= Notice == DeckLimitText(EpicRank) && EncodeProfile() == Full;
+            OK &= Notice.Contains(TEXT("史诗卡最多")) && EncodeProfile() == Full;
             ApplySwap(0, Decks[0][7]);
-            OK &= Notice == DeckLimitText(LegendaryRank) && EncodeProfile() == Full;
+            OK &= Notice.Contains(TEXT("传说卡最多")) && EncodeProfile() == Full;
             break;
         }
         case 55: OK = Press(A::SetActive) && ActivePreset == 1 && Decks[1][2] == Decks[0][2] &&
@@ -5571,6 +7010,26 @@ void AZBattleHUD::CheckControls()
                 if (Card.IsTroop()) OK &= Decks[1].Contains(Card.Card);
             break;
         case 58:
+            OK = Algo::CountIf(Hits, [](const FZHit& Hit) { return Hit.Action == A::Center; }) == 2 &&
+                 Press(A::Reset) && Overview;
+            break;
+        case 59:
+            OK = Press(A::Center, 1) && !Overview && Selected == Game.Castle[1];
+            break;
+        case 60:
+            OK = Press(A::Center, 0) && Selected == Game.Castle[0];
+            break;
+        case 61: TapKey(EKeys::Tab, 9); break;
+        case 63:
+            OK = Selected == Game.Castle[1] && Table->Pan.X > 0;
+            Shot(TEXT("EnemyCastle"));
+            TapKey(EKeys::SpaceBar, 32);
+            break;
+        case 65:
+            OK = Selected == Game.Castle[0] && Table->Pan.X < 0;
+            Shot(TEXT("HomeCastle"));
+            break;
+        case 66:
             UE_LOG(LogTemp, Display, TEXT("ZGame hand controls OK mobile=%d"), Mobile);
             TestStep = -1;
             return;
@@ -6254,13 +7713,19 @@ void AZBattleHUD::CheckControls()
             OK = Press(A::SellTower, Tile.TowerState.SaleToken) &&
                  Selected == INDEX_NONE && Tile.Site == ESite::Empty && Game.Gold[0] == Cost + Cost * 7 / 10;
             break;
+        case 4:
+            Game.Tick += BattleTime::FromTenths(3);
+            CaptureSite(TEXT("TowerSold"));
+            break;
         default:
-            OK = !HasControl(A::SellTower) && Tile.Marker == 1 && Press(A::Build, Cell) && TowerCell == Cell;
+            OK = !HasControl(A::SellTower) && Tile.Marker == 1 &&
+                 (Mobile || (Press(A::Build, Cell, INDEX_NONE, EKeys::MiddleMouseButton) && TowerCell == INDEX_NONE)) &&
+                 Press(A::Build, Cell) && TowerCell == Cell;
             if (OK) UE_LOG(LogTemp, Display, TEXT("ZGame construction tower sale OK mobile=%d"), Mobile);
             break;
         }
         if (!OK) UE_LOG(LogTemp, Error, TEXT("ZGame construction tower sale failed at step %d"), TestStep);
-        if (!OK || ++TestStep > 4) TestStep = INDEX_NONE;
+        if (!OK || ++TestStep > 5) TestStep = INDEX_NONE;
         return;
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckCampUpgrade")))
@@ -6541,7 +8006,7 @@ void AZBattleHUD::CheckControls()
             if (!Source || !Target)
                 return false;
             return Gesture((Source->Min + Source->Max) * .5, (Target->Min + Target->Max) * .5,
-                           false, From == A::Choose ? .3f : 0.f) && !Comparing && DragCard == INDEX_NONE;
+                           EKeys::LeftMouseButton, From == A::Choose ? .3f : 0.f) && !Comparing && DragCard == INDEX_NONE;
         };
         switch (TestStep)
         {
@@ -7035,7 +8500,7 @@ void AZBattleHUD::CheckControls()
             if (Mobile)
                 Success = Press(A::Roster, AllCardsPane) && !FilterRace && !FilterRank && !Candidates.Offset;
             else
-                Success = Drag(A::Slot, 0, 14, A::Choose) && NoticeTime > 0 && Notice == DeckLimitText(LegendaryRank);
+                Success = Drag(A::Slot, 0, 14, A::Choose) && NoticeTime > 0 && Notice.Contains(TEXT("传说卡最多"));
             Success &= EncodeProfile() == Before && !SwapTime;
             break;
         }
@@ -7376,7 +8841,8 @@ void AZBattleHUD::CheckControls()
         Success = !HasControl(A::TowerChoice) && !HasControl(A::Troop) && !Troops.MaxOffset;
         break;
     case 38:
-        Success = Press(A::Center) && Selected == Game.Castle[0];
+        Success = Press(A::Center, 1) && !Overview && Selected == Game.Castle[1] &&
+                  Press(A::Center, 0) && Selected == Game.Castle[0];
         break;
     case 39:
         Success = Press(A::Pause) && Paused;
@@ -7422,7 +8888,7 @@ void AZBattleHUD::CheckControls()
         {
             // Run a real exchange after both picks. The mage and archer hit the same enemy in one tick.
             auto& Mage = Game.Cards[Game.Army[1].Card];
-            const float Chance = Mage.Crit;
+            const FFixed Chance = Mage.Crit;
             Game.Army[1].BlizzardReady = Game.Army[1].Fireball.ReadyAt = Game.Tick + 2; // Exercise the critical basic attack.
             Mage.Crit = 1;
             Game.Step();
@@ -7522,7 +8988,7 @@ void AZBattleHUD::CheckControls()
         if (Table->Pan == Before || Game.Gold[0] != Gold)
             break;
         Table->Focus(Before);
-        if (!Gesture(Point, Point, true) || Game.Gold[0] != Gold)
+        if (!Gesture(Point, Point, EKeys::RightMouseButton) || Game.Gold[0] != Gold)
             break;
         if (Gesture(Point, Point) && TowerCell == Index && Game.Gold[0] == Gold)
         {
@@ -7561,12 +9027,8 @@ void AZBattleHUD::CheckControls()
         break;
     }
     case 54:
-    {
-        const auto Before = Table->Pan;
-        Gesture(FVector2D(688, 410), FVector2D(800, 453));
-        Success = Table->Pan.X < Before.X && (Table->Pan.Y > Before.Y || Table->MaxPan.Y == 0);
+        Success = CheckBattlePan();
         break;
-    }
     case 55:
     case 56:
     {

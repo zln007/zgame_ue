@@ -24,12 +24,14 @@ async function measure(id,form){
   const [left,top,right,bottom]=[0,1,2,3].map(k=>(k<2?Math.min:Math.max)(...boxes.map(b=>b[k])));
   const cx=(left+right)/2;
   const mounted=['knight','knight_v2','death_knight','death_knight_v2'].includes(form.dir);
+  const mage=form.dir==='archmage'||form.dir==='archmage_v2';
   const angel=form.dir==='angel'||form.dir==='angel_v2';
   const yomi=form.dir==='oni_samurai_v2';
   const contacts=[];
   // A floating robe may start entirely above the contact band. Use the
   // deepest pose for the shadow, keeping one baseline for the whole clip.
-  const inset=mounted?27:15;
+  // The lowest six pixels isolate the staff tip and both soles below the cape.
+  const inset=mounted?27:mage?6:15;
   let y=form.flying && boxes[0][3]<bottom-inset ? rows[boxes.findIndex(box=>box[3]===bottom)] : rows[0];
   // Yomi's cape sweeps past the soles. Only the boots stay at ground level throughout idle.
   if(yomi)y=rows[0].map((_,x)=>Math.min(...rows.map(row=>row[x])));
@@ -39,7 +41,7 @@ async function measure(id,form){
   const floor=angel||yomi?Math.max(...footColumns.map(x=>y[x])):bottom;
   const columns=footColumns.filter(x=>y[x]>=floor-inset);
   assert(columns.length>0);
-  if(mounted) {
+  if(mounted||mage) {
     for(let i=0;i<columns.length;) {
       const start=columns[i];
       while(++i<columns.length && columns[i]===columns[i-1]+1){}
@@ -47,7 +49,7 @@ async function measure(id,form){
       if(end-start>=8)contacts.push([(start+end)/2-cx,Math.max(...y.slice(start,end))-floor,end-start]);
     }
     console.log(form.dir,'contacts',contacts);
-    assert.equal(contacts.length,4,form.dir);
+    assert.equal(contacts.length,mounted?4:3,form.dir);
   }
   catalog[form.dir]={path:'card_hd/'+id,frames:boxes.length,width:right-left,height:bottom-top,
     center:cx,baseline:floor,overhang:bottom-floor,footX:(columns[0]+columns.at(-1)+1)/2-cx,

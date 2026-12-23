@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -122,20 +123,20 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     {
         Reset(Stars);
         Add(Bat, 0).Cooldown = 0;
-        TestEqual(TEXT("Life boost once"), G.Army[0].HP, G.Cards[Bat].HP * 1.15f, .001f);
-        TestEqual(TEXT("Attack unlock"), G.Cards[Bat].AttackPower(Stars),
+        TestFixedEqual(*this, TEXT("Life boost once"), G.Army[0].HP, G.Cards[Bat].HP * 1.15f, .001f);
+        TestFixedEqual(*this, TEXT("Attack unlock"), G.Cards[Bat].AttackPower(Stars),
                   G.Cards[Bat].Attack * (Stars == 1 ? 1.f : 1.15f), .001f);
         G.Army[0].HP = 100;
         Add(Guard, 1).HP = 10;
         G.Step();
-        TestEqual(TEXT("Drain excludes overkill, includes own aura"), G.Army[0].HP, Stars == 3 ? 105.5f : 104.f, .001f);
+        TestFixedEqual(*this, TEXT("Drain excludes overkill, includes own aura"), G.Army[0].HP, Stars == 3 ? 105.5f : 104.f, .001f);
     }
     Reset(3);
     Add(Bat, 0).Cooldown = 0;
     G.Army[0].HP = 100;
     Add(Skeleton, 1);
     G.Step();
-    TestEqual(TEXT("No drain from undead"), G.Army[0].HP, 100.f);
+    TestFixedEqual(*this, TEXT("No drain from undead"), G.Army[0].HP, 100.f);
 
     Reset(3);
     Add(Guard, 0).Cooldown = 0;
@@ -144,7 +145,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     Add(Bat, 0);
     Add(Guard, 1);
     G.Step();
-    TestEqual(TEXT("Aura does not stack"), G.BloodAura(G.Army[0]), .15f, .001f);
+    TestFixedEqual(*this, TEXT("Aura does not stack"), G.BloodAura(G.Army[0]), .15f, .001f);
     TestTrue(TEXT("Ally drains on normal attack"), G.Army[0].HP > 50);
 
     for (bool Advanced : {false, true})
@@ -155,15 +156,15 @@ bool FZVampireSkillsTest::RunTest(const FString&)
         for (int32 Cell : G.Tiles[At].Adjacent)
         {
             const auto& Ally = Add(Guard, 0, Cell - At);
-            TestEqual(TEXT("Every adjacent ally receives lifesteal at full HP"), G.BloodAura(Ally), .15f, .001f);
+            TestFixedEqual(*this, TEXT("Every adjacent ally receives lifesteal at full HP"), G.BloodAura(Ally), .15f, .001f);
         }
-        TestEqual(TEXT("No second ring"), G.BloodAura(Add(Guard, 0, 2)), 0.f);
-        TestEqual(TEXT("No enemy aura"), G.BloodAura(Add(Guard, 1, 1)), 0.f);
+        TestFixedEqual(*this, TEXT("No second ring"), G.BloodAura(Add(Guard, 0, 2)), 0.f);
+        TestFixedEqual(*this, TEXT("No enemy aura"), G.BloodAura(Add(Guard, 1, 1)), 0.f);
         G.Programs[0].FindChecked(1001).Rules.Add({1, {2}, {}, {{13}}, {}, {{4}}});
         FUnitBrain(G, G.Army[1]).Decide();
         TestEqual(TEXT("AI detects the adjacent benefit"), G.Army[1].AI.LastRule, 1);
         G.Army[0].HP = 0;
-        TestEqual(TEXT("Dead source stops granting lifesteal immediately"), G.BloodAura(G.Army[1]), 0.f);
+        TestFixedEqual(*this, TEXT("Dead source stops granting lifesteal immediately"), G.BloodAura(G.Army[1]), 0.f);
         FUnitBrain(G, G.Army[1]).Decide();
         TestEqual(TEXT("AI clears the benefit with the aura"), G.Army[1].AI.LastRule, 0);
     }
@@ -172,17 +173,17 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     Add(Guard, 0).Cooldown = 0;
     G.Army[0].HP = 50;
     Add(Bat, 0, -1).HandStars = 2;
-    TestEqual(TEXT("Locked per-soldier aura"), G.BloodAura(G.Army[0]), 0.f);
+    TestFixedEqual(*this, TEXT("Locked per-soldier aura"), G.BloodAura(G.Army[0]), 0.f);
     G.Army[1].HandStars = 3;
     Add(Guard, 1).HP = 100;
     G.Step();
-    const float Lost = 100.f - G.Army[2].HP;
+    const FFixed Lost = 100.f - G.Army[2].HP;
     TestTrue(TEXT("Neighbor heals for 15% of actual basic attack damage"),
-        Lost > 0 && FMath::IsNearlyEqual(G.Army[0].HP, 50.f + Lost * .15f, .001f));
+        Lost > 0 && FixedNear(G.Army[0].HP, 50.f + Lost * .15f, .001f));
     Add(Bat, 0);
-    TestEqual(TEXT("Same-cell and adjacent auras do not stack"), G.BloodAura(G.Army[0]), .15f, .001f);
+    TestFixedEqual(*this, TEXT("Same-cell and adjacent auras do not stack"), G.BloodAura(G.Army[0]), .15f, .001f);
     G.Army.Last().HP = 0;
-    TestEqual(TEXT("Remaining adjacent source still applies"), G.BloodAura(G.Army[0]), .15f, .001f);
+    TestFixedEqual(*this, TEXT("Remaining adjacent source still applies"), G.BloodAura(G.Army[0]), .15f, .001f);
 
     Reset(3);
     Add(Bat, 0);
@@ -190,7 +191,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     G.Cards[Guard].Speed = 1;
     Walker.Next = At + 2;
     Walker.Progress = .99f;
-    TestEqual(TEXT("Reservation does not remove aura early"), G.BloodAura(Walker), .15f, .001f);
+    TestFixedEqual(*this, TEXT("Reservation does not remove aura early"), G.BloodAura(Walker), .15f, .001f);
     G.Step();
     TestTrue(TEXT("Leaving the last aura removes it on arrival"), Walker.Cell == At + 2 && !G.BloodAura(Walker));
     Walker.Next = At + 1;
@@ -209,11 +210,11 @@ bool FZVampireSkillsTest::RunTest(const FString&)
         const auto& Source = G.Army[0];
         TestTrue(TEXT("Cast and cooldown"), Source.SkillSlot == 4 && Source.SwarmReady == 1 + 16 * BattleTime::Hz &&
                  Source.CastingUntil == 1 + BattleTime::FromTenths(8));
-        TestEqual(TEXT("Actual HP from two bites"), Source.HP, 109.6f, .001f);
+        TestFixedEqual(*this, TEXT("Actual HP from two bites"), Source.HP, 109.6f, .001f);
         TestFalse(TEXT("Invincible target excluded"), G.Army[3].Bats.Active(G.Tick));
         for (int32 I = 0; I < 8 * BattleTime::Hz; ++I)
             G.Step();
-        TestEqual(TEXT("Exactly eight bites"), G.Army[1].HP, 54.f, .001f);
+        TestFixedEqual(*this, TEXT("Exactly eight bites"), G.Army[1].HP, 54.f, .001f);
         TestFalse(TEXT("Expired"), G.Army[1].Bats.Active(G.Tick));
     }
 
@@ -224,7 +225,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     G.Step();
     for (int32 I = 0; I < 5; ++I)
         G.Step();
-    TestEqual(TEXT("Refresh preserves first bite clock"), G.Army[2].HP, 138.f, .001f);
+    TestFixedEqual(*this, TEXT("Refresh preserves first bite clock"), G.Army[2].HP, 138.f, .001f);
     TestEqual(TEXT("Second caster owns refresh"), G.Army[2].Bats.Owner.Serial, G.Army[1].Serial);
     TestEqual(TEXT("Next bite remains on original clock"), G.Army[2].Bats.Next, 1 + BattleTime::Hz);
     Add(Find(1004), 1, 1);
@@ -237,7 +238,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     G.Army[0].SealUntil = 99;
     Add(Guard, 1).Cooldown = 0;
     G.Step();
-    TestEqual(TEXT("Count revives at 80 percent"), G.Army[0].HP, G.Cards[Bat].AdvancedSpec.MaxHP(4) * .8f, .001f);
+    TestFixedEqual(*this, TEXT("Count revives at 80 percent"), G.Army[0].HP, G.Cards[Bat].AdvancedSpec.MaxHP(4) * .8f, .001f);
     TestTrue(TEXT("No death or debuff"), G.Kills[1] == 0 && G.Deaths.IsEmpty() && !G.Army[0].Sealed(G.Tick) &&
              G.Army[0].ReviveReady == 1 + 30 * BattleTime::Hz);
     G.Army[0].HP = 1;

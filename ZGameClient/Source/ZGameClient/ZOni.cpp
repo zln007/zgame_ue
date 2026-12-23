@@ -30,8 +30,8 @@ bool FOniRules::Load(const FRow& Row)
             BladeCD = BattleTime::FromSeconds(Cooldown);
             YomiDuration = BattleTime::FromSeconds(Fire->GetNumberField(TEXT("yomiSeconds")));
             MaxStacks = Fire->GetIntegerField(TEXT("maxStacks"));
-            if (!Fire->TryGetNumberField(TEXT("attackPerStack"), AttackPerStack) ||
-                !Fire->TryGetNumberField(TEXT("blastAttackMul"), BlastAttackMul))
+            if (!TryReadFixed(*Fire, TEXT("attackPerStack"), AttackPerStack) ||
+                !TryReadFixed(*Fire, TEXT("blastAttackMul"), BlastAttackMul))
                 return false;
         }
         if (Id == 3047 && Slot == Blink)
@@ -42,7 +42,7 @@ bool FOniRules::Load(const FRow& Row)
         }
         if (Id == 3049 && Slot == Split)
         {
-            CloneAttack = Skill->GetObjectField(TEXT("oniClone"))->GetNumberField(TEXT("attackPercent")) / 100.;
+            CloneAttack = FFixed(Skill->GetObjectField(TEXT("oniClone"))->GetNumberField(TEXT("attackPercent"))) / 100;
             CloneDuration = BattleTime::FromSeconds(Skill->GetNumberField(TEXT("duration")));
             SplitCD = BattleTime::FromSeconds(Skill->GetNumberField(TEXT("cooldown")));
         }
@@ -63,13 +63,13 @@ bool FOniRules::LoadMask(const FRow& Stats)
     const auto& Buff = (*Skill)->GetObjectField(TEXT("awaken"));
     if (!Buff->TryGetNumberField(TEXT("radius"), MaskRadius) || MaskRadius < 0 || MaskRadius > 1)
         return false;
-    MaskDamage = Buff->GetNumberField(TEXT("damagePercent")) / 100.;
-    Drain = Buff->GetNumberField(TEXT("lifestealPerTarget")) / 100.;
-    if (!Buff->TryGetNumberField(TEXT("attackPerTarget"), AttackBonus))
+    MaskDamage = FFixed(Buff->GetNumberField(TEXT("damagePercent"))) / 100;
+    Drain = FFixed(Buff->GetNumberField(TEXT("lifestealPerTarget"))) / 100;
+    if (!TryReadFixed(*Buff, TEXT("attackPerTarget"), AttackBonus))
         return false;
-    AttackBonus /= 100.f;
-    Move = Buff->GetNumberField(TEXT("moveSpeedPerTarget")) / 100.;
-    Bonus = Buff->GetNumberField(TEXT("cleavePerTarget")) / 100.;
+    AttackBonus /= 100;
+    Move = FFixed(Buff->GetNumberField(TEXT("moveSpeedPerTarget"))) / 100;
+    Bonus = FFixed(Buff->GetNumberField(TEXT("cleavePerTarget"))) / 100;
     ExtraTicks = BattleTime::FromSeconds(Buff->GetNumberField(TEXT("yomiSecondsPerTarget")));
     return MaskDuration > 0 && MaskCD >= 0 && MaskDamage > 0 && MaskDamage <= 1 &&
            Drain >= 0 && AttackBonus >= 0 && Move >= 0 && Bonus >= 0 && ExtraTicks >= 0;
@@ -167,7 +167,11 @@ bool FBattle::TryOniCast(FSoldier& U, const FAIOrder& Order)
         return false;
     if (Order.Slot == FOniRules::Blade && !U.Oni.BladeActive(Tick) && Tick >= U.Oni.BladeReady)
     {
+        if (BlockedByContract(U, R.Blade, R.BladeCD, U.Oni.BladeReady)) return false;
         U.Oni.BladeUntil = Tick + R.BladeDuration;
+        // The embedded rank-one parameter in hand 102 was seconds of blade duration.
+        if (ReplayRules == EReplayRules::Hand102)
+            U.Oni.BladeUntil += BattleTime::FromSeconds(Passive(U.Side, Equipment::EEffect::YomiMask));
         U.Oni.BladeReady = StartCooldown(U, R.Blade, R.BladeCD);
         U.Oni.BladeStartMs = U.MotionMs(Tick);
         U.PlaySkill(R.Blade, Tick);
@@ -175,8 +179,10 @@ bool FBattle::TryOniCast(FSoldier& U, const FAIOrder& Order)
     }
     if (Order.Slot == FOniRules::Split && U.Oni.SplitReady <= Tick)
     {
-        PendingClones = CloneCells(U);
-        return PendingClones.Y >= 0;
+        const auto Cells = CloneCells(U);
+        if (Cells.Y < 0 || BlockedByContract(U, R.Split, R.SplitCD, U.Oni.SplitReady)) return false;
+        PendingClones = Cells;
+        return true;
     }
     if (Order.Slot == FOniRules::Blink && Tick >= U.Oni.BlinkReady)
     {
@@ -198,6 +204,7 @@ bool FBattle::TryOniCast(FSoldier& U, const FAIOrder& Order)
         }
         if (Best < 0)
             return false;
+        if (BlockedByContract(U, R.Blink, R.BlinkCD, U.Oni.BlinkReady)) return false;
         // Presentation only. Relocate releases both the cell and any in-flight reservation.
         Teleports.Add({U.Serial, U.Cell, U.Next, Army[Best].Cell, Tick, U.Progress, U.Slot});
         U.Oni.BlinkReady = StartCooldown(U, R.Blink, R.BlinkCD);
@@ -208,10 +215,13 @@ bool FBattle::TryOniCast(FSoldier& U, const FAIOrder& Order)
         U.AttackAge = 0;
         U.Recovery = C.RecoveryTicks(U.Form);
         const auto Kind = AttackKind(U);
-        const float Attack = EffectiveAttack(U);
-        const float Amount = Strike(Best, Attack * R.BlinkPower, Kind == EDamageKind::Magic ? .8f : 1.f, &U, false,
+        const FFixed Attack = EffectiveAttack(U);
+        FFixed BlinkDamage = Attack * R.BlinkPower;
+        if (LegacyBracers())
+            BlinkDamage *= 1 + Passive(U.Side, Equipment::EEffect::YomiBracers) / 100;
+        const FStrikeResult Result = Strike(Best, BlinkDamage, Kind == EDamageKind::Magic ? FFixed::Percent(80) : 1, &U, false,
                                     INDEX_NONE, false, nullptr, EMageHit::BlinkSlash, Kind);
-        OniHit(U, Best, Amount, Attack);
+        OniHit(U, Best, Result, Attack);
         return true;
     }
     if (Order.Slot != FOniRules::Mask || U.Oni.Clone() || U.Oni.MaskReady > Tick)
@@ -221,22 +231,26 @@ bool FBattle::TryOniCast(FSoldier& U, const FAIOrder& Order)
     const auto Targets = MaskTargets(U);
     if (Targets.IsEmpty())
         return false;
-    U.Oni.Hits = Targets.Num();
+    if (BlockedByContract(U, R.Mask, R.MaskCD, U.Oni.MaskReady)) return false;
+    // The set changes only the mask buff. Empty cells count, off-board cells and neutrals do not add capacity.
+    const int32 Cells = 1 + (R.MaskRadius ? Tiles[U.Cell].Adjacent.Num() : 0);
+    U.Oni.Hits = HasSet(U.Side, Equipment::DemonCourt) ? Cells * 2 * FTile::CapacityPerTeam : Targets.Num();
     U.Oni.MaskReady = StartCooldown(U, R.Mask, R.MaskCD);
     U.Oni.MaskUntil = Tick + R.MaskDuration;
-    const float Attack = EffectiveAttack(U);
+    const FFixed Attack = EffectiveAttack(U);
     const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
     for (int32 I : Targets)
     {
-        const float Amount = Strike(I, MaxHP(Army[I]) * R.MaskDamage, 0, nullptr, false,
+        const FStrikeResult Result = Strike(I, MaxHP(Army[I]) * R.MaskDamage, 0, nullptr, false,
                                     U.Cell, false, &Owner, EMageHit::Awakening, EDamageKind::Untyped);
-        OniHit(U, I, Amount, Attack, true);
+        OniHit(U, I, Result, Attack, true);
     }
     return true;
 }
 
-void FBattle::OniHit(FSoldier& U, int32 Target, float Amount, float Attack, bool Awakening)
+void FBattle::OniHit(FSoldier& U, int32 Target, FStrikeResult Hit, FFixed Attack, bool Awakening)
 {
+    const FFixed Amount = Hit.Amount;
     auto& T = Army[Target];
     if (Amount <= 0)
         return;
@@ -246,7 +260,7 @@ void FBattle::OniHit(FSoldier& U, int32 Target, float Amount, float Attack, bool
     const int32 Hits = U.Oni.Stacks(Tick);
     if (!Awakening && Hits && U.Side != T.Side)
         Heal(U, Amount * Hits * R.Drain, false);
-    if (T.HP <= 0 || T.RevivedMs == Impacts.Last().ContactMs())
+    if (T.HP <= 0 || Hit.Revived)
         return;
     const int32 Stars = U.Stars(Card);
     const int32 CurseTicks = Stars >= FOniRules::Curse ? R.CurseTicks : 0;
@@ -268,7 +282,7 @@ void FBattle::OniHit(FSoldier& U, int32 Target, float Amount, float Attack, bool
         const int32 Ignited = Fire.FirstContactMs;
         Fire = {};
         Fire.FirstContactMs = Ignited;
-        Strike(Target, Attack * Stacks * R.BlastAttackMul, .8f, nullptr, false, U.Cell, false, &Owner,
+        Strike(Target, Attack * Stacks * R.BlastAttackMul, FFixed::Percent(80), nullptr, false, U.Cell, false, &Owner,
                EMageHit::YomiBlast, EDamageKind::Magic, Impacts.Last().DelayMs);
         return;
     }
@@ -285,9 +299,9 @@ void FBattle::TickYomi(FSoldier& U)
     {
         const auto Owner = Fire.Owner;
         Fire.Next += BattleTime::Hz;
-        const float Amount = Strike(int32(&U - Army.GetData()), Fire.Stacks * Fire.Damage, 0, nullptr, false,
+        const FStrikeResult Result = Strike(int32(&U - Army.GetData()), Fire.Stacks * Fire.Damage, 0, nullptr, false,
                                     Owner.Cell, false, &Owner, EMageHit::Yomi, EDamageKind::Untyped);
-        if (Amount > 0 && U.HP > 0 && Fire.CurseTicks)
+        if (Result.Amount > 0 && U.HP > 0 && Fire.CurseTicks)
             U.NoHealUntil = FMath::Max(U.NoHealUntil, Tick + Fire.CurseTicks);
     }
     if (Tick >= Fire.Until)

@@ -9,7 +9,7 @@
 - `portraits.cjs` 读取步兵、枪兵和骑兵的原始序列。死亡骑士和黑暗统领用各自 `animation_source_registered/source.json` 中的待机帧号直接从 `idle.gif` 取透明画面。重建两阶立绘时运行 `node portraits.cjs 2007 2007_v2 && node layout.cjs`。使用视频的兵种按各自动作清单的采样点取帧。每套待机共用一个取景框。
 - 死灵法师与死灵教主从各自的 `idle.mp4` 和 `animation_source_registered/source.json` 读取待机画面，分别处理绿底和白底。重抽战场待机并导表后，在本目录运行 `node portraits.cjs 2006 2006_v2 && node layout.cjs`，再运行 `npm run review`。卡牌清单帧数须与 `Landscape.json` 对应形态的待机帧数相同，否则 UE 会回退到战场小图。
 - `poses.cjs` 为高清单张原稿定义分层动作。自爆兵和死士使用 `SrcTexture/character2/<兵种>/card_hd.png`。尸王使用 `SrcTexture/character2/尸王/card_hd_decay.png`，沿用丧尸腐败的人形特征，赤手、无冠、无甲。双脚固定，躯干起伏带动头部和两条手臂错时摆动。
-- `layout.cjs` 测量各形态实际占用范围、足底和投影。重装骑兵、皇家骑兵、死亡骑士和黑暗统领额外导出四个蹄子的接触点。天使和炽天使用两侧靴底定位脚影，避开剑尖和下翼。
+- `layout.cjs` 测量各形态实际占用范围、足底和投影。重装骑兵、皇家骑兵、死亡骑士和黑暗统领额外导出四个蹄子的接触点。大法师和占星师从脚底向上取 6 像素，避开披风，分别为杖尖和两只靴子导出接触点。天使和炽天使用两侧靴底定位脚影，避开剑尖和下翼。
 - `icons.cjs` 用矢量路径绘制卡角、属性、品质、星级、导航和货币图标。运行 `node icons.cjs attack_siege` 从矢量路径直接绘制 256 × 256 的 `SrcTexture/ui/attack_siege.png` 和 137 × 137 的游戏图。追加 `--check` 校验。战场底栏的进阶兵徽章 `icons/troop_advanced.png` 单独采用 256 × 80 透明画布，金色双上箭占用原星级行。Slate 在载入时根据透明度生成多级纹理。
 
 在本目录执行以下命令。需要 Node.js、FFmpeg、原工程的美术素材和导出后的 `Content/B/config/Landscape.json`。若 FFmpeg 不在搜索路径，可将环境变量 `FFMPEG` 设为可执行文件的绝对路径。

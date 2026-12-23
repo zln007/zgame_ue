@@ -75,17 +75,17 @@ inline void DrawNighthallLight(FSurface& Light, FVector Head, FVector Up, float 
     const float T = FMath::Clamp(float(ArrivalMs) / FMarchPose::SpawnDurationMs, 0.f, 1.f);
     const float Wake = FMath::SmoothStep(0.f, .11f, T) * (1.f - FMath::SmoothStep(.16f, .58f, T));
     const float Open = FMath::SmoothStep(.14f, .31f, T) * (1.f - FMath::SmoothStep(.45f, 1.f, T));
-    const float Gate = Advanced ? 128.f : 125.f;
-    const FVector Eye = Advanced ? At(137, 115) : At(135, 118);
+    const float Gate = 125.f;
+    const FVector Eye = At(141, 117);
     Glow(Eye, 9 + 12 * Wake, 5, Ruby, .08f + .27f * Breath + .38f * Wake);
-    Glow(At(Gate, 142), 13 + 12 * Wake, 14 + 8 * Wake, Soul, .06f + .17f * Breath + .48f * Wake);
-    Glow(At(128, 217), 19 + 7 * Open, 24, Soul, .07f + .13f * Breath + .18f * Open);
-    Glow(At(128, 237), 30 + 14 * Open, 8, Soul, .05f + .08f * Breath + .18f * Open);
+    Glow(At(127, 146), 13 + 12 * Wake, 14 + 8 * Wake, Soul, .06f + .17f * Breath + .48f * Wake);
+    Glow(At(Gate, 217), 19 + 7 * Open, 24, Soul, .07f + .13f * Breath + .18f * Open);
+    Glow(At(Gate, 237), 30 + 14 * Open, 8, Soul, .05f + .08f * Breath + .18f * Open);
     if (Advanced)
     {
         // A brief, narrow glint across the ruby between the horns.
         const float Shine = FMath::Max(Wake, FMath::SmoothStep(.78f, 1.f, Breath));
-        const FVector Jewel = At(128, 43);
+        const FVector Jewel = At(128, 47);
         Glow(Jewel, 17, 16, Ruby, .06f + .25f * Shine);
         Glow(Jewel, 4 + 16 * Shine, 1.5f, FLinearColor(1.f, .55f, .20f), .48f * Shine);
     }
@@ -93,7 +93,7 @@ inline void DrawNighthallLight(FSurface& Light, FVector Head, FVector Up, float 
     {
         const float A = 4 * Phase + Side * 1.2f;
         const float Flicker = .5f + .32f * FMath::Sin(A) + .18f * FMath::Sin(3 * A);
-        const FVector Bowl = At((Advanced ? 127 : 124) + Side * (Advanced ? 47 : 44), 196);
+        const FVector Bowl = At(Gate + Side * 45, 194);
         Glow(Bowl + Y * 7, 18 + 9 * Wake, 22 + 12 * Wake, Soul, .06f + .15f * Flicker + .32f * Wake);
         // Wind travels up the flame. Keep the base fixed and soften both edges into the painted fire.
         const float Height = 18 + 7 * Flicker + 21 * Wake;
@@ -130,7 +130,7 @@ inline void DrawNighthallLight(FSurface& Light, FVector Head, FVector Up, float 
         const float Power = FMath::Square(FMath::Sin(PI * Travel));
         const auto Path = [&](float P)
         {
-            return FMath::Lerp(Bowl, At(128, 211), P) + Y * (32 * FMath::Sin(PI * P));
+            return FMath::Lerp(Bowl, At(Gate, 211), P) + Y * (32 * FMath::Sin(PI * P));
         };
         const float Front = FMath::Min(1.f, Travel * 1.6f);
         const float Back = FMath::Max(0.f, Travel * 1.6f - .6f);
@@ -150,12 +150,12 @@ inline void DrawNighthallLight(FSurface& Light, FVector Head, FVector Up, float 
     if (Open <= 0.f)
         return;
 
-    const FVector Origin = At(128, 211);
+    const FVector Origin = At(Gate, 211);
     const float Flash = Open * (1.f - FMath::SmoothStep(.34f, .62f, T));
     Glow(Origin, 38, 36, Soul, .28f * Open);
     Glow(Origin, 5 + 5 * Open, 35, Core, .55f * Open);
     Glow(Origin, 84, 4, Core, .77f * Flash);
-    Glow(At(128, 185), 5, 43, Soul, .53f * Flash);
+    Glow(At(Gate, 185), 5, 43, Soul, .53f * Flash);
 
     // Sweep a pair of spectral horns up the towers. A sharp leading edge trails a translucent veil.
     const float Life = FMath::Clamp((T - .23f) / .77f, 0.f, 1.f);

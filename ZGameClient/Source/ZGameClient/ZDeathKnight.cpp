@@ -34,10 +34,10 @@ bool FDeathKnightRules::Load(const FRow& Row)
     Refund = Seconds(TEXT("refund"));
     FearTicks = Seconds(TEXT("fearDuration"));
     FearCD = Seconds(TEXT("fearCooldown"));
-    FearChance = R.GetNumberField(TEXT("fearChance")) / 100.;
-    DarkAura = R.GetNumberField(TEXT("aura")) / 100.;
-    Heal = R.GetNumberField(TEXT("heal")) / 100.;
-    Attack = R.GetNumberField(TEXT("attack")) / 100.;
+    FearChance = FFixed(R.GetNumberField(TEXT("fearChance"))) / 100;
+    DarkAura = FFixed(R.GetNumberField(TEXT("aura"))) / 100;
+    Heal = FFixed(R.GetNumberField(TEXT("heal"))) / 100;
+    Attack = FFixed(R.GetNumberField(TEXT("attack"))) / 100;
     PactTicks = Seconds(TEXT("pactDuration"));
     PactCD = Seconds(TEXT("pactCooldown"));
     ReleaseTicks = FMath::DivideAndRoundUp(R.GetIntegerField(TEXT("releaseMs")), BattleTime::Ms);
@@ -47,13 +47,19 @@ bool FDeathKnightRules::Load(const FRow& Row)
         PactTicks > 0 && PactCD > 0 && ReleaseTicks > 0 && CastTicks > ReleaseTicks;
 }
 
-float FBattle::EffectiveAttack(const FSoldier& U, const FAuras& Bonuses, bool Charged, int32 TargetJob) const
+FFixed FBattle::EffectiveAttack(const FSoldier& U, const FAuras& Bonuses, bool Charged, const FSoldier* Target) const
 {
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
-    const float Base = Spec.AttackPower(U.Stars(Card), Charged, TargetJob) * (1 + U.Oni.Stacks(Tick) * Spec.Oni.AttackBonus);
+    const FCard* Victim = Target ? &Cards[Target->Card] : nullptr;
+    // Use the form's movement type even during a temporary landing. Older tapes checked only job.
+    const bool Flying = Victim && Victim->Spec(Target->Form).Flying &&
+                        (ReplayRules != EReplayRules::Hand99Building56 && !LegacyReplay());
+    const FFixed Base = Spec.AttackPower(U.Stars(Card), Charged, Victim ? Victim->JobId : 0, Flying) *
+                        (1 + U.Oni.Stacks(Tick) * Spec.Oni.AttackBonus);
     // Garrisoned attacks belong to the soldier. The platform supplies health and armor.
-    const float EquipmentScale = PowerScale(U.Side, Race(U));
+    const FFixed EquipmentScale = PowerScale(U.Side, Race(U), Spec.Oni.Enabled()) +
+        (U.Gear.HelmUntil > Tick && U.Raised() ? Passive(U.Side, Equipment::EEffect::SoulHelm) / 100 : 0);
     // The sacrifice already contributed its effective attack. Do not scale that bonus by the aura twice.
     return (Base * EquipmentScale * Bonuses.AttackMultiplier() + U.Knight.Bonus(Tick)) * U.AttackMul(Tick);
 }
@@ -64,6 +70,8 @@ void FBattle::KnightTargets(const FSoldier& U, FAIAbility& Options) const
     // Pact targets one allied soldier, never a hostile unit or an entire hex.
     if (Options.Slot == R.Pact)
     {
+        if (U.HP >= MaxHP(U) || U.BlocksHeal(Tick))
+            return;
         for (int32 I : Tiles[U.Cell].Occupants)
             if (CanSacrifice(U, Army[I], Tick))
                 Options.Eligible.Add(I);
@@ -111,8 +119,6 @@ bool FBattle::TryKnightCast(FSoldier& U, const FAIOrder& Order)
 
     if (Slot == R.Pact)
     {
-        if (U.HP >= MaxHP(U) || U.BlocksHeal(Tick))
-            return false;
         FAIAbility Options{Slot, 0, 0, 0, false};
         KnightTargets(U, Options);
         const FSoldier* Best = nullptr;
@@ -140,13 +146,17 @@ bool FBattle::TryKnightCast(FSoldier& U, const FAIOrder& Order)
         const int32 Cell = Order.Target.Kind == EAITarget::None ? Options.Cells[0] : Order.Target.Cell;
         if (!Options.Cells.Contains(Cell))
             return false;
+        const int32 Cooldown = Slot == R.Army ? FMath::Max(1, R.ArmyCD -
+            BattleTime::FromSeconds(Passive(U.Side, Equipment::EEffect::NightBanner))) : R.FearCD;
+        if (BlockedByContract(U, Slot, Cooldown,
+                              Slot == R.Army ? S.ArmyReady : S.FearReady)) return false;
         S.Cell = Cell;
         if (Slot == R.Army)
         {
             for (auto& F : Fallen)
                 if (F.ReservedBy < 0 && Distance(Cell, F.Cell) <= 1)
                     F.ReservedBy = U.Serial;
-            S.ArmyReady = StartCooldown(U, Slot, R.ArmyCD);
+            S.ArmyReady = StartCooldown(U, Slot, Cooldown);
         }
         else
             S.FearReady = StartCooldown(U, Slot, R.FearCD);
@@ -165,7 +175,7 @@ void FBattle::ReleaseKnightCast(FSoldier& U)
     const auto& R = Cards[U.Card].Spec(U.Form).Knight;
     auto& S = U.Knight;
     if (U.SkillSlot == R.Army)
-        PendingArmies.Add({U.Serial, U.Side, U.Card, U.Form});
+        PendingArmies.Add({U.Serial, U.Side, U.Card, U.Form, S.Cell});
     else if (U.SkillSlot == R.Fear)
     {
         // Store the locked hex at release. A moving target does not drag the field with it.
@@ -187,7 +197,7 @@ void FBattle::ReleaseKnightCast(FSoldier& U)
             auto& T = Army[I];
             if (T.Serial != S.Victim || !CanSacrifice(U, T, Tick))
                 continue;
-            const float Attack = EffectiveAttack(T) * R.Attack;
+            const FFixed Attack = EffectiveAttack(T) * R.Attack;
             Heal(U, T.HP * R.Heal, false); // The pact draws its own transfer and healing pulse.
             S.Pacts.Add({Tick + R.PactTicks, Attack});
             T.Consumed = true;
@@ -229,7 +239,7 @@ void FBattle::GatherSouls(const FSoldier& Dead)
             const auto& R = Card.Spec(U.Form).Knight;
             if (!R.Enabled() || U.HP <= 0 || U.Stars(Card) < R.Souls)
                 continue;
-            if (U.Knight.ArmyReady > Tick)
+            if (U.Knight.ArmyReady > Tick && !U.CooldownWait(R.Army, U.Knight.ArmyReady - Tick))
                 U.Knight.ArmyReady = FMath::Max(Tick, U.Knight.ArmyReady - R.Refund);
             if (!Dead.Consumed || !SoulTrails.ContainsByPredicate([&](const FSoulTrail& L)
                 { return L.Pact && L.Receiver == U.Serial && L.StartMs == Tick * BattleTime::Ms; }))
@@ -242,34 +252,42 @@ void FBattle::GatherSouls(const FSoldier& Dead)
         Visit(Cell);
 }
 
+bool FBattle::RaiseSoldier(const FRaisedArmy& Cast, const FFallenUnit& F, FFixed Life)
+{
+    const int32 At = RaiseCell(Cast.Side, F);
+    if (At < 0) return false;
+    const auto& R = Cards[Cast.Card].Spec(Cast.Form).Knight;
+    const int32 Original = F.PossessedAt >= 0 ? 1 - F.Side : F.Side;
+    const int32 Stars = F.HandStars >= 0 ? F.HandStars : Cards[F.Card].BattleStars(Original, F.Form);
+    Place(Cast.Side, At, F.Card, INDEX_NONE, F.Form, Stars);
+    auto& T = Army.Last();
+    T.RaisedAt = Tick;
+    T.HP = MaxHP(T) * Life;
+    if (Cast.Form == EUnitForm::Advanced)
+        T.ShieldUntil = T.DeathWardUntil = Tick + R.Invulnerable;
+    else
+        T.ExpiresAt = Tick + R.Lifetime;
+    const int32 Duration = BattleTime::FromSeconds(Passive(Cast.Side, Equipment::EEffect::SoulHelm, 1));
+    if (Duration > 0) T.Gear.HelmUntil = Tick + Duration;
+    OnRevived(T);
+    T.RevealHealth(Tick);
+    return true;
+}
+
 void FBattle::SpawnArmies()
 {
     // Army can reallocate here. Each body is consumed only after a legal landing is found.
     for (const auto& Cast : PendingArmies)
     {
-        const auto& R = Cards[Cast.Card].Spec(Cast.Form).Knight;
-        Fallen.RemoveAll([&](FFallenUnit& F)
+        const int32 Raised = Fallen.RemoveAll([&](FFallenUnit& F)
         {
             if (F.ReservedBy != Cast.Caster)
                 return false;
             F.ReservedBy = INDEX_NONE;
-            const int32 At = RaiseCell(Cast.Side, F);
-            if (At < 0)
-                return false;
-            const int32 Original = F.PossessedAt >= 0 ? 1 - F.Side : F.Side;
-            const int32 Stars = F.HandStars >= 0 ? F.HandStars : Cards[F.Card].BattleStars(Original, F.Form);
-            Place(Cast.Side, At, F.Card, INDEX_NONE, F.Form, Stars);
-            auto& T = Army.Last();
-            T.AI.Revived = true;
-            T.RaisedAt = Tick;
-            T.HP = MaxHP(T);
-            if (Cast.Form == EUnitForm::Advanced)
-                T.ShieldUntil = T.DeathWardUntil = Tick + R.Invulnerable;
-            else
-                T.ExpiresAt = Tick + R.Lifetime;
-            T.RevealHealth(Tick);
-            return true;
+            return RaiseSoldier(Cast, F, 1);
         });
+        if (Raised && Tiles.IsValidIndex(Cast.Cell) && HasSet(Cast.Side, Equipment::UndeadCourt))
+            ArmyBanners.Add({Cast, Tick + ArmyBannerRules().Seconds * BattleTime::Hz});
     }
     PendingArmies.Reset();
 }
@@ -285,6 +303,7 @@ void FBattle::ExpireSummons()
         if (U.ExpiresAt >= 0 && Tick >= U.ExpiresAt)
         {
             // A raised angel can disappear in the middle of reserving a corpse.
+            ReleaseSoulReservations(U.Serial);
             for (auto& F : Fallen)
                 if (F.ReservedBy == U.Serial)
                     F.ReservedBy = INDEX_NONE;

@@ -33,7 +33,7 @@ inline void DrawObservatoryLight(FSurface& Light, FVector Head, FVector Up, floa
     // Follow the tilted brass ellipse, dimming the comet on the far side of the jewel.
     const float Angle = 2 * PI * FMath::Frac(Time / 3.6f + Cell * .381966f);
     const float Breath = .5f - .5f * FMath::Cos(Angle);
-    const FVector Core = At(127.5, 41);
+    const FVector Core = At(132, 43);
     Glow(Core, 21 + 7 * Breath, Azure, .12f + .39f * Breath);
     Star(Core, 8 + 12 * Breath, Ice, .18f + .61f * Breath);
     const int32 Trail = Mobile ? 3 : 7;
@@ -41,7 +41,7 @@ inline void DrawObservatoryLight(FSurface& Light, FVector Head, FVector Up, floa
     {
         const float T = float(I) / (Trail + 1), A = Angle - T * .82f;
         const float C = FMath::Cos(A), S = FMath::Sin(A);
-        const FVector P = At(127 + 40 * C + 3 * S, 42.5 - 13 * C + 10 * S);
+        const FVector P = At(132 + 39 * C + 3 * S, 46 - 10 * C + 13 * S);
         const float Near = .25f + .75f * FMath::SmoothStep(-.65f, .35f, S);
         Glow(P, I ? 6 - 3 * T : 12, Gold, Near * (I ? .53f * (1 - T) : .88f));
         if (!I)
@@ -60,17 +60,17 @@ inline void DrawObservatoryLight(FSurface& Light, FVector Head, FVector Up, floa
     Star(Core, 32 * Flash, Ice, Flash);
     const float Sweep = Pulse(75, 235, 390);
     const float T = FMath::SmoothStep(75.f, 388.f, float(AgeMs));
-    const FVector Ray = At(127 - 13 * T, 62 + 104 * T);
+    const FVector Ray = At(132 - 13 * T, 62 + 99 * T);
     Glow(Ray, 18, Azure, .72f * Sweep);
     Star(Ray, 13, Ice, Sweep);
     for (int32 Side : {-1, 1})
     {
-        const FVector Gem = At(127 + Side * 59, 90);
+        const FVector Gem = At(129 + Side * 52, 60);
         Glow(Gem, 12, Azure, .64f * Sweep);
         Star(Gem, 8 * Sweep, Ice, .9f * Sweep);
     }
     const float Crest = Pulse(275, 387, FMarchPose::SpawnDurationMs);
-    Glow(At(114, 166), 22, Gold, .66f * Crest);
-    Star(At(114, 166), 22 * Crest, FLinearColor(1, .94f, .56f), Crest);
+    Glow(At(119, 161), 22, Gold, .66f * Crest);
+    Star(At(119, 161), 22 * Crest, FLinearColor(1, .94f, .56f), Crest);
 }
 }

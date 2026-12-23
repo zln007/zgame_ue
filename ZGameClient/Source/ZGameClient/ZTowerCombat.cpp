@@ -30,7 +30,7 @@ FLaserCycle CycleAt(const FBattle& G, int32 Cell)
 struct FSiteShot
 {
     int32 From, To, Delay;
-    float Power;
+    FFixed Power;
     EDamageKind Kind;
 };
 using FSiteShots = TArray<FSiteShot, TInlineAllocator<8>>;
@@ -42,14 +42,14 @@ bool GrantsSoul(const FSoldier& Unit)
 
 bool Cleansable(const FSoldier& Unit, int32 Tick)
 {
-    return Unit.Infection.Active(Tick) || Unit.Sealed(Tick) || Unit.Bats.Active(Tick) || Unit.Fear.Active(Tick);
+    return Unit.Infection.Active(Tick) || Unit.Sealed(Tick) || Unit.Gear.Contract(Tick) || Unit.Bats.Active(Tick) || Unit.Fear.Active(Tick);
 }
 
 // Follow removable debuffs in buff.xlsx priority order. Do not erase unrelated statuses.
 void CleanseOne(FSoldier& U, int32 Tick)
 {
     if (U.Infection.Active(Tick)) U.Infection = {};
-    else if (U.Sealed(Tick)) U.ClearSeal();
+    else if (U.Sealed(Tick) || U.Gear.Contract(Tick)) U.ClearSeal();
     else if (U.Bats.Active(Tick)) U.Bats = {};
     else if (U.Fear.Active(Tick)) U.Fear = {};
 }
@@ -76,7 +76,11 @@ bool FTowerStats::Load(const FRow& Row)
             if (!Data->TryGetArrayField(Name, List)) return 0;
             if (List->Num() > int32(UE_ARRAY_COUNT(Values))) return -1;
             for (int32 Index = 0; Index < List->Num(); ++Index)
-                if (!(*List)[Index]->TryGetNumber(Values[Index]) || !FMath::IsFinite(Values[Index])) return -1;
+            {
+                double Number;
+                if (!(*List)[Index]->TryGetNumber(Number) || !FMath::IsFinite(Number)) return -1;
+                Values[Index] = Number;
+            }
             return List->Num();
         };
         const int32 N = Read(TEXT("params"), A.Param), B = Read(TEXT("buffParams"), A.Buff);
@@ -166,9 +170,8 @@ bool FBattle::LaserCovers(int32 Source, int32 Cell) const
 
 int32 FBattle::TowerAuraRadius(const FTile& Tile) const
 {
-    if (Tile.Site != ESite::Tower || Tile.Garrisoned() || Tile.HP <= 0) return INDEX_NONE;
-    const auto& Trait = TowerStats[Tile.Tower].Trait;
-    return Trait.Id == 3003 || Trait.Id == 3060 ? int32(Trait.Param[0]) : INDEX_NONE;
+    if (Tile.Site != ESite::Tower || Tile.Garrisoned() || Tile.HP <= 0 || TowerBuilding(Tile)) return INDEX_NONE;
+    return TowerStats[Tile.Tower].AuraRadius();
 }
 
 FBattle::FAuras FBattle::TowerAuras(const FSoldier& Unit) const
@@ -178,7 +181,7 @@ FBattle::FAuras FBattle::TowerAuras(const FSoldier& Unit) const
     for (int32 I = 0; I < Tiles.Num(); ++I)
     {
         const auto& T = Tiles[I];
-        if (T.Site != ESite::Tower || T.Garrisoned() || T.HP <= 0) continue;
+        if (T.Site != ESite::Tower || T.Garrisoned() || T.HP <= 0 || TowerBuilding(T)) continue;
         const auto& Stats = TowerStats[T.Tower];
         if (T.Side != Unit.Side)
         {
@@ -186,16 +189,16 @@ FBattle::FAuras FBattle::TowerAuras(const FSoldier& Unit) const
             // Enemy auras follow occupied cells, never the next reserved step.
             const auto* Gravity = Stats.Skill(3070);
             if (Gravity && Distance(I, Unit.Cell) <= Gravity->Param[0])
-                Bonus.Gravity = FMath::Max(Bonus.Gravity, Gravity->Param[1] * .01f);
+                Bonus.Gravity = FMath::Max(Bonus.Gravity, Gravity->Param[1] / 100);
             const auto* Wail = Stats.Skill(3069);
-            if (Wail && Distance(I, Unit.Cell) <= Wail->Param[0] && Wail->Buff[0] * .01f > Bonus.BellFear.Chance)
-                Bonus.BellFear = {INDEX_NONE, Wail->Buff[0] * .01f, T.Side, INDEX_NONE, Unit.Fear.MissedAt};
+            if (Wail && Distance(I, Unit.Cell) <= Wail->Param[0] && Wail->Buff[0] / 100 > Bonus.BellFear.Chance)
+                Bonus.BellFear = {INDEX_NONE, Wail->Buff[0] / 100, T.Side, INDEX_NONE, Unit.Fear.MissedAt};
             continue;
         }
         const int32 Radius = TowerAuraRadius(T);
         if (Radius < 0 || Distance(I, Unit.Cell) > Radius) continue;
         const auto& Trait = Stats.Trait;
-        const float Value = Trait.Param[1] * .01f;
+        const FFixed Value = Trait.Param[1] / 100;
         if (Trait.Id == 3003 && AttackKind(Unit) == EDamageKind::Magic)
             Bonus.MagicAttack = FMath::Max(Bonus.MagicAttack, Value);
         if (Trait.Id == 3060 && !Unit.OnTower() && !Unit.Oni.Clone())
@@ -210,7 +213,7 @@ void FBattle::GatherTowerSouls(const FSoldier& FallenUnit)
     for (int32 I = 0; I < Tiles.Num(); ++I)
     {
         auto& T = Tiles[I];
-        if (T.Site != ESite::Tower || T.HP <= 0) continue;
+        if (T.Site != ESite::Tower || T.HP <= 0 || TowerBuilding(T)) continue;
         const auto& Trait = TowerStats[T.Tower].Trait;
         const auto& Row = Towers[T.Tower];
         if (Trait.Id != 3065 || T.TowerState.Souls >= Trait.Param[0] ||
@@ -254,7 +257,7 @@ struct FTowerCombat
     FSiteShots& Shots;
     const int32 Now, Id, Side, Range;
     const bool Ground;
-    const float Attack;
+    const FFixed Attack;
 
     FTowerCombat(FBattle& Game, int32 At, FSiteShots& Out)
         : G(Game), Cell(At), Site(G.Tiles[Cell]), Row(G.Towers[Site.Tower]), Stats(G.TowerStats[Site.Tower]),
@@ -285,10 +288,10 @@ struct FTowerCombat
         return Event.FlightMs();
     }
 
-    float Damage(int32 Index, float Power, EDamageKind Kind, int32 Delay, int32 Skill, bool Execute = false,
-                 float ArmorScale = 1.f, bool Critical = false) const
+    FStrikeResult Damage(int32 Index, FFixed Power, EDamageKind Kind, int32 Delay, int32 Skill, bool Execute = false,
+                 FFixed ArmorScale = 1, bool Critical = false) const
     {
-        return G.Strike(Index, Power, Kind == EDamageKind::Magic ? .8f : ArmorScale, nullptr, Critical, Cell,
+        return G.Strike(Index, Power, Kind == EDamageKind::Magic ? FFixed::Percent(80) : ArmorScale, nullptr, Critical, Cell,
                         Execute, nullptr, EMageHit::None, Kind, Delay, Skill);
     }
 
@@ -312,7 +315,7 @@ struct FTowerCombat
         if (Cycle.Phase != ETowerPhase::Firing || Cycle.Elapsed % BattleTime::Hz != 0) return;
         const int32 End = G.LaserEndCell(Cell);
         Cue(3024, End);
-        const float Power = Attack * Stats.Skill(3024)->Param[1];
+        const FFixed Power = Attack * Stats.Skill(3024)->Param[1];
         const int32 Step = (End > Cell ? 1 : -1) * (G.Horizontal ? 1 : G.Cols);
         for (int32 At = Cell + Step; G.LaserCovers(Cell, At); At += Step)
         {
@@ -326,7 +329,7 @@ struct FTowerCombat
         }
     }
 
-    void OnHit(FSoldier& U, int32 Delay) const
+    void OnHit(FSoldier& U, bool Revived) const
     {
         auto& D = U.TowerDebuffs;
         for (const auto& A : Stats.Skills)
@@ -336,22 +339,22 @@ struct FTowerCombat
             {
                 auto& Souls = Site.TowerState.Souls;
                 Souls = FMath::Min(int32(Stats.Trait.Param[0]), Souls + int32(P[0]));
-                Site.HP = FMath::Min(Site.MaxHP, Site.HP + Site.MaxHP * P[1] * .01f);
+                Site.HP = FMath::Min(Site.MaxHP, Site.HP + Site.MaxHP * P[1] / 100);
             }
-            if (U.HP <= 0 || U.RevivedMs == Now * BattleTime::Ms + Delay) continue;
+            if (U.HP <= 0 || Revived) continue;
             if (A.Id == 3011)
             {
                 D.SlowUntil = Now + A.Ticks(1);
-                D.SlowMul = 1 - P[0] * .01f;
+                D.SlowMul = 1 - P[0] / 100;
             }
             if (A.Id == 3033)
-                U.Curse = {Now, Now + A.Ticks(1), P[0] * .01f};
+                U.Curse = {Now, Now + A.Ticks(1), P[0] / 100};
         }
     }
 
     void Shoot(TConstArrayView<int32> Hostiles) const
     {
-        if ((Site.Cooldown -= BattleTime::Seconds) > .0001f) return;
+        if ((Site.Cooldown -= BattleTime::FixedStep) > 0) return;
         EDamageKind Kind = EDamageKind::NonPhysical;
         for (const auto& Type : Row->GetArrayField(TEXT("damageTypes")))
         {
@@ -367,36 +370,37 @@ struct FTowerCombat
         auto Covers = [&](int32 At) { return Splash > 0 && G.Distance(At, Target.Cell) < Splash; };
         const auto* Pierce = Stats.Skill(3063);
         const auto& Trait = Stats.Trait;
-        const float Chance = Row->GetNumberField(TEXT("crit")) * .01f;
-        const bool Critical = Chance > 0 && Target.Index >= 0 && G.Random.FRand() < Chance;
+        const FFixed Chance = FFixed(Row->GetNumberField(TEXT("crit"))) / 100;
+        const bool Critical = Chance > 0 && Target.Index >= 0 && BattleRandom::Roll(G.Random, Chance);
         for (int32 J = 0; J < G.Army.Num(); ++J)
         {
             auto& U = G.Army[J];
             if ((J != Target.Index && !Covers(U.Cell)) || !CanHit(U, Physical)) continue;
-            float Power = Attack * (Critical ? 1.5f : 1.f);
+            FFixed Power = Attack * (Critical ? FFixed::Percent(150) : 1);
             if (Trait.Id == 3001 && G.Cards[U.Card].JobId == Row->GetIntegerField(TEXT("bonusJob")))
                 Power *= Row->GetNumberField(TEXT("bonusMul"));
             if (Pierce && G.Cards[U.Card].JobId == Pierce->TargetJob)
-                Power *= 1 + Pierce->Param[1] * .01f;
-            if (Damage(J, Power, Kind, Delay, 0, false, Pierce ? 1 - Pierce->Param[0] * .01f : 1.f, Critical) > 0)
-                OnHit(U, Delay);
+                Power *= 1 + Pierce->Param[1] / 100;
+            const auto Result = Damage(J, Power, Kind, Delay, 0, false, Pierce ? 1 - Pierce->Param[0] / 100 : 1, Critical);
+            if (Result.Amount > 0)
+                OnHit(U, Result.Revived);
         }
         for (int32 Other : Hostiles)
             if (Other == Target.Cell || Covers(Other))
                 Shots.Add({Cell, Other, Delay, Attack, Kind});
-        Site.Cooldown = 1. / Row->GetNumberField(TEXT("atkSpeed"));
+        Site.Cooldown = FFixed(1) / Row->GetNumberField(TEXT("atkSpeed"));
     }
 
     bool Support(const FTowerAbility& A) const
     {
         const bool Shield = A.Id == 3061;
         int32 Best = INDEX_NONE;
-        float Lowest = MAX_flt;
+        FFixed Lowest = FFixed::FromRaw(FFixed::Limit);
         for (int32 I = 0; I < G.Army.Num(); ++I)
         {
             const auto& U = G.Army[I];
             if (U.Side != Side || U.HP <= 0 || U.OnTower() || G.Distance(Cell, U.Cell) > Range) continue;
-            const float Ratio = U.HP / G.MaxHP(U);
+            const FFixed Ratio = U.HP / G.MaxHP(U);
             if (Shield ? U.Ward.Active(Now) :
                 ((Ratio >= 1 || U.BlocksHeal(Now)) && !Cleansable(U, Now))) continue;
             if (Ratio < Lowest)
@@ -407,7 +411,7 @@ struct FTowerCombat
         }
         if (Best < 0) return false;
         auto& Chosen = G.Army[Best];
-        const float Amount = Attack * A.Param[0];
+        const FFixed Amount = Attack * A.Param[0];
         Cue(A.Id, Chosen.Cell, Shield ? Best : INDEX_NONE);
         if (Shield)
             Chosen.Ward = {Amount, Amount, Now + A.Ticks(1)};
@@ -494,7 +498,7 @@ struct FTowerCombat
             }
             const int32 Rank = G.Cards[G.Army[Pick.Index].Card].Rank;
             // The Fortune card guarantees soldier skills only, never a tower execution.
-            const bool Execute = (Rank == 1 || Rank == 2) && (!Snipe || G.Random.FRand() < P[1] * .01f);
+            const bool Execute = (Rank == 1 || Rank == 2) && (!Snipe || BattleRandom::Roll(G.Random, P[1] / 100));
             Damage(Pick.Index, Attack * P[0], Snipe ? EDamageKind::Physical : EDamageKind::Magic,
                    Cue(A.Id, Pick.Cell, Pick.Index), A.Id, Execute);
             return true;
@@ -523,7 +527,7 @@ struct FTowerCombat
             for (int32 N = 0; N < int32(P[0]); ++N)
             {
                 // Each submunition independently picks an in-bounds hex; repeats and misses are legal.
-                const int32 Pick = G.Random.RandRange(0, Ring.Num());
+                const int32 Pick = BattleRandom::Range(G.Random, 0, Ring.Num());
                 const int32 At = Pick == Ring.Num() ? Center : Ring[Pick];
                 const int32 Delay = Cue(A.Id, At);
                 for (int32 J : G.Tiles[At].Occupants)
@@ -535,7 +539,7 @@ struct FTowerCombat
         case 3034:
             Cue(A.Id, Center, Best);
             Target.TowerDebuffs.FrogUntil = Now + A.Ticks(0);
-            Target.TowerDebuffs.FrogMove = 1 - P[2] * .01f;
+            Target.TowerDebuffs.FrogMove = 1 - P[2] / 100;
             Target.InterruptCharge();
             return true;
         case 3064:
@@ -570,8 +574,8 @@ struct FTowerCombat
                 D.AgeEnds.RemoveAll([&](int32 End) { return End <= Now; });
                 D.AgeEnds.Add(Now + A.Ticks(1));
                 D.AgeUntil = FMath::Max(D.AgeUntil, D.AgeEnds.Last());
-                D.AgeMul = 1 - A.Buff[0] * .01f;
-                D.AgeAttackMul = 1 - A.Buff[1] * .01f;
+                D.AgeMul = 1 - A.Buff[0] / 100;
+                D.AgeAttackMul = 1 - A.Buff[1] / 100;
                 U.HP = FMath::Min(U.HP, G.MaxHP(U));
                 U.RevealHealth(Now);
                 break;
@@ -600,6 +604,7 @@ struct FTowerCombat
 
 void FBattle::TickBuildings()
 {
+    // Placement makes a tower a target immediately. Only its outgoing attacks wait for completion.
     TArray<int32, TInlineAllocator<4>> TowerCells[2];
     for (int32 I = 0; I < Tiles.Num(); ++I)
     {
@@ -612,7 +617,7 @@ void FBattle::TickBuildings()
     {
         auto& T = Tiles[I];
         if (T.Site == ESite::Empty) continue;
-        if (T.Income && ++T.Timer >= FTile::IncomeTicks)
+        if (T.Income && (T.Timer += 1) >= FTile::IncomeTicks)
         {
             const bool DoubleMine = HandMode && T.Site == ESite::Mine && Tick < Hands[T.Side].GoldRushEnd;
             T.PaidTick = Tick;
@@ -620,12 +625,12 @@ void FBattle::TickBuildings()
             T.Timer = 0;
         }
         if (T.Site == ESite::Camp) Spawn(I);
-        if (T.Site == ESite::Tower && T.HP > 0 && !T.Garrisoned())
+        if (T.Site == ESite::Tower && T.HP > 0 && !T.Garrisoned() && !TowerBuilding(T))
             FTowerCombat(*this, I, Shots).Run(TowerCells[1 - T.Side]);
-        if (T.Site != ESite::Castle || (T.Cooldown -= BattleTime::Seconds) > .0001f) continue;
+        if (T.Site != ESite::Castle || (T.Cooldown -= BattleTime::FixedStep) > 0) continue;
         // Castles keep their original nearest-soldier targeting and tie break.
         const auto Row = Data->GetObjectField(TEXT("castle"));
-        float Range = Row->GetNumberField(TEXT("range"));
+        FFixed Range = Row->GetNumberField(TEXT("range"));
         int32 Enemy = INDEX_NONE;
         for (int32 J = 0; J < Army.Num(); ++J)
         {
@@ -640,7 +645,7 @@ void FBattle::TickBuildings()
             }
         }
         if (Enemy < 0) continue;
-        Strike(Enemy, Row->GetNumberField(TEXT("atk")), 1.f, nullptr, false, I, false, nullptr,
+        Strike(Enemy, Row->GetNumberField(TEXT("atk")), 1, nullptr, false, I, false, nullptr,
                EMageHit::None, EDamageKind::Physical);
         T.Cooldown = Row->GetNumberField(TEXT("interval"));
     }

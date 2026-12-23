@@ -8,15 +8,17 @@ void FPaint::Tactics()
     auto& Lib = UI.Library;
     const auto& Book = G.AI;
     const float Kx = W / 1334.f;
-    const L Inks[] = {RGB(0xffc45b),RGB(0xc5a2ff),RGB(0x78bdff),RGB(0xff8b76),RGB(0x8ce698)};
+    const L Inks[] = {RGB(0xffdc63),RGB(0xe5b4ff),RGB(0x9ee6ff),RGB(0xffb498),RGB(0xacf580)};
     const TCHAR* Labels[] = {TEXT("触发"),TEXT("修饰"),TEXT("条件"),TEXT("目标"),TEXT("行为")};
     auto Label = [&](const FString& V, float X, float Y, float Width, float Size = 17, L Ink = Paper)
     {
-        Text(V, X*Kx, Y*Kx, Size*Kx, Ink, Width*Kx);
+        const bool Heading = Size>=19 && (Ink==Gold || Ink==Hall::Cream || Ink==Paper);
+        Text(V,X*Kx,Y*Kx,Size*Kx,Ink,Width*Kx,Heading,{1,1},1.5f*Kx);
     };
     auto Plate = [&](float X, float Y, float Width, float Height, L Fill, L Border)
     {
-        Frame(X*Kx, Y*Kx, Width*Kx, Height*Kx, Fill, Border, 7);
+        if (Height>400) Board(X*Kx,Y*Kx,Width*Kx,Height*Kx);
+        else Frame(X*Kx,Y*Kx,Width*Kx,Height*Kx,Fill,Border,7);
     };
     auto Tap = [&](float X, float Y, float Width, float Height, E Op, int32 Value)
     {
@@ -29,7 +31,8 @@ void FPaint::Tactics()
         Button(V,X*Kx,Y*Kx,Width*Kx,Height*Kx,A::EditAI,int32(Op),Active,FMath::RoundToInt(16*Kx),Bright);
         if (H.Hits.Num() > Before) H.Hits.Last().InlineLink = Value;
     };
-    Gradient(0,0,W,B,RGB(0x221d38),RGB(0x0e0b19));
+    HallScene(70*Kx);
+    Plank(0,674*Kx,W,B-674*Kx);
     if (UI.TowerKind)
     {
         const auto* Route = G.TowerRoutes.FindByPredicate([&](const FTowerRoute& R) { return R.Kind == UI.TowerKind; });
@@ -53,7 +56,8 @@ void FPaint::Tactics()
         if (Selected && !Selected->Params.IsEmpty())
         {
             const auto& Values = Selected->Params[0].Options;
-            const int32 Columns = Values.Num() == 4 ? 2 : 3;
+            // A fourth row would overlap the fallback targeting hint.
+            const int32 Columns = Values.Num() == 4 ? 2 : Values.Num() > 9 ? 5 : 3;
             const float Step = 378.f / Columns;
             for (int32 I = 0; I < Values.Num(); ++I)
             {
@@ -80,14 +84,14 @@ void FPaint::Tactics()
         }
         Label(TEXT("没有符合条件的目标时，按当前等级的默认目标攻击"), 228, 619, 380, 15, Dim);
 
-        Plate(450, 82, 860, 570, Panel, Edge);
+        Board(450*Kx,82*Kx,860*Kx,570*Kx,true);
         float Top = 99;
         for (const auto& Section : UI.Sections(Book))
         {
-            Art(TEXT("textures/ui_ai/ic_tgt"), 474*Kx, Top*Kx, 26*Kx, 26*Kx);
+            Art(TEXT("common/lobby/target"), 474*Kx, Top*Kx, 26*Kx, 26*Kx);
             const FString Heading = Table.Groups.FindRef(Section.Group);
-            Label(Heading, 567, Top + 13, 127, 18, Gold);
-            Box(644*Kx, (Top+13)*Kx, 639*Kx, Kx, Edge);
+            Label(Heading,567,Top+13,127,18,Hall::Brown);
+            Box(644*Kx,(Top+13)*Kx,639*Kx,Kx,RGB(0xc49150));
             Top += 40;
             for (int32 I = 0; I < Section.Ids.Num(); ++I)
             {
@@ -97,22 +101,20 @@ void FPaint::Tactics()
             }
             Top += 62 * FMath::DivideAndRoundUp(Section.Ids.Num(), 3) + 14;
         }
-        Label(TEXT("只攻击射程内的敌兵和敌方防御塔"), 228, 694, 396, 17, Dim);
-        Btn(TEXT("恢复默认"), 891, 670, 172, 52, E::Default);
+        Label(TEXT("只攻击射程内的敌兵和敌方防御塔"),228,712,396,17,Hall::Cream);
+        Btn(TEXT("恢复默认"), 891, 686, 172, 52, E::Default);
         if (Ready)
-            Btn(TEXT("保存并应用"), 1080, 670, 230, 52, E::Equip, 0, false, true);
+            Btn(TEXT("保存并应用"), 1080, 686, 230, 52, E::Equip, 0, false, true);
         else
         {
-            Plate(1080, 670, 230, 52, Deep, Edge);
-            Label(Selected ? TEXT("请选择参数") : TEXT("请选择目标"), 1195, 696, 215, 17, Dim);
+            Plate(1080, 686, 230, 52, Deep, Edge);
+            Label(Selected ? TEXT("请选择参数") : TEXT("请选择目标"), 1195, 712, 215, 17, Dim);
         }
         return;
     }
     const auto& CardInfo = G.Cards[H.Inspect];
     if (UI.Sandbox)
     {
-        Box(0,0,W,73*Kx,Deep);
-        Box(0,72*Kx,W,Kx,Edge);
         Btn(TEXT("返回编排"),18,14,102,44,E::Back);
         Label(TEXT("沙盘模拟"),205,35,150,24,Gold);
         Label(CardInfo.Name + TEXT("   /   ") + CardInfo.Job,382,36,206,18);
@@ -125,7 +127,7 @@ void FPaint::Tactics()
         Btn(UI.Paused ? TEXT("继续") : TEXT("暂停"),958,14,108,44,E::Pause);
         Btn(TEXT("单步"),1078,14,108,44,E::Next);
         Btn(TEXT("重来"),1198,14,112,44,E::Restart,0,true);
-        Plate(18,91,890,636,Deep,Edge);
+        Board(18*Kx,91*Kx,890*Kx,636*Kx);
         const float Step = FMath::Min(820.f/(Sim.Cols+.5f), 560.f/(Sim.Rows*.78f));
         const float Dy = Step*.78f;
         auto Center = [&](int32 At)
@@ -151,7 +153,7 @@ void FPaint::Tactics()
         {
             auto Q = Center(V.Cell);
             if (V.Next >= 0)
-                Q = FMath::Lerp(Q,Center(V.Next),V.Progress);
+                Q = FMath::Lerp(Q,Center(V.Next),float(V.Progress));
             const bool Focused = V.Serial == UI.Focus;
             const float Radius = Step * (Focused ? .205f : .166f);
             Q.X += (V.Side ? 1 : -1)*Step*.21f;
@@ -161,7 +163,7 @@ void FPaint::Tactics()
             Box((Q.X-Radius)*Kx,(Q.Y-Radius)*Kx,2*Radius*Kx,2*Radius*Kx,Ink,Radius*Kx);
             Label(Info.Name.Replace(TEXT("沙盘"),TEXT("")).Left(1),Q.X,Q.Y,Radius*1.7f,Radius*1.25f,Deep);
             Box((Q.X-Radius)*Kx,(Q.Y+Radius+2)*Kx,Radius*2*Kx,3*Kx,Deep);
-            Box((Q.X-Radius)*Kx,(Q.Y+Radius+2)*Kx,Radius*2*Kx*FMath::Clamp(V.HP/Sim.MaxHP(V),0.f,1.f),3*Kx,Ink);
+            Box((Q.X-Radius)*Kx,(Q.Y+Radius+2)*Kx,Radius*2*Kx*FMath::Clamp(float(V.HP/Sim.MaxHP(V)),0.f,1.f),3*Kx,Ink);
         }
         Label(TEXT("我方     ·     金色为当前兵种     ·     敌方"),464,699,814,16,Dim);
         Plate(922,91,394,636,Panel,Edge);
@@ -170,7 +172,7 @@ void FPaint::Tactics()
             Btn(Cases[I]->AsObject()->GetStringField(TEXT("name")),935+185*(I%2),148+45*(I/2),178,39,E::Scenario,I,I==UI.Preset);
         Label(Scene->GetStringField(TEXT("tip")),1119,438,350,15,Dim);
         Label(!Hero ? TEXT("当前兵种阵亡") : Sim.Tick >= UI.Duration || Sim.Winner != -2 ? TEXT("模拟结束") :
-              FString::Printf(TEXT("%s    生命 %.0f"),*CardInfo.Name,Hero->HP),1119,480,350,18,Gold);
+              FString::Printf(TEXT("%s    生命 %.0f"),*CardInfo.Name,double(Hero->HP)),1119,480,350,18,Gold);
         for (int32 I = 0; I < UI.Matches.Num(); ++I)
         {
             const auto& R = UI.Draft.Rules[I];
@@ -183,10 +185,10 @@ void FPaint::Tactics()
     }
 
     // The editor uses a common 1334 x 750 canvas inside the safe game viewport.
-    const L Cream = RGB(0xffeac1), Muted = RGB(0xaba1bf), Rim = RGB(0x625576);
-    const L Fills[] = {RGB(0x51371d),RGB(0x402957),RGB(0x203959),RGB(0x522a2a),RGB(0x1e4334)};
-    const TCHAR* Icons[] = {TEXT("textures/ui_ai/ic_trig"),TEXT("textures/ui_ai/ic_dec"),TEXT("textures/ui_ai/ic_cond"),
-                           TEXT("textures/ui_ai/ic_tgt"),TEXT("textures/ui_ai/ic_act")};
+    const L Cream = Hall::Cream, Muted = RGB(0xbad4e4), Rim = RGB(0x6086a5);
+    const L Fills[] = {RGB(0xa05715),RGB(0x8036b5),RGB(0x185d9e),RGB(0xb53922),RGB(0x2a792d)};
+    const TCHAR* Icons[] = {TEXT("common/lobby/trigger"),TEXT("common/lobby/modifier"),TEXT("common/lobby/condition"),
+                           TEXT("common/lobby/target"),TEXT("common/lobby/action")};
     const auto& Rules = UI.Draft.Rules;
     const auto& Table = Book.Table(UI.Block);
     const int32 Category = int32(UI.Block);
@@ -200,8 +202,10 @@ void FPaint::Tactics()
     };
     auto Surface = [&](float X,float Y,float Width,float Height,L Border,L Top,L Bottom,float Radius=5.f,float Stroke=1.f)
     {
+        Fill(X-1,Y,Width+2,Height+2,Hall::Ink,Radius+1);
         Fill(X,Y,Width,Height,Border,Radius);
-        Gradient((X+Stroke)*Kx,(Y+Stroke)*Kx,(Width-2*Stroke)*Kx,(Height-2*Stroke)*Kx,Top,Bottom,(Radius-Stroke)*Kx);
+        Gradient((X+Stroke)*Kx,(Y+Stroke)*Kx,(Width-2*Stroke)*Kx,(Height-2*Stroke)*Kx,Top,Bottom,FMath::Max(0.f,Radius-Stroke)*Kx);
+        if (Height>24) Fill(X+Radius,Y+Stroke,Width-2*Radius,1,RGB(0xfff1cd,.32f));
     };
     auto Line = [&](float X,float Y,float X2,float Y2,L Ink,float Thickness=1.6f)
     {
@@ -220,16 +224,15 @@ void FPaint::Tactics()
     };
     auto Question = [&](float X,float Y,int32 Topic,float D=22)
     {
-        Fill(X-D/2,Y-D/2,D,D,RGB(0xae916b),D*.5);
-        Fill(X-D/2+1,Y-D/2+1,D-2,D-2,RGB(0x261f36),D*.5);
+        Fill(X-D/2,Y-D/2,D,D,RGB(0xedaa40),D*.5);
+        Fill(X-D/2+1,Y-D/2+1,D-2,D-2,Hall::Navy,D*.5);
         Label(TEXT("?"),X,Y,D,D*.72,Cream);
         Tap(X-D/2-4,Y-D/2-4,D+8,D+8,E::Help,Topic);
     };
     auto Metal = [&](float X,float Y,float Width,float Height,bool Emphasis=false)
     {
         const bool Hover = !Mobile && FBox2D({X,Y},{X+Width,Y+Height}).IsInside(H.Pointer/Kx);
-        Surface(X,Y,Width,Height,Emphasis ? RGB(0xb79461) : Hover ? Dim : Rim,
-                Hover ? RGB(0x514663) : RGB(0x423959), RGB(0x272139));
+        Cap(X*Kx,Y*Kx,Width*Kx,Height*Kx,Emphasis ? EFinish::Selected : EFinish::Blue,Hover);
     };
     auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     auto Length = [&](const FString& Value,float Size)
@@ -238,8 +241,7 @@ void FPaint::Tactics()
     };
     const FString& Title = UI.Name;
     // Header and footer remain outside both scroll regions.
-    Gradient(0,0,W,70*Kx,RGB(0x352d48),RGB(0x1b172b));
-    Fill(0,69,1334,1.4,RGB(0xb08c52));
+
     Metal(19,14,45,42);
     Line(34,35,48,35,Cream,3); Line(33,35,40,28,Cream,3); Line(33,35,40,42,Cream,3);
     Tap(19,14,45,42,E::Back,0);
@@ -257,22 +259,21 @@ void FPaint::Tactics()
         Fill(X-(Sign<0 ? 80 : 0),35,80,1,RGB(0x836a51));
         Line(X-3,35,X,32,Gold); Line(X,32,X+3,35,Gold); Line(X+3,35,X,38,Gold); Line(X,38,X-3,35,Gold);
     }
-    Pic(FString::Printf(TEXT("card_hd/icons/career_%d"), CardInfo.JobId),1042,16,37);
+    Pic(Hall::Job(CardInfo.JobId),1042,16,37);
     const auto Form = CardInfo.LobbyForm(H.InspectForm);
     Label(CardInfo.DisplayName(Form),1120,26,83,17,Gold);
     StarRow(CardInfo,CardInfo.Advanced,1120*Kx,47*Kx,14*Kx);
     Fill(1169,16,1,38,Rim);
     Metal(1187,14,128,42,true);
-    Pic(TEXT("card_hd/icons/cards"),1198,23,24);
+    Pic(TEXT("common/lobby/stack"),1198,23,24);
     Label(TEXT("载入模板"),1267,35,81,16,Cream);
     Tap(1187,14,128,42,E::Library,0);
-    Gradient(0,674*Kx,W,B-674*Kx,RGB(0x2b243f),RGB(0x181526));
-    Fill(0,674,1334,1.4,RGB(0xb08c52));
+
     for (int J=0;J<2;++J)
     {
         const float X = 19 + 103*J;
         const bool On = J ? !UI.Redo.IsEmpty() : !UI.Undo.IsEmpty();
-        const L Color = On ? Paper : RGB(0x867b98);
+        const L Color = On ? Paper : RGB(0x94a5b5);
         Metal(X,692,90,40);
         const float Dir = J ? -1 : 1, Ax = X + 20 - Dir*6;
         Line(Ax,710,Ax+Dir*14,710,Color,2.2);
@@ -287,28 +288,22 @@ void FPaint::Tactics()
     {
         const bool SaveTemplate = Op == E::Save;
         const float X = SaveTemplate ? 945 : 1137;
-        Art(SaveTemplate ? TEXT("textures/ui_ai/btn_purple") : TEXT("textures/ui_ai/btn_teal"),X*Kx,688*Kx,178*Kx,49*Kx,false);
-        if (SaveTemplate)
-        {
-            Fill(X+28,703,14,15,Paper,1); Fill(X+30,705,10,11,RGB(0x62379c));
-            Fill(X+32,707,14,15,Paper,1); Fill(X+34,709,10,11,RGB(0x62379c));
-        }
-        else
-        {
-            Line(X+28,712,X+34,718,Paper,2.7); Line(X+34,718,X+46,705,Paper,2.7);
-        }
-        Label(SaveTemplate ? TEXT("保存为模板") : TEXT("保存并应用"),X+102,712,118,18,Paper);
+        Cap(X*Kx,688*Kx,178*Kx,49*Kx,SaveTemplate ? EFinish::Amber : EFinish::Green);
+        Pic(SaveTemplate ? TEXT("common/lobby/book") : TEXT("common/lobby/check"),X+17,696,32);
+        Text(SaveTemplate ? TEXT("保存为模板") : TEXT("保存并应用"),(X+102)*Kx,711*Kx,18*Kx,
+             SaveTemplate ? Hall::Brown : Cream,120*Kx,!SaveTemplate,{1,1},2*Kx);
         Tap(X,688,178,49,Op,SaveTemplate ? 0 : -1);
     }
     const float Left = 18, Right = 748, TopY = 84, BottomY = 660;
     for (float X : {Left,Right})
     {
         const float Width = X == Left ? 714 : 568;
-        Surface(X,TopY,Width,BottomY-TopY,Rim,RGB(0x272237),RGB(0x1c192b),7);
-        Gradient((X+1)*Kx,85*Kx,(Width-2)*Kx,54*Kx,RGB(0x362f4b),RGB(0x2b253e),5*Kx);
-        Fill(X+1,139,Width-2,1,Rim);
+        Board(X*Kx,TopY*Kx,Width*Kx,(BottomY-TopY)*Kx,X==Right);
+        if (X==Right)
+            Gradient((X+9)*Kx,93*Kx,(Width-18)*Kx,48*Kx,Hall::Lake,Hall::Navy,5*Kx);
+        Fill(X+12,139,Width-24,2,Hall::Brass);
     }
-    Pic(TEXT("card_hd/icons/property_3"),762,101,23);
+    Pic(TEXT("common/lobby/book"),761,99,27);
     Label(TEXT("指令库"),824,112,66,19,Cream);
     Label(TEXT("规则链"),91,112,66,19,Cream);
     for (int J=0;J<2;++J)

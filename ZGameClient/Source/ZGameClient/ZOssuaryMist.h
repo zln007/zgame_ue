@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ZBoardSurface.h"
+#include "ZGraveExit.h"
 
 namespace ZGame
 {
@@ -16,7 +17,7 @@ inline void DrawOssuaryMist(FSurface& Light, FSurface& Mist, const FAtlasRect& S
     const float Seed = Cell * .381966f;
     const float Cycle = Time / 4.8f + Seed;
     const float Breath = .5f + .5f * FMath::Sin(2 * PI * Cycle);
-    const float Mouth = Advanced ? 117.f : 112.f;
+    const auto Lip = FGraveExit::OssuaryLip(Advanced);
     const FLinearColor Sickly(.44f, 1.f, .045f), Pale(.78f, 1.f, .38f);
     const auto Glow = [&](FVector P, float W, float H, float Power)
     {
@@ -44,10 +45,10 @@ inline void DrawOssuaryMist(FSurface& Light, FSurface& Mist, const FAtlasRect& S
                   (Advanced ? .32f : .27f) * FMath::Square(FMath::Sin(PI * T)), Side < 0);
         }
     }
-    Glow(At(Mouth, 214), Advanced ? 41 : 34, 26, .07f + .11f * Breath);
-    Glow(At(Advanced ? 99 : 114, 238), 19, 8, .12f + .20f * Breath);
+    Glow(At(Lip.X, Lip.Y - 7), Advanced ? 39 : 31, 25, .06f + .09f * Breath);
+    Glow(Advanced ? At(102, 236) : At(114, 233), 16, 8, .12f + .20f * Breath);
     if (Advanced)
-        Glow(At(162, 236), 19, 9, .12f + .18f * (1.f - Breath));
+        Glow(At(163, 238), 16, 8, .12f + .18f * (1.f - Breath));
 
     // The shared arrival clock only runs for a soldier actually born at this camp.
     const float Age = FMath::Clamp(float(ArrivalMs) / FMarchPose::SpawnDurationMs, 0.f, 1.f);
@@ -55,13 +56,13 @@ inline void DrawOssuaryMist(FSurface& Light, FSurface& Mist, const FAtlasRect& S
     {
         const float Release = 1.f - FMath::Square(1.f - Age);
         const float Pulse = FMath::SmoothStep(0.f, .16f, Age) * (1.f - FMath::SmoothStep(.22f, 1.f, Age));
-        Glow(At(Mouth, 214 - 20 * Release), 32 + 25 * Release, 26 + 15 * Release, Pulse * .24f);
+        Glow(At(Lip.X, Lip.Y - 7 - 20 * Release), 32 + 25 * Release, 26 + 15 * Release, Pulse * .24f);
         for (int32 Side : {-1, 1})
         {
             // Spread along the rim first, then peel away from the bandaged hand as the fog rises.
-            const float U = Mouth + Side * (20 + 46 * Release);
+            const float U = Lip.X + Side * (20 + 46 * Release);
             const float Lift = (Advanced ? 68.f : 56.f) + Side * 9;
-            Cloud(U, 213 - Lift * Age, 42 + 34 * Release, 26 + 44 * Release, .46f * Pulse, Side < 0);
+            Cloud(U, Lip.Y - 7 - Lift * Age, 42 + 34 * Release, 26 + 44 * Release, .46f * Pulse, Side < 0);
             Cloud(128 + Side * (22 + 56 * Release), 225 - 8 * Release, 58 + 22 * Release, 32,
                   .40f * Pulse, Side > 0);
         }
@@ -78,7 +79,7 @@ inline void DrawOssuaryMist(FSurface& Light, FSurface& Mist, const FAtlasRect& S
         const float Fade = FMath::Square(FMath::Sin(PI * T));
         const float Spread = FMath::Sin(Phase) * (Burst ? 88 * T : 64);
         const float Rise = Burst ? (85 + 36 * FMath::Cos(Phase)) * (1 - FMath::Square(1 - T)) : 60 * T;
-        const FVector P = At(Mouth + Spread + 7 * FMath::Sin(Phase + 6 * T), (Burst ? 212 : 225) - Rise);
+        const FVector P = At(Lip.X + Spread + 7 * FMath::Sin(Phase + 6 * T), (Burst ? Lip.Y - 6 : 225) - Rise);
         const float R = (Burst ? 3.6f : 2.6f) * Fade;
         Light.Disc(P, X * R, Y * (R * (Burst ? 1.65 : 1.1)), Pale.CopyWithNewOpacity(.95f * Alpha * Fade),
                    Sickly.CopyWithNewOpacity(0), 5);

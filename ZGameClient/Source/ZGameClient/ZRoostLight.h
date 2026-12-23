@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ZBoardSurface.h"
+#include "ZCampGate.h"
 
 namespace ZGame
 {
@@ -32,29 +33,30 @@ inline void DrawRoostLight(FSurface& Light, FVector Head, FVector Up, float Size
     const float Breath = .5f - .5f * FMath::Cos(2 * PI * Cycle);
     const float T = FMath::Clamp(float(ArrivalMs) / FMarchPose::SpawnDurationMs, 0.f, 1.f);
     const float Wake = FMath::SmoothStep(0.f, .12f, T) * (1.f - FMath::SmoothStep(.20f, .74f, T));
-    const float Gate = Advanced ? 121.f : 116.f;
+    const auto Gate = FCampGate::Arch(2004, Advanced);
+    // On both plates the lanterns are one pixel to the left of the door seam.
     for (int32 Side : {-1, 1})
     {
-        const FVector Eye = Advanced ? At(127 + Side * 10, 66) : At(123 + Side * 12, 72);
-        Glow(Eye, 12, 9, Jade, .045f + .39f * Breath + .23f * Wake);
-        Glow(Eye, 7 + 3 * Wake, 2.5f, Ice, .10f + .35f * Breath + .25f * Wake);
-        Glow(At(Gate + Side * (Advanced ? 55 : 54), 186), 19, 22, Amber,
+        const FVector Eye = Advanced ? At(127.5f + Side * 9.5f, 67) : At(125.5f + Side * 10.5f, 71);
+        Glow(Eye, 10, 7, Jade, .045f + .39f * Breath + .23f * Wake);
+        Glow(Eye, 5 + 2 * Wake, 2.5f, Ice, .10f + .35f * Breath + .25f * Wake);
+        Glow(At(Gate.X - 1 + Side * 54, Advanced ? 193 : 190), 15, 18, Amber,
              .16f + .09f * FMath::Sin(6 * PI * Cycle + Side) + .08f * Breath);
         if (Advanced)
         {
             // Follow the curved turquoise inlay from the wing tip to the shoulder.
             const float L = FMath::Frac(Cycle);
             const float Strength = FMath::Square(FMath::Sin(PI * L));
-            const FVector P = At(127 + Side * (84 - 5 * L - 21 * L * L), 102 - 67 * L);
-            Glow(P, 13, 23, Jade, .42f * Strength);
+            const FVector P = At(126 + L + Side * (81.5f + 1.5f * L - 20.5f * L * L), 100 - 56 * L);
+            Glow(P, 9, 16, Jade, .42f * Strength);
             Glint(P, 3.6f, Strength);
         }
     }
     if (Advanced)
     {
-        Glow(At(127, 32), 22, 29, Jade, .10f + .40f * Breath + .22f * Wake);
-        Glow(At(127, 96), 21, 22, Jade, .10f + .32f * Breath + .25f * Wake);
-        Glow(At(Gate, 141), 23, 25, Jade, .11f + .32f * (1 - Breath) + .25f * Wake);
+        Glow(At(127, 32), 18, 26, Jade, .10f + .40f * Breath + .22f * Wake);
+        Glow(At(127, 98), 12, 14, Jade, .10f + .32f * Breath + .25f * Wake);
+        Glow(At(121, 142), 17, 19, Jade, .11f + .32f * (1 - Breath) + .25f * Wake);
     }
 
     // Only a live camp arrival opens the seal. Light runs down to the lintel, then unfurls
@@ -62,10 +64,11 @@ inline void DrawRoostLight(FSurface& Light, FVector Head, FVector Up, float Size
     if (T <= 0 || T >= 1)
         return;
     const float Drop = FMath::SmoothStep(0.f, .36f, T);
-    Glow(At(FMath::Lerp(126.f, Gate, Drop), 95 + 78 * Drop), 9, 26, Ice, .58f * Wake);
+    Glow(At(FMath::Lerp(Advanced ? 127.f : 125.f, Gate.X, Drop), FMath::Lerp(98.f, Gate.Crown, Drop)),
+         9, 26, Ice, .58f * Wake);
     const float Open = 1.f - FMath::Cube(1.f - T);
     const float Pulse = FMath::SmoothStep(.05f, .32f, T) * (1 - FMath::SmoothStep(.40f, 1.f, T));
-    const FVector Root = At(Gate, 202 - 10 * Open);
+    const FVector Root = At(Gate.X, Gate.Floor - 37 - 10 * Open);
     Glow(Root, 38, 44, Jade, .36f * Pulse);
     Glow(Root, 5, 41, Ice, .68f * Pulse);
     for (int32 Side : {-1, 1})
