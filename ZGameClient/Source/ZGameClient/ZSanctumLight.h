@@ -4,7 +4,7 @@
 
 namespace ZGame
 {
-// The two 256 px chapels share a rose window, gate and lantern sockets.
+// The two 256px scriptoria share a book, left bell, gate and two lanterns.
 // Use the building plate's axes so the light follows its mirror, bounce and hit shake.
 inline void DrawSanctumLight(FSurface& Light, FVector Head, FVector Up, float Size, bool Mirror,
                              bool Advanced, int32 Cell, float Time, float Alpha, bool Mobile)
@@ -14,7 +14,7 @@ inline void DrawSanctumLight(FSurface& Light, FVector Head, FVector Up, float Si
     const double Pixel = Size / 256.;
     const FVector X = FVector::RightVector * (Mirror ? -Pixel : Pixel), Y = Up * Pixel;
     const auto At = [&](double U, double V) { return Head + X * (U - 128.) - Y * V; };
-    const FLinearColor Blue(.065f, .56f, 1.f), Amber(1.f, .40f, .045f), Gold(1.f, .81f, .30f);
+    const FLinearColor Leaf(.18f, .96f, .26f), Amber(1.f, .40f, .045f), Gold(1.f, .81f, .30f);
     const auto Glow = [&](FVector P, double W, double H, FLinearColor Tint, float Power)
     {
         Light.Disc(P, X * W, Y * H, Tint.CopyWithNewOpacity(Alpha * Power),
@@ -33,45 +33,37 @@ inline void DrawSanctumLight(FSurface& Light, FVector Head, FVector Up, float Si
     // A slow breath on the battle clock. Adjacent camps start at different phases.
     const float Phase = FMath::Frac(Time / 3.2f + Cell * .381966f);
     const float Breath = FMath::Square(FMath::Sin(PI * Phase));
-    const FVector Rose = At(110, 136);
-    Glow(Rose, 31, 30, Blue, .10f + .43f * Breath);
-    if (!Mobile)
+    // Keep the book pages pale. Confine the green pulse to the healing mark.
+    const FVector Mark = At(126, 156);
+    Glow(Mark, 10, 10, Leaf, .11f + .26f * Breath);
+    const auto Cross = Leaf.CopyWithNewOpacity(Alpha * (.08f + .32f * Breath));
+    Light.Quad(Mark - X * 9 + Y * 2, Mark + X * 9 + Y * 2,
+               Mark + X * 9 - Y * 2, Mark - X * 9 - Y * 2, Cross, Cross);
+    for (int32 Sign : {-1, 1})
     {
-        // The eight blue panes lie between the spokes of the stone tracery.
-        for (int32 K = 0; K < 8; ++K)
-        {
-            const float Angle = (K + .5f) * PI / 4.f;
-            const FVector Pane = Rose + X * (16 * FMath::Cos(Angle)) + Y * (15 * FMath::Sin(Angle));
-            Glow(Pane, 6, 6, Blue, (.12f + .40f * Breath) * (K % 2 ? Breath : 1.f));
-        }
+        const auto End = Mark + Y * (9 * Sign);
+        const auto Base = Mark + Y * (2 * Sign);
+        Light.Quad(Base - X * 2, Base + X * 2, End + X * 2, End - X * 2, Cross, Cross);
     }
-    const float Spark = Breath * Breath;
+
+    const float Flicker = .78f + .14f * FMath::Sin(5.3f * Time + Cell) + .08f * FMath::Sin(9.1f * Time);
+    Glow(At(109, 220), 22, 23, Amber, .08f + .045f * Breath);
+    for (int32 Side : {-1, 1})
+        Glow(At(108 + Side * 43, 199), 15, 17, Amber, .32f * Flicker);
+
+    // A short reflection follows the bell's curved lip. Only the upgraded
+    // stone belfry has an inset emerald and a matching ridge finial.
+    const float Sweep = FMath::SmoothStep(.12f, .48f, Phase);
+    const float Glint = 4 * Sweep * (1 - Sweep);
+    const float Offset = (2 * Sweep - 1) * (Advanced ? 13 : 11);
+    Star(At(46 + Offset, 123 + .012f * Offset * Offset), 5, Gold, .73f * Glint);
     if (Advanced)
     {
-        Glow(Rose, 19, 19, Gold, .12f + .46f * Spark);
-        Star(Rose, 12 + 11 * Spark, FLinearColor(1, .93f, .65f), .16f + .72f * Spark);
-    }
-    else
-        Star(Rose, 5 + 7 * Spark, FLinearColor(.52f, .88f, 1), .76f * Spark);
-
-    Glow(At(110, 216), 31, 32, Amber, .10f + .045f * Breath);
-    for (int32 Side : {-1, 1})
-    {
-        const float Flame = .78f + .14f * FMath::Sin(5.3f * Time + Cell + Side)
-                                  + .08f * FMath::Sin(9.1f * Time + Side);
-        Glow(At(110 + Side * 36.5, 203), 20, 23, Amber, .32f * Flame);
-        if (!Advanced)
-            continue;
-        // Follow the raised feather edges, fading out before the belfries.
-        for (int32 K = 0; K < (Mobile ? 1 : 2); ++K)
-        {
-            const float T = FMath::Frac(Phase + .5f * K + (Side > 0 ? .10f : 0.f));
-            const float Fade = FMath::Square(FMath::Sin(PI * T));
-            const float U = 14 + 28 * FMath::Sin(T * PI * .5f);
-            const FVector P = At(110 + Side * U, 164 - 12 * T - 42 * T * T);
-            Glow(P, 11, 11, Amber, .39f * Fade);
-            Star(P, 3 + 5 * Fade, Gold, .92f * Fade);
-        }
+        const auto Emerald = At(128, 99);
+        Glow(Emerald, 13, 16, Leaf, .12f + .34f * Breath);
+        Star(Emerald, 8, FLinearColor(.80f, 1, .64f), .87f * Breath * Breath);
+        if (!Mobile)
+            Glow(At(45, 116), 7, 8, Leaf, .12f + .38f * Glint);
     }
 }
 }

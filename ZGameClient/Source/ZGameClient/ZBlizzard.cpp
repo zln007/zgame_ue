@@ -7,7 +7,7 @@ bool FBlizzardRules::Load(const FRow& Row)
     const FRow* Mage = nullptr;
     if (!Row->TryGetObjectField(TEXT("mage"), Mage))
         return false;
-    ReleaseTicks = (*Mage)->GetIntegerField(TEXT("releaseTicks"));
+    ReleaseTicks = BattleTime::FromTenths((*Mage)->GetIntegerField(TEXT("releaseTicks")));
     for (const auto& Value : (*Mage)->GetArrayField(TEXT("slots")))
     {
         const auto& S = Value->AsObject();
@@ -16,12 +16,12 @@ bool FBlizzardRules::Load(const FRow& Row)
         const auto& Effect = S->GetObjectField(TEXT("mage"));
         Slot = S->GetIntegerField(TEXT("slot"));
         Range = S->GetNumberField(TEXT("range"));
-        Cooldown = FMath::RoundToInt(10 * S->GetNumberField(TEXT("cooldown")));
+        Cooldown = BattleTime::FromSeconds(S->GetNumberField(TEXT("cooldown")));
         Damage = Effect->GetNumberField(TEXT("damage"));
         Waves = Effect->GetIntegerField(TEXT("seconds"));
-        ChillTicks = FMath::RoundToInt(10 * Effect->GetNumberField(TEXT("chillSeconds")));
-        FreezeAfter = FMath::CeilToInt(Effect->GetNumberField(TEXT("freezeAfter")));
-        FreezeTicks = FMath::RoundToInt(10 * Effect->GetNumberField(TEXT("freezeSeconds")));
+        ChillTicks = BattleTime::FromSeconds(Effect->GetNumberField(TEXT("chillSeconds")));
+        FreezeAfter = FFixed(Effect->GetNumberField(TEXT("freezeAfter"))).Ceil();
+        FreezeTicks = BattleTime::FromSeconds(Effect->GetNumberField(TEXT("freezeSeconds")));
         MoveMul = Effect->GetNumberField(TEXT("moveMul"));
         AttackMul = Effect->GetNumberField(TEXT("attackMul"));
         return S->TryGetBoolField(TEXT("active"), Active) &&
@@ -41,37 +41,23 @@ bool FBattle::TryBlizzard(FSoldier& U, int32 TargetCell)
     }
     const auto& Card = Cards[U.Card];
     const auto& S = Card.Spec(U.Form).Blizzard;
-    if (Tick < U.BlizzardReady || (U.Next >= 0 && !U.HoldEdge) || Card.BattleStars(U.Side, U.Form) < S.Slot ||
+    if (Tick < U.BlizzardReady || (U.Next >= 0 && !U.HoldEdge) || U.Stars(Card) < S.Slot ||
         U.Fireball.Cell != INDEX_NONE || MovementLocked(U))
         return false;
-    const FSoldier* Target = nullptr;
-    int32 Nearest = MAX_int32;
-    for (const auto& T : Army)
-    {
-        if (T.Side == U.Side || T.HP <= 0 || T.Invincible(Tick) ||
-            (TargetCell != INDEX_NONE && T.Cell != TargetCell))
-            continue;
-        const int32 D = Distance(U.Cell, T.Cell);
-        if (D <= S.Range && (!Target || D < Nearest || (D == Nearest && T.Serial < Target->Serial)))
-        {
-            Target = &T;
-            Nearest = D;
-        }
-    }
-    if (!Target)
-        return false;
-    U.AimCell = U.BlizzardCell = Target->Cell;
-    U.BlizzardReady = Tick + MageCooldown(U, S.Cooldown);
+    const int32 Cooldown = FMath::Max(1, S.Cooldown - BattleTime::FromSeconds(Passive(U.Side, Equipment::EEffect::StarSand)));
+    if (BlockedByContract(U, S.Slot, Cooldown, U.BlizzardReady)) return false;
+    U.AimCell = U.BlizzardCell = TargetCell;
+    U.BlizzardReady = StartCooldown(U, S.Slot, Cooldown);
     U.PlaySkill(S.Slot, Tick);
     const int32 Release = Tick + S.ReleaseTicks;
-    Blizzards.Add(FBlizzard{U.Serial, Target->Cell, Release, Release + 10 * S.Waves});
+    Blizzards.Add(FBlizzard{U.Serial, TargetCell, Release, Release + BattleTime::Hz * S.Waves});
     return true;
 }
 
 void FBattle::TickBlizzards()
 {
     // Keep only the visual tail after stopping. A dead caster need not remain in Army.
-    Blizzards.RemoveAll([&](const FBlizzard& B) { return B.Stopped != INDEX_NONE && Tick >= B.Stopped + 6; });
+    Blizzards.RemoveAll([&](const FBlizzard& B) { return B.Stopped != INDEX_NONE && Tick >= B.Stopped + BattleTime::FromTenths(6); });
     for (auto& B : Blizzards)
     {
         if (B.Stopped != INDEX_NONE)
@@ -85,7 +71,17 @@ void FBattle::TickBlizzards()
                 AddMageMark(*U);
             if (Age > 0)
             {
-                // Recheck even between waves so a brief exit breaks the freeze streak.
+                if (Age % BattleTime::Hz == 0 && Cards[U->Card].Spec(U->Form).CanDamageBuildings(S.Slot))
+                {
+                    const FMageSource Owner{U->Serial, U->Side, U->Card, U->Cell, U->Form};
+                    StrikeSkillBuilding(Owner, S.Slot, B.Cell, S.Damage, EDamageKind::NonPhysical);
+                    for (int32 N : Tiles[B.Cell].Adjacent)
+                        StrikeSkillBuilding(Owner, S.Slot, N, S.Damage, EDamageKind::NonPhysical);
+                }
+                const int32 Earlier = BattleTime::FromSeconds(Passive(U->Side, Equipment::EEffect::FrostMoon));
+                // Only Frost Moon measures continuous exposure in ticks. Preserve the ordinary wave counter.
+                const int32 Threshold = Earlier ? FMath::Max(1, S.FreezeAfter * BattleTime::Hz - Earlier) : S.FreezeAfter;
+                const bool Stars = HasSet(U->Side, Equipment::FrostJudgment);
                 for (int32 I = 0; I < Army.Num(); ++I)
                 {
                     auto& T = Army[I];
@@ -96,24 +92,37 @@ void FBattle::TickBlizzards()
                         B.Hits.Remove(T.Serial);
                         continue;
                     }
-                    if (Age % 10)
-                        continue;
-                    const float Before = T.HP;
-                    Strike(I, S.Damage, 0.f, U); // Type 105 is pure ice. Wards still absorb it.
-                    if (T.HP <= 0)
-                        continue;
                     auto& Ice = T.Frost;
-                    if (T.HP == Before)
-                        B.Hits.Remove(T.Serial);
-                    else if (++B.Hits.FindOrAdd(T.Serial) == S.FreezeAfter)
+                    if (Age % BattleTime::Hz == 0)
+                    {
+                        const FFixed Before = T.HP;
+                        Strike(I, S.Damage, 0, U);
+                        if (T.HP <= 0) continue;
+                        Ice.ChillMove = Ice.Chilled(Tick) ? FMath::Min(Ice.ChillMove, S.MoveMul) : S.MoveMul;
+                        Ice.ChillAttack = Ice.Chilled(Tick) ? FMath::Min(Ice.ChillAttack, S.AttackMul) : S.AttackMul;
+                        Ice.ChillUntil = FMath::Max(Ice.ChillUntil, Tick + S.ChillTicks);
+                        if (T.HP == Before)
+                        {
+                            B.Hits.Remove(T.Serial);
+                            continue;
+                        }
+                    }
+                    else if (!Earlier) continue;
+                    if (++B.Hits.FindOrAdd(T.Serial) == Threshold)
                     {
                         if (!Ice.Frozen(Tick))
+                        {
                             Ice.FrozenAt = Tick;
+                            if (Stars)
+                            {
+                                const auto& Card = Cards[U->Card];
+                                const FFixed Power = Card.Spec(U->Form).KnowledgeAt(U->Stars(Card)) * 2;
+                                const FMageSource Owner{U->Serial, U->Side, U->Card, U->Cell, U->Form};
+                                Meteors.Add({Owner, T.Cell, Tick, Tick + BattleTime::FromTenths(3), 0, Power, T.Serial});
+                            }
+                        }
                         Ice.Until = FMath::Max(Ice.Until, Tick + S.FreezeTicks);
                     }
-                    Ice.ChillMove = Ice.Chilled(Tick) ? FMath::Min(Ice.ChillMove, S.MoveMul) : S.MoveMul;
-                    Ice.ChillAttack = Ice.Chilled(Tick) ? FMath::Min(Ice.ChillAttack, S.AttackMul) : S.AttackMul;
-                    Ice.ChillUntil = FMath::Max(Ice.ChillUntil, Tick + S.ChillTicks);
                 }
             }
             if (Tick < B.End)

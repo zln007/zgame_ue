@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "ZBattle.h"
 #include "ZMarch.h"
+#include "ZUnitAudio.h"
 #include "ZTable.generated.h"
 
 class UProceduralMeshComponent;
@@ -27,6 +28,7 @@ struct FArtRegion : FAtlasRect
     float Density = 1;
     TOptional<FVector2D> Offset;
     float BuildingBodyFraction = 1;
+    TArray<FIntPoint> WallEdges; // First and last solid pixel on each row of an abbey facade.
     float EffectScale = 1.f;
 };
 struct FUnitPicture
@@ -39,6 +41,9 @@ struct FUnitPicture
     bool Mirrored;
     int32 LastTick;
     bool Frozen = false;
+    int32 RetainTick = INDEX_NONE; // Keep the pose for a grave or soul without marking the soldier as present.
+    int32 DissolveAtMs = INDEX_NONE; // Timed removal has no death event. Retain only its last pose.
+    bool NeutralDissolve = false;
 };
 struct FIceShatter
 {
@@ -48,11 +53,22 @@ struct FIceShatter
     int32 StartMs;
     static constexpr int32 DurationMs = 420;
 };
+// World-space corners of the blue face, saved when the ice terrain is built.
+struct FIceFacet
+{
+    FVector Root, Edge, Ridge, Shoulder, Tip;
+};
 struct FBoardLabel
 {
     FVector Foot, Head;
     int32 Id;
     float PendingDamage = 0;
+};
+struct FBuildingLabel : FBoardLabel
+{
+    // Keep status bars at full height while shots follow the exposed masonry.
+    float BuiltFraction = 1;
+    FVector HitPoint() const { return FMath::Lerp(Foot, Head, .49 * BuiltFraction); }
 };
 struct FUnitLabel : FBoardLabel
 {
@@ -91,10 +107,36 @@ struct FCaptureMark
 struct FTileVisual
 {
     int32 Side = INDEX_NONE;
+    int32 TerrainId = INDEX_NONE;
     double CapturedAt = -1.;
     ZGame::ESite Site = ZGame::ESite::Empty;
     int32 Level = 0;
     double UpgradedAt = -1.;
+    FAtlasRect Facade{};
+    float CanvasRatio = 0;
+    bool Mirror = false;
+    ZGame::ESite FacadeSite = ZGame::ESite::Empty; // The tile may already be empty during collapse.
+    double FellAt = -1.;
+
+    float CollapseAge(const ZGame::FTile& Tile, double Clock)
+    {
+        // Lethal damage can precede cleanup. A timed camp collapses without leaving a ruin.
+        if (Tile.HP > 0 || (Tile.Site == ZGame::ESite::Empty && !Tile.Ruin && !Tile.CampExpired))
+        {
+            FellAt = -1.;
+            CanvasRatio = 0;
+            return -1.f;
+        }
+        if (!CanvasRatio)
+            return -1.f;
+        if (FellAt < 0.)
+            FellAt = Clock;
+        const float Age = Clock - FellAt;
+        if (Age >= 0 && Age < 1.15f)
+            return Age;
+        CanvasRatio = 0;
+        return -1.f;
+    }
     static constexpr float MineUpgradeDuration = 1.05f;
 
     bool Update(int32 NewSide, double Now)
@@ -120,8 +162,10 @@ struct FTileVisual
 
     static float BuildingOpacity(const ZGame::FTile& Tile, TConstArrayView<ZGame::FSoldier> Army, float BuildPhase)
     {
-        // Occupants excludes incoming reservations. A spell can kill a soldier before the next IndexArmy.
-        const bool Occupied = Tile.Occupants.ContainsByPredicate([Army](int32 I) { return Army[I].HP > 0; });
+        // Recruits are drawn in front of their own doorway. Only other live
+        // occupants need a transparent facade.
+        const bool Occupied = Tile.Occupants.ContainsByPredicate([Army](int32 I)
+            { return Army[I].HP > 0 && !Army[I].OnTower() && !Army[I].LeavingCamp; });
         return (Occupied ? 135.f / 255.f : 1.f) * FMath::Min(1.f, BuildPhase / .35f);
     }
 
@@ -157,8 +201,12 @@ class AZTable : public AActor
     AZTable();
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool Setup(const ZGame::FBattle& Game, bool Compact);
-    void Frame(const ZGame::FBattle& Game, float Fraction, int32 Selected, TConstArrayView<FCellOutline> CellOutlines);
+    void Frame(const ZGame::FBattle& Game, float Fraction, int32 Selected, TConstArrayView<FCellOutline> CellOutlines,
+               float AudioRate, FVector2D FieldY);
+    ZGame::FUnitAudio UnitAudio;
     ZGame::FMarch March;
+    void ResetReplayView(const ZGame::FBattle& Game);
+    void AdvanceMarch(const ZGame::FBattle& Game);
     void Layout(FVector2D Screen, FVector2D Center, FVector2D Area, float PixelsPerUnit, bool Overview);
     FVector2D ProjectAt(FVector World) const;
     int32 Pick(FVector2D Screen) const;
@@ -175,13 +223,19 @@ class AZTable : public AActor
     float Zoom = DefaultZoomStep / 10.f;
     FVector2D MaxPan = FVector2D::ZeroVector;
     TArray<FVector> Centers;
-    TArray<FBoardLabel> Buildings;
+    TArray<FBuildingLabel> Buildings;
     TArray<FUnitLabel> Units;
 #if WITH_DEV_AUTOMATION_TESTS
     const FArtRegion* BattleFrame(const FString& Key) const { return Art.Find(Key); }
 #endif
     FVector ImpactPoint(const ZGame::FImpact& Event) const;
+    bool LifeLinkPoint(int32 Serial, int32 Tick, FVector& Out) const;
     float ScaleAt(FVector World) const;
+    // Distance from the board centre to the farthest visible edge over all horizontal pans.
+    double ViewReach(double Depth, bool Left) const
+    {
+        return MaxPan.X + (Left ? Origin.X : ScreenSize.X - Origin.X) * Depth / Focal;
+    }
     FVector2D Span() const
     {
         return bLegacy ? FVector2D((Rows + .33) * 98, (Cols + .5) * 112)
@@ -189,10 +243,12 @@ class AZTable : public AActor
     }
     FVector Corner(int32 Index) const;
     bool bLegacy = false, Scenic = false, bTopDown = false;
-    // Temporary construction view does not change the player's V toggle.
-    float BuildBlend = 0;
+    // Temporary placement views leave the player's V toggle alone.
+    bool bPlacementView = false;
+    float PlacementBlend = 0, BuildBlend = 0;
+    float PlacementAmount() const { return FMath::SmoothStep(0.f, 1.f, PlacementBlend); }
     float BuildAmount() const { return FMath::SmoothStep(0.f, 1.f, BuildBlend); }
-    float TopDownAmount() const { return bTopDown ? 1.f : BuildAmount(); }
+    float TopDownAmount() const { return bTopDown ? 1.f : FMath::Max(PlacementAmount(), BuildAmount()); }
     float StepX() const { return 112; }
     float StepY() const { return 98; }
 
@@ -213,11 +269,15 @@ class AZTable : public AActor
     UPROPERTY() TObjectPtr<UMaterialInterface> Solid;
     UPROPERTY() TObjectPtr<UMaterialInterface> Glow;
     UPROPERTY() TObjectPtr<UMaterialInterface> Shade;
+    UPROPERTY() TObjectPtr<UMaterialInterface> GateMaterial;
     TMap<FString, FArtRegion> Art;
     TMap<int32, FUnitPicture> Pictures;
     TArray<FIceShatter> IceShatters;
     TMap<FString, ZGame::FRunHeights> RunHeights;
     bool Mobile = false;
+    // iOS and its Mac mobile preview keep mobile lighting but use desktop particle counts.
+    bool UseReducedEffects() const { return Mobile && !PLATFORM_IOS && !PLATFORM_MAC; }
+    float BattleBloom() const { return UseReducedEffects() ? 0.f : .68f; }
     FRotator Tilt = FRotator::ZeroRotator;
     FVector Look = FVector::ForwardVector, Up = FVector::UpVector;
     float Focal = 3200, Range = 4600, FieldOfView = 32;
@@ -234,11 +294,16 @@ class AZTable : public AActor
     void FrameSunkenPass(FVector2D Area);
     void FrameBackdrop(FVector2D Area);
     void DrawBraziers(ZGame::FSurface& Light, float Time) const;
+    void DrawIceGlints(ZGame::FSurface& Light, float Time) const;
     void DrawBuildingLight(ZGame::FSurface& Light, FVector Foot, float Height, float Time, float Alpha) const;
     void Landscape(const ZGame::FBattle& Game);
+    void UpdateTerrainCenters(const ZGame::FBattle& Game);
+    void UpdateTerrainBlend(const ZGame::FBattle& Game);
     TOptional<bool> GMArtReady;
     bool LoadArt(const ZGame::FBattle& Game, bool GMOnly = false);
+    void LoadAdvancedArt(const ZGame::FBattle& Game);
     void Ground(const ZGame::FBattle& Game, double Now, float BattleTime);
     void DrawCellOutline(ZGame::FSurface& Layer, const FCellOutline& Outline) const;
     void DrawCaptureMark(ZGame::FSurface& Layer, ZGame::FSurface& Sparks, int32 Cell, const FCaptureMark& Mark) const;
+    TArray<FIceFacet> IceFacets;
 };

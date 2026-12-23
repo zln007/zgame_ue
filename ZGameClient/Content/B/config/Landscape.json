@@ -572,6 +572,14 @@
     "name": "移动类型:飞行",
     "detail": "可绕过河流，熔岩"
   },
+  "magicAttackTip": {
+    "name": "魔法攻击",
+    "detail": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+  },
+  "siegeAttackTip": {
+    "name": "攻城攻击",
+    "detail": "攻城攻击，对建筑伤害加倍，对士兵单位伤害减半"
+  },
   "battleDeckHint": "建造建筑时，根据概率随机抽取以下兵种的建筑",
   "units": [
     {
@@ -645,16 +653,131 @@
       "shards": 240,
       "advCost": 5,
       "advMats": 5,
+      "starStats": [
+        {
+          "hp": 1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 2,
+          "jobMul": 1,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 2,
+          "jobMul": 1,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 2,
+          "jobMul": 1,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1.1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 2,
+          "jobMul": 1,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1.1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 2,
+          "jobMul": 1.25,
+          "critBonus": 0,
+          "rangeBonus": 0
+        }
+      ],
       "advStats": {
-        "hp": 160,
+        "hp": 195,
         "atk": 8,
         "knowledge": 0,
-        "def": 3,
+        "def": 4,
         "moveSpeed": 1.14,
         "atkSpeed": 1,
         "crit": 5,
         "range": 1,
-        "spawnInterval": 2.5
+        "spawnInterval": 2.5,
+        "campDuration": 14.5,
+        "starStats": [
+          {
+            "hp": 1,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1,
+            "physicalTaken": 0.85,
+            "targetJob": 2,
+            "jobMul": 1,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1,
+            "physicalTaken": 0.85,
+            "targetJob": 2,
+            "jobMul": 1,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.15,
+            "def": 1.1,
+            "speed": 1,
+            "physicalTaken": 0.85,
+            "targetJob": 2,
+            "jobMul": 1,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.265,
+            "def": 1.1,
+            "speed": 1,
+            "physicalTaken": 0.85,
+            "targetJob": 2,
+            "jobMul": 1,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.265,
+            "def": 1.1,
+            "speed": 1,
+            "physicalTaken": 0.85,
+            "targetJob": 2,
+            "jobMul": 1.25,
+            "critBonus": 0,
+            "rangeBonus": 0
+          }
+        ]
       },
       "advPortrait": {
         "dir": "shieldman_v2",
@@ -851,6 +974,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "重装步兵",
       "scale": 1,
       "advScale": 1,
@@ -921,6 +1045,9 @@
         }
       ],
       "buildingHp": 400,
+      "campDuration": 14.5,
+      "campUpgradePrice": 50,
+      "attackType": 1,
       "idleLayout": {
         "width": 61,
         "height": 70,
@@ -999,9 +1126,66 @@
       "shards": 180,
       "advCost": 5,
       "advMats": 5,
+      "starStats": [
+        {
+          "hp": 1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 3,
+          "jobMul": 1.2,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 3,
+          "jobMul": 1.2,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1,
+          "atk": 1.1,
+          "def": 1.1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 3,
+          "jobMul": 1.2,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1.1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 3,
+          "jobMul": 1.2,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1.1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 3,
+          "jobMul": 1.4,
+          "critBonus": 0,
+          "rangeBonus": 0
+        }
+      ],
       "advStats": {
-        "hp": 125,
-        "atk": 12,
+        "hp": 140,
+        "atk": 16,
         "knowledge": 0,
         "def": 2,
         "moveSpeed": 1.22,
@@ -1009,6 +1193,64 @@
         "crit": 5,
         "range": 1,
         "spawnInterval": 2.5,
+        "campDuration": 14.5,
+        "starStats": [
+          {
+            "hp": 1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1,
+            "physicalTaken": 0.8,
+            "targetJob": 3,
+            "jobMul": 1.2,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1,
+            "physicalTaken": 0.8,
+            "targetJob": 3,
+            "jobMul": 1.2,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1,
+            "atk": 1.1,
+            "def": 1.1,
+            "speed": 1,
+            "physicalTaken": 0.8,
+            "targetJob": 3,
+            "jobMul": 1.2,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1.1,
+            "speed": 1,
+            "physicalTaken": 0.8,
+            "targetJob": 3,
+            "jobMul": 1.2,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1.1,
+            "speed": 1,
+            "physicalTaken": 0.8,
+            "targetJob": 3,
+            "jobMul": 1.4,
+            "critBonus": 0,
+            "rangeBonus": 0
+          }
+        ],
         "fortified": true
       },
       "advPortrait": {
@@ -1168,6 +1410,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "重装枪兵",
       "scale": 1,
       "advScale": 1,
@@ -1210,6 +1453,9 @@
       },
       "impactMs": 170,
       "buildingHp": 400,
+      "campDuration": 14.5,
+      "campUpgradePrice": 50,
+      "attackType": 1,
       "idleLayout": {
         "width": 53,
         "height": 66,
@@ -1249,8 +1495,8 @@
       "rank": 2,
       "faction": "human",
       "hp": 80,
-      "atk": 17,
-      "interval": 0.8333333333333334,
+      "atk": 21,
+      "interval": 0.7142857142857143,
       "range": 3,
       "speed": 1.3,
       "spawnInterval": 3,
@@ -1296,16 +1542,131 @@
       "shards": 140,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 7,
+          "jobMul": 1.3,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1,
+          "physicalTaken": 1,
+          "targetJob": 7,
+          "jobMul": 1.3,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.1,
+          "physicalTaken": 1,
+          "targetJob": 7,
+          "jobMul": 1.3,
+          "critBonus": 0,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.1,
+          "physicalTaken": 1,
+          "targetJob": 7,
+          "jobMul": 1.3,
+          "critBonus": 0.1,
+          "rangeBonus": 0
+        },
+        {
+          "hp": 1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.1,
+          "physicalTaken": 1,
+          "targetJob": 7,
+          "jobMul": 1.3,
+          "critBonus": 0.1,
+          "rangeBonus": 1
+        }
+      ],
       "advStats": {
         "hp": 80,
-        "atk": 17,
+        "atk": 26,
         "knowledge": 0,
         "def": 1,
         "moveSpeed": 1.3,
-        "atkSpeed": 1.2,
-        "crit": 10,
+        "atkSpeed": 1.4,
+        "crit": 15,
         "range": 3,
         "spawnInterval": 3,
+        "campDuration": 17,
+        "starStats": [
+          {
+            "hp": 1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1,
+            "physicalTaken": 1,
+            "targetJob": 7,
+            "jobMul": 1.3,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1,
+            "physicalTaken": 1,
+            "targetJob": 7,
+            "jobMul": 1.3,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.1,
+            "physicalTaken": 1,
+            "targetJob": 7,
+            "jobMul": 1.3,
+            "critBonus": 0,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.1,
+            "physicalTaken": 1,
+            "targetJob": 7,
+            "jobMul": 1.3,
+            "critBonus": 0.1,
+            "rangeBonus": 0
+          },
+          {
+            "hp": 1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.1,
+            "physicalTaken": 1,
+            "targetJob": 7,
+            "jobMul": 1.3,
+            "critBonus": 0.1,
+            "rangeBonus": 1
+          }
+        ],
         "pierceChance": 0.5
       },
       "advPortrait": {
@@ -1414,7 +1775,13 @@
       "traits": [
         {
           "name": "狩猎",
-          "detail": "对飞行兵伤害+30%"
+          "detail": "对飞行兵伤害+30%",
+          "valueRanges": [
+            {
+              "start": 7,
+              "end": 9
+            }
+          ]
         },
         {
           "name": "穿刺",
@@ -1463,6 +1830,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "狙击手",
       "scale": 1,
       "advScale": 1,
@@ -1521,7 +1889,10 @@
       },
       "impactMs": 200,
       "buildingHp": 500,
-      "critChance": 0,
+      "campDuration": 17,
+      "campUpgradePrice": 100,
+      "critChance": 0.1,
+      "attackType": 1,
       "idleLayout": {
         "width": 51,
         "height": 72,
@@ -1561,8 +1932,8 @@
       "rank": 2,
       "faction": "human",
       "hp": 110,
-      "atk": 8,
-      "interval": 1.25,
+      "atk": 14,
+      "interval": 1,
       "range": 2,
       "speed": 1.22,
       "spawnInterval": 3.5,
@@ -1647,14 +2018,15 @@
       "advMats": 8,
       "advStats": {
         "hp": 110,
-        "atk": 8,
-        "knowledge": 14,
+        "atk": 15,
+        "knowledge": 19,
         "def": 1,
-        "moveSpeed": 1.22,
-        "atkSpeed": 0.8,
+        "moveSpeed": 1.35,
+        "atkSpeed": 1,
         "crit": 0,
         "range": 3,
         "spawnInterval": 3.5,
+        "campDuration": 19.5,
         "monk": {
           "passives": {
             "hpMul": 1.1,
@@ -1673,7 +2045,7 @@
               "cellTarget": false,
               "monk": {
                 "effect": "ward",
-                "amount": 128,
+                "amount": 138,
                 "seconds": 10
               }
             },
@@ -1689,7 +2061,7 @@
               "cellTarget": false,
               "monk": {
                 "effect": "heal",
-                "amount": 28,
+                "amount": 38,
                 "count": 1,
                 "self": true,
                 "cleanse": true
@@ -1924,6 +2296,7 @@
           "baseCooldown": 10
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "祭司",
       "scale": 1,
       "advScale": 1,
@@ -2009,6 +2382,9 @@
         }
       ],
       "buildingHp": 500,
+      "campDuration": 19.5,
+      "campUpgradePrice": 100,
+      "attackType": 2,
       "idleLayout": {
         "width": 62,
         "height": 72,
@@ -2040,10 +2416,10 @@
       "rank": 3,
       "faction": "human",
       "hp": 150,
-      "atk": 20,
+      "atk": 32,
       "interval": 1,
       "range": 1,
-      "speed": 1.67,
+      "speed": 2.1,
       "spawnInterval": 4.5,
       "cap": 2,
       "sprite": "unit_archer",
@@ -2055,9 +2431,12 @@
       "defense": 1,
       "knowledge": 22,
       "critChance": 0.05,
-      "blastDamage": 61,
-      "blastDamage4": 91.5,
+      "blastDamage": 114,
+      "blastDamage4": 171,
       "bomber": {
+        "attackMul": 2,
+        "flatDamage": 50,
+        "upgradeMul": 1.5,
         "hpMul": 1.15,
         "moveMul": 1.15,
         "chargeSeconds": 2,
@@ -2068,6 +2447,7 @@
         "blast4Active": false,
         "deathBlastActive": false,
         "splashFraction": 0.5,
+        "damageType": 111,
         "impactTicks": 3
       },
       "advanced": false,
@@ -2097,17 +2477,21 @@
       "advMats": 12,
       "advStats": {
         "hp": 150,
-        "atk": 20,
+        "atk": 42,
         "knowledge": 22,
         "def": 1,
-        "moveSpeed": 1.67,
+        "moveSpeed": 2.35,
         "atkSpeed": 1,
         "crit": 5,
         "range": 1,
         "spawnInterval": 4.5,
-        "blastDamage": 61,
-        "blastDamage4": 91.5,
+        "campDuration": 15.5,
+        "blastDamage": 134,
+        "blastDamage4": 201,
         "bomber": {
+          "attackMul": 2,
+          "flatDamage": 50,
+          "upgradeMul": 1.5,
           "hpMul": 1.15,
           "moveMul": 1.15,
           "chargeSeconds": 2,
@@ -2118,6 +2502,7 @@
           "blast4Active": false,
           "deathBlastActive": false,
           "splashFraction": 0.5,
+          "damageType": 111,
           "impactTicks": 3
         }
       },
@@ -2216,16 +2601,26 @@
       "raceName": "人族",
       "jobName": "刺客",
       "bio": "别靠太近，我的誓言烫得很。",
-      "traitText": "自爆  同格有敌方单位或相邻格有敌方建筑时主动自爆，对同格的所有敌方单位和相邻格的所有敌方建筑造成知识x0.5+50 的魔法伤害；被击杀不触发",
+      "traitText": "自爆  同格有敌方单位或相邻格有敌方建筑时主动自爆，对同格的所有敌方单位和相邻格的所有敌方建筑造成攻击x2+50 的攻城伤害；被击杀不触发",
       "advText": "自我引爆  出身后每秒扣除最大生命18%的生命，死亡后也会触发自爆",
       "traits": [
         {
           "name": "自爆",
-          "detail": "同格有敌方单位或相邻格有敌方建筑时主动自爆，对同格的所有敌方单位和相邻格的所有敌方建筑造成知识x0.5+50 的魔法伤害；被击杀不触发",
+          "detail": "同格有敌方单位或相邻格有敌方建筑时主动自爆，对同格的所有敌方单位和相邻格的所有敌方建筑造成攻击x2+50 的攻城伤害；被击杀不触发",
+          "links": [
+            {
+              "start": 54,
+              "end": 56,
+              "kind": "note",
+              "note": "攻城攻击",
+              "title": "攻城",
+              "body": "攻城攻击，对建筑伤害加倍，对士兵单位伤害减半"
+            }
+          ],
           "valueRanges": [
             {
               "start": 48,
-              "end": 51
+              "end": 49
             }
           ]
         },
@@ -2290,6 +2685,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 24,
       "advName": "死士",
       "scale": 1,
       "advScale": 1,
@@ -2337,6 +2733,9 @@
       },
       "impactMs": 300,
       "buildingHp": 700,
+      "campDuration": 15.5,
+      "campUpgradePrice": 150,
+      "attackType": 3,
       "idleLayout": {
         "width": 46,
         "height": 68,
@@ -2377,7 +2776,7 @@
       "faction": "human",
       "hp": 300,
       "atk": 28,
-      "interval": 1.1111111111111112,
+      "interval": 0.9523809523809523,
       "range": 1,
       "speed": 3.04,
       "spawnInterval": 5,
@@ -2433,15 +2832,16 @@
       "advCost": 12,
       "advMats": 30,
       "advStats": {
-        "hp": 300,
-        "atk": 28,
+        "hp": 345,
+        "atk": 30,
         "knowledge": 0,
         "def": 4,
         "moveSpeed": 3.81,
-        "atkSpeed": 0.9,
+        "atkSpeed": 1.05,
         "crit": 8,
         "range": 1,
         "spawnInterval": 5,
+        "campDuration": 17,
         "charge": {
           "moveMul": 3,
           "attackMul": 2.5,
@@ -2690,15 +3090,16 @@
         },
         {
           "name": "步兵杀手",
-          "detail": "对职业为战士，刺客造成的伤害提升30%",
+          "detail": "对职业为战士，刺客，移动方式为陆地的兵种造成的伤害提升30%",
           "valueRanges": [
             {
-              "start": 16,
-              "end": 18
+              "start": 27,
+              "end": 29
             }
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "皇家骑兵",
       "scale": 1.2,
       "advScale": 1.2,
@@ -2808,6 +3209,9 @@
         }
       ],
       "buildingHp": 700,
+      "campDuration": 17,
+      "campUpgradePrice": 150,
+      "attackType": 1,
       "idleLayout": {
         "width": 75,
         "height": 76,
@@ -2863,7 +3267,7 @@
       "knowledge": 48,
       "critChance": 0.05,
       "mage": {
-        "aura": 0.2,
+        "aura": 0.1,
         "marks": {
           "max": 5,
           "perStack": 0.1,
@@ -2958,16 +3362,17 @@
       "advMats": 20,
       "advStats": {
         "hp": 260,
-        "atk": 14,
-        "knowledge": 48,
+        "atk": 16,
+        "knowledge": 54,
         "def": 1,
         "moveSpeed": 1.14,
         "atkSpeed": 0.7,
         "crit": 5,
         "range": 3,
         "spawnInterval": 7,
+        "campDuration": 16,
         "mage": {
-          "aura": 0.2,
+          "aura": 0.1,
           "marks": {
             "max": 5,
             "perStack": 0.1,
@@ -2986,7 +3391,7 @@
               "cellTarget": true,
               "mage": {
                 "effect": "blizzard",
-                "damage": 24,
+                "damage": 27,
                 "seconds": 5,
                 "chillSeconds": 4,
                 "freezeAfter": 3,
@@ -3021,8 +3426,8 @@
               "cellTarget": true,
               "mage": {
                 "effect": "fireball",
-                "damage": 96,
-                "burn": 24,
+                "damage": 108,
+                "burn": 27,
                 "seconds": 3
               }
             },
@@ -3038,7 +3443,7 @@
               "cellTarget": true,
               "mage": {
                 "effect": "meteor",
-                "damage": 240,
+                "damage": 270,
                 "count": 8,
                 "minCenterHits": 1
               }
@@ -3405,11 +3810,11 @@
         },
         {
           "name": "奥术光环",
-          "detail": "自身及周围邻近格内的友军攻击+20%",
+          "detail": "自身及周围邻近格内的技能冷却时间-10%",
           "valueRanges": [
             {
-              "start": 15,
-              "end": 17
+              "start": 17,
+              "end": 19
             }
           ]
         },
@@ -3455,6 +3860,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 32,
       "advName": "占星师",
       "scale": 1.1,
       "advScale": 1.1,
@@ -3594,6 +4000,9 @@
         }
       ],
       "buildingHp": 1000,
+      "campDuration": 16,
+      "campUpgradePrice": 250,
+      "attackType": 2,
       "idleLayout": {
         "width": 68,
         "height": 70,
@@ -3708,7 +4117,7 @@
             "duration": 0,
             "active": true,
             "cooldown": 10,
-            "range": 2,
+            "range": 3,
             "targets": "ally",
             "cellTarget": true,
             "angel": {
@@ -3747,14 +4156,15 @@
       "advMats": 20,
       "advStats": {
         "hp": 520,
-        "atk": 30,
-        "knowledge": 36,
+        "atk": 33,
+        "knowledge": 42,
         "def": 3,
         "moveSpeed": 1.67,
         "atkSpeed": 1,
         "crit": 5,
         "range": 1,
         "spawnInterval": 8,
+        "campDuration": 18,
         "angel": {
           "passives": {
             "hpMul": 1.2,
@@ -3788,8 +4198,8 @@
               "cellTarget": true,
               "angel": {
                 "effect": "holyLight",
-                "heal": 86,
-                "damage": 86,
+                "heal": 92,
+                "damage": 92,
                 "seconds": 8
               }
             },
@@ -3815,7 +4225,7 @@
               "duration": 0,
               "active": true,
               "cooldown": 10,
-              "range": 2,
+              "range": 3,
               "targets": "ally",
               "cellTarget": true,
               "angel": {
@@ -3971,12 +4381,12 @@
       "raceName": "人族",
       "jobName": "回复",
       "bio": "光落下的时候，没有谁会被丢在原地。",
-      "traitText": "复活  复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:2",
+      "traitText": "复活  复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:3",
       "advText": "圣光剑  对自身施加圣光剑,持续20秒，冷却时间30秒",
       "traits": [
         {
           "name": "复活",
-          "detail": "复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:2",
+          "detail": "复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:3",
           "valueRanges": [
             {
               "start": 20,
@@ -4007,7 +4417,7 @@
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 }
               ],
               "bodyValueRanges": [
@@ -4132,6 +4542,7 @@
           "baseCooldown": 10
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "炽天使",
       "scale": 1.35,
       "advScale": 1.35,
@@ -4227,6 +4638,9 @@
         }
       ],
       "buildingHp": 1000,
+      "campDuration": 18,
+      "campUpgradePrice": 250,
+      "attackType": 1,
       "idleLayout": {
         "width": 78,
         "height": 76,
@@ -4346,10 +4760,11 @@
         "knowledge": 0,
         "def": 1,
         "moveSpeed": 1.3,
-        "atkSpeed": 1,
+        "atkSpeed": 1.1,
         "crit": 80,
         "range": 1,
         "spawnInterval": 2,
+        "campDuration": 12,
         "starStats": [
           {
             "hp": 1.3,
@@ -4531,6 +4946,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "骷髅战士",
       "scale": 1,
       "advScale": 1,
@@ -4573,6 +4989,9 @@
       },
       "impactMs": 220,
       "buildingHp": 400,
+      "campDuration": 12,
+      "campUpgradePrice": 50,
+      "attackType": 1,
       "idleLayout": {
         "width": 81,
         "height": 71,
@@ -4641,7 +5060,12 @@
           "flat": 5,
           "maxHpPercent": 5
         },
-        "infectSeconds": 3
+        "infectSeconds": 3,
+        "diseaseSlot": 3,
+        "regenSlot": 4,
+        "infectFlat": 10,
+        "infectMaxHpPercent": 2,
+        "attackDownPercent": 20
       },
       "advanced": false,
       "id": 2002,
@@ -4668,8 +5092,34 @@
       "shards": 0,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1.1,
+          "speed": 1
+        }
+      ],
       "advStats": {
-        "hp": 500,
+        "hp": 400,
         "atk": 25,
         "knowledge": 0,
         "def": 1,
@@ -4677,7 +5127,48 @@
         "atkSpeed": 0.6,
         "crit": 0,
         "range": 1,
-        "spawnInterval": 6
+        "spawnInterval": 6,
+        "campDuration": 14,
+        "starStats": [
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1.1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1.1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1.1,
+            "speed": 1
+          }
+        ],
+        "zombie": {
+          "diseaseSeconds": 5,
+          "regen": {
+            "flat": 5,
+            "maxHpPercent": 5
+          },
+          "infectSeconds": 3,
+          "plagueLingerSeconds": 3,
+          "diseaseSlot": 3,
+          "regenSlot": 4,
+          "infectFlat": 10,
+          "infectMaxHpPercent": 2,
+          "attackDownPercent": 20
+        }
       },
       "advPortrait": {
         "dir": "zombie_v2",
@@ -4786,7 +5277,7 @@
               "kind": "buff",
               "buffId": 105,
               "title": "感染",
-              "body": "每秒扣除10+最大生命*2%的伤害,感染时间内死亡时，非亡灵，元素单位可以转化成丧尸",
+              "body": "每秒扣除10+最大生命*2%的伤害",
               "bodyValueRanges": [
                 {
                   "start": 4,
@@ -4816,7 +5307,7 @@
               "kind": "buff",
               "buffId": 105,
               "title": "感染",
-              "body": "每秒扣除10+最大生命*2%的伤害,感染时间内死亡时，非亡灵，元素单位可以转化成丧尸",
+              "body": "每秒扣除10+最大生命*2%的伤害",
               "bodyValueRanges": [
                 {
                   "start": 4,
@@ -4834,7 +5325,7 @@
               "kind": "buff",
               "buffId": 105,
               "title": "感染",
-              "body": "每秒扣除10+最大生命*2%的伤害,感染时间内死亡时，非亡灵，元素单位可以转化成丧尸",
+              "body": "每秒扣除10+最大生命*2%的伤害",
               "bodyValueRanges": [
                 {
                   "start": 4,
@@ -4917,6 +5408,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "尸王",
       "scale": 1,
       "advScale": 1.3,
@@ -4959,6 +5451,9 @@
       },
       "impactMs": 230,
       "buildingHp": 500,
+      "campDuration": 17,
+      "campUpgradePrice": 100,
+      "attackType": 1,
       "idleLayout": {
         "width": 54,
         "height": 70,
@@ -4997,11 +5492,11 @@
       "rarity": "rare",
       "rank": 2,
       "faction": "undead",
-      "hp": 100,
-      "atk": 16,
-      "interval": 0.9090909090909091,
+      "hp": 65,
+      "atk": 13,
+      "interval": 1,
       "range": 2,
-      "speed": 1.52,
+      "speed": 1.4,
       "spawnInterval": 3,
       "cap": 3,
       "sprite": "unit_archer",
@@ -5072,16 +5567,115 @@
       "shards": 140,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        }
+      ],
+      "ghost": {
+        "immunePhysical": true,
+        "nonPhysical": 2,
+        "sealSlot": 3,
+        "duration": 6,
+        "cooldown": 10,
+        "drainSlot": 4,
+        "drain": 1,
+        "possessRank": 0
+      },
+      "ghostSockets": [
+        [
+          7.25,
+          -5.91
+        ],
+        [
+          5.34,
+          -8.47
+        ],
+        [
+          4.13,
+          -9.41
+        ],
+        [
+          4.2,
+          -10.13
+        ],
+        [
+          6.92,
+          -9.51
+        ],
+        [
+          21.44,
+          -0.7
+        ]
+      ],
       "advStats": {
-        "hp": 100,
-        "atk": 16,
+        "hp": 70,
+        "atk": 15,
         "knowledge": 8,
         "def": 0,
-        "moveSpeed": 1.52,
-        "atkSpeed": 1.1,
+        "moveSpeed": 1.4,
+        "atkSpeed": 1.2,
         "crit": 8,
         "range": 2,
-        "spawnInterval": 3
+        "spawnInterval": 3,
+        "campDuration": 17,
+        "starStats": [
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          }
+        ],
+        "ghost": {
+          "immunePhysical": true,
+          "nonPhysical": 2,
+          "sealSlot": 3,
+          "duration": 6,
+          "cooldown": 10,
+          "drainSlot": 4,
+          "drain": 1,
+          "possessRank": 3
+        }
       },
       "advPortrait": {
         "dir": "ghost_v2",
@@ -5136,6 +5730,36 @@
           ]
         ],
         "impactMs": 225,
+        "ghostSockets": [
+          [
+            11.7,
+            -3.97
+          ],
+          [
+            11.8,
+            -4.2
+          ],
+          [
+            11.92,
+            -4.46
+          ],
+          [
+            11.58,
+            -5.77
+          ],
+          [
+            9.7,
+            -6.74
+          ],
+          [
+            17.39,
+            -4.36
+          ],
+          [
+            23.26,
+            -1.33
+          ]
+        ],
         "idleLayout": {
           "width": 61,
           "height": 70,
@@ -5252,6 +5876,7 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "怨灵",
       "scale": 1,
       "advScale": 1,
@@ -5298,6 +5923,9 @@
       },
       "impactMs": 195,
       "buildingHp": 500,
+      "campDuration": 17,
+      "campUpgradePrice": 100,
+      "attackType": 2,
       "idleLayout": {
         "width": 61,
         "height": 70,
@@ -5336,20 +5964,20 @@
       "rarity": "rare",
       "rank": 2,
       "faction": "undead",
-      "hp": 170,
-      "atk": 15,
-      "interval": 1,
+      "hp": 130,
+      "atk": 12,
+      "interval": 1.25,
       "range": 1,
-      "speed": 1.67,
+      "speed": 1.2,
       "spawnInterval": 3.5,
       "cap": 3,
-      "sprite": "unit_whelp",
+      "sprite": "unit_archer",
       "flying": true,
       "career": 2004,
-      "job": 7,
+      "job": 2,
       "race": 2,
       "corpse": false,
-      "defense": 3,
+      "defense": 2,
       "knowledge": 6,
       "skills": [
         {
@@ -5405,16 +6033,89 @@
       "shards": 152,
       "advCost": 8,
       "advMats": 8,
+      "starStats": [
+        {
+          "hp": 1.1,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.2
+        },
+        {
+          "hp": 1.1,
+          "atk": 1.1,
+          "def": 1,
+          "speed": 1.2
+        }
+      ],
+      "gargoyle": {
+        "triggerHpPercent": 30,
+        "healMaxHpPercent": 20,
+        "defenseBonus": 10,
+        "duration": 5,
+        "cooldown": 30,
+        "magic": 1,
+        "rangeBonus": 1,
+        "releaseMs": 145
+      },
       "advStats": {
-        "hp": 170,
-        "atk": 15,
+        "hp": 155,
+        "atk": 14,
         "knowledge": 6,
         "def": 3,
-        "moveSpeed": 1.67,
-        "atkSpeed": 1,
+        "moveSpeed": 1.2,
+        "atkSpeed": 0.8,
         "crit": 5,
         "range": 1,
-        "spawnInterval": 3.5
+        "spawnInterval": 3.5,
+        "campDuration": 19.5,
+        "starStats": [
+          {
+            "hp": 1.1,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.2
+          },
+          {
+            "hp": 1.1,
+            "atk": 1.1,
+            "def": 1,
+            "speed": 1.2
+          }
+        ],
+        "gargoyle": {
+          "triggerHpPercent": 30,
+          "healMaxHpPercent": 20,
+          "defenseBonus": 10,
+          "duration": 5,
+          "cooldown": 30,
+          "magic": 0.5,
+          "rangeBonus": 1,
+          "releaseMs": 175
+        }
       },
       "advPortrait": {
         "dir": "gargoyle_v2",
@@ -5508,7 +6209,7 @@
         105
       ],
       "raceName": "亡灵",
-      "jobName": "飞行",
+      "jobName": "刺客",
       "bio": "挨打是我的本职，变成石头那几秒算带薪休假。反正石头也不会喊疼。",
       "traitText": "石像  当前生命低于30%变成高防御的石像落在地上，每秒回复最大生命20% 的生命，防御力+10\n无法进行攻击， 5 秒后变回石像鬼，冷却时间 30 秒，触发条件可被AI修改",
       "advText": "石肤  受到的魔法攻击伤害减少50%",
@@ -5550,7 +6251,7 @@
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
-              "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
             }
           ],
           "valueRanges": [
@@ -5602,7 +6303,7 @@
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
-              "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
             }
           ],
           "valueRanges": [
@@ -5613,9 +6314,10 @@
           ]
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "黑曜石像鬼",
-      "scale": 1,
-      "advScale": 1,
+      "scale": 1.1,
+      "advScale": 1.1,
       "dir": "gargoyle",
       "body": "buildings/gargoyle_idle/idle",
       "footRatio": 0.953125,
@@ -5683,10 +6385,14 @@
           "spriteOffset": [
             -1,
             0.5
-          ]
+          ],
+          "releaseMs": 145
         }
       ],
       "buildingHp": 500,
+      "campDuration": 19.5,
+      "campUpgradePrice": 100,
+      "attackType": 1,
       "idleLayout": {
         "width": 78,
         "height": 70,
@@ -5725,9 +6431,9 @@
       "rarity": "epic",
       "rank": 3,
       "faction": "undead",
-      "hp": 240,
-      "atk": 24,
-      "interval": 1,
+      "hp": 190,
+      "atk": 21,
+      "interval": 1.0526315789473684,
       "range": 1,
       "speed": 1.45,
       "spawnInterval": 5,
@@ -5768,7 +6474,15 @@
       "critChance": 0.1,
       "vampire": {
         "lifestealAura": 0.15,
-        "lifesteal": 0.4
+        "lifesteal": 0.4,
+        "auraSlot": 3,
+        "slot": 4,
+        "range": 2,
+        "duration": 8,
+        "cooldown": 16,
+        "knowledgeMul": 1,
+        "healPercent": 40,
+        "castTenths": 8
       },
       "advanced": true,
       "id": 2005,
@@ -5794,16 +6508,86 @@
       "shards": 0,
       "advCost": 12,
       "advMats": 12,
+      "starStats": [
+        {
+          "hp": 1.15,
+          "atk": 1,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1.15,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1.15,
+          "def": 1,
+          "speed": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1.15,
+          "def": 1,
+          "speed": 1
+        }
+      ],
       "advStats": {
-        "hp": 240,
+        "hp": 190,
         "atk": 24,
         "knowledge": 12,
         "def": 2,
         "moveSpeed": 1.45,
-        "atkSpeed": 1,
+        "atkSpeed": 1.05,
         "crit": 10,
         "range": 1,
-        "spawnInterval": 5
+        "spawnInterval": 5,
+        "campDuration": 17,
+        "starStats": [
+          {
+            "hp": 1.15,
+            "atk": 1,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1.15,
+            "def": 1,
+            "speed": 1
+          }
+        ],
+        "vampire": {
+          "lifestealAura": 0.15,
+          "lifesteal": 0.4,
+          "immortal": {
+            "slot": 6,
+            "healMaxHpPercent": 80,
+            "cooldown": 30
+          },
+          "auraSlot": 3,
+          "slot": 4,
+          "range": 2,
+          "duration": 8,
+          "cooldown": 16,
+          "knowledgeMul": 1,
+          "healPercent": 40,
+          "castTenths": 8
+        }
       },
       "advPortrait": {
         "dir": "vampire_v2",
@@ -5853,8 +6637,8 @@
             -1.5
           ],
           [
-            -5.5,
-            2
+            -6,
+            -0.5
           ]
         ],
         "impactMs": 195,
@@ -5979,11 +6763,11 @@
         },
         {
           "name": "吸血光环",
-          "detail": "自身格内的友军单位获得吸血效果，回复每次攻击造成伤害的 15%",
+          "detail": "自身格及邻格内的友军单位获得吸血效果，回复每次攻击造成伤害的 15%",
           "valueRanges": [
             {
-              "start": 28,
-              "end": 30
+              "start": 31,
+              "end": 33
             }
           ]
         },
@@ -6027,14 +6811,15 @@
           "baseCooldown": 16
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "吸血鬼伯爵",
       "scale": 1,
       "advScale": 1,
       "dir": "vampire",
-      "body": "buildings/vampire_castle/body_lv1",
-      "footRatio": 1,
-      "advBody": "buildings/vampire_castle/body_lv2",
-      "advFootRatio": 1,
+      "body": "buildings/abbey/blood_manor",
+      "footRatio": 0.96875,
+      "advBody": "buildings/abbey/blood_manor_lv2",
+      "advFootRatio": 0.96875,
       "clips": {
         "idle": [
           372,
@@ -6101,6 +6886,9 @@
         }
       ],
       "buildingHp": 700,
+      "campDuration": 17,
+      "campUpgradePrice": 150,
+      "attackType": 1,
       "idleLayout": {
         "width": 62,
         "height": 71,
@@ -6139,7 +6927,7 @@
       "rarity": "epic",
       "rank": 3,
       "faction": "undead",
-      "hp": 140,
+      "hp": 105,
       "atk": 10,
       "interval": 1.25,
       "range": 3,
@@ -6171,32 +6959,231 @@
       },
       "offsets": [
         [
-          0,
-          0
+          -2.5,
+          -5
+        ],
+        [
+          -6,
+          -5
         ],
         [
           0,
-          0
-        ],
-        [
-          0,
-          0
+          -5
         ]
       ],
       "stars": 2,
       "shards": 73,
       "advCost": 12,
       "advMats": 12,
+      "starStats": [
+        {
+          "hp": 1.15,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "knowledge": 1
+        },
+        {
+          "hp": 1.15,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "knowledge": 1.15
+        },
+        {
+          "hp": 1.15,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "knowledge": 1.15
+        },
+        {
+          "hp": 1.15,
+          "atk": 1,
+          "def": 1,
+          "speed": 1,
+          "knowledge": 1.15
+        }
+      ],
+      "necromancer": {
+        "raiseCooldown": 2,
+        "range": 3,
+        "defenseDown": 20,
+        "curseCooldown": 10,
+        "duration": 10,
+        "kingCooldown": 50,
+        "blastMultiplier": 2,
+        "poisonSeconds": 6,
+        "blastCooldown": 10,
+        "poisonMaxHpPercent": 8
+      },
       "advStats": {
-        "hp": 140,
+        "hp": 125,
         "atk": 10,
-        "knowledge": 30,
+        "knowledge": 35,
         "def": 1,
         "moveSpeed": 1.14,
         "atkSpeed": 0.8,
         "crit": 0,
         "range": 3,
-        "spawnInterval": 5
+        "spawnInterval": 5,
+        "campDuration": 17,
+        "starStats": [
+          {
+            "hp": 1.15,
+            "atk": 1,
+            "def": 1,
+            "speed": 1,
+            "knowledge": 1
+          },
+          {
+            "hp": 1.15,
+            "atk": 1,
+            "def": 1,
+            "speed": 1,
+            "knowledge": 1.15
+          },
+          {
+            "hp": 1.15,
+            "atk": 1,
+            "def": 1,
+            "speed": 1,
+            "knowledge": 1.15
+          },
+          {
+            "hp": 1.15,
+            "atk": 1,
+            "def": 1,
+            "speed": 1,
+            "knowledge": 1.15
+          }
+        ]
+      },
+      "advPortrait": {
+        "dir": "necromancer_v2",
+        "clips": {
+          "idle": [
+            320,
+            319,
+            320,
+            319,
+            320,
+            319
+          ],
+          "run": [
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140
+          ],
+          "attack": [
+            105,
+            80,
+            70,
+            65,
+            45,
+            45,
+            45,
+            35,
+            35,
+            35,
+            35,
+            40,
+            40,
+            45
+          ]
+        },
+        "offsets": [
+          [
+            -2.5,
+            -4.5
+          ],
+          [
+            -2,
+            -3
+          ],
+          [
+            4.5,
+            -4.5
+          ]
+        ],
+        "impactMs": 320,
+        "skillClips": [
+          {
+            "action": "skill/skill1",
+            "slots": [
+              3,
+              4,
+              5,
+              6
+            ],
+            "finish": false,
+            "durationMs": [
+              80,
+              55,
+              55,
+              55,
+              55,
+              50,
+              50,
+              50,
+              50,
+              55,
+              50,
+              50,
+              45,
+              40,
+              40,
+              40,
+              35,
+              35,
+              35,
+              35,
+              40
+            ],
+            "loop": false,
+            "spriteOffset": [
+              -2.5,
+              6
+            ]
+          }
+        ],
+        "idleLayout": {
+          "width": 67,
+          "height": 66,
+          "footX": -3.5,
+          "footWidth": 38,
+          "offsets": [
+            [
+              -34.5,
+              -68
+            ],
+            [
+              -33.5,
+              -67
+            ],
+            [
+              -34.5,
+              -67
+            ],
+            [
+              -34.5,
+              -67
+            ],
+            [
+              -34.5,
+              -67
+            ],
+            [
+              -34.5,
+              -67
+            ]
+          ]
+        }
       },
       "costs": [
         6,
@@ -6206,23 +7193,34 @@
       "raceName": "亡灵",
       "jobName": "召唤",
       "bio": "我这儿从不缺人手，它们不要工钱，也不要加班费。唯一的缺点是，每天都得重新招一遍。",
-      "traitText": "死灵法术  尸体可以复活为骷髅（骷髅战士），冷却时间 2 秒",
-      "advText": "死亡领袖  所有死灵法师的召唤物生命+20%，攻击+15%，防御+10%",
+      "traitText": "死灵法术  尸体可以复活为骷髅（骷髅战士），星级以当前持有卡牌的星级为准，冷却时间 2 秒,释放距离3",
+      "advText": "召唤尸王  召唤一具尸王，冷却时间 50 秒，最多只能存在一具",
       "traits": [
         {
           "name": "死灵法术",
-          "detail": "尸体可以复活为骷髅（骷髅战士），冷却时间 2 秒",
+          "detail": "尸体可以复活为骷髅（骷髅战士），星级以当前持有卡牌的星级为准，冷却时间 2 秒,释放距离3",
           "valueRanges": [
             {
-              "start": 21,
-              "end": 22
+              "start": 36,
+              "end": 37
+            },
+            {
+              "start": 44,
+              "end": 45
             }
           ],
           "baseCooldown": 2
         },
         {
-          "name": "死亡领袖",
-          "detail": "所有死灵法师的召唤物生命+20%，攻击+15%，防御+10%"
+          "name": "召唤尸王",
+          "detail": "召唤一具尸王，冷却时间 50 秒，最多只能存在一具",
+          "valueRanges": [
+            {
+              "start": 12,
+              "end": 14
+            }
+          ],
+          "baseCooldown": 50
         }
       ],
       "starSkills": [
@@ -6248,15 +7246,60 @@
         },
         {
           "name": "苦痛诅咒",
-          "detail": "降低目标格子内所有敌方单位防御 20%，\n冷却时间 8 秒，持续 5 秒",
-          "baseCooldown": 8
+          "detail": "降低目标格子内所有敌方单位防御 20%，冷却时间 10秒，持续 10 秒",
+          "valueRanges": [
+            {
+              "start": 16,
+              "end": 18
+            },
+            {
+              "start": 25,
+              "end": 27
+            },
+            {
+              "start": 32,
+              "end": 34
+            }
+          ],
+          "baseCooldown": 10
         },
         {
-          "name": "召唤尸王",
-          "detail": "召唤一具满星的尸王，冷却时间 30 秒",
-          "baseCooldown": 30
+          "name": "毒爆",
+          "detail": "目标格及邻近格造成知识*2的伤害，并给目标单位施加毒，持续6秒，冷却时间10秒",
+          "links": [
+            {
+              "start": 25,
+              "end": 26,
+              "kind": "buff",
+              "buffId": 104,
+              "title": "毒",
+              "body": "每秒受到最大生命8%伤害",
+              "bodyValueRanges": [
+                {
+                  "start": 8,
+                  "end": 9
+                }
+              ]
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 12,
+              "end": 13
+            },
+            {
+              "start": 29,
+              "end": 30
+            },
+            {
+              "start": 36,
+              "end": 38
+            }
+          ],
+          "baseCooldown": 10
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "死灵教主",
       "scale": 1,
       "advScale": 1,
@@ -6267,139 +7310,113 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120
+          347,
+          348,
+          347,
+          347,
+          348,
+          347
         ],
         "run": [
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120
+          69,
+          69,
+          68,
+          69,
+          69,
+          69,
+          68,
+          69
         ],
         "attack": [
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120
+          40,
+          40,
+          40,
+          40,
+          35,
+          35,
+          45,
+          45,
+          60,
+          60,
+          40,
+          35,
+          35,
+          40,
+          50,
+          60
         ]
       },
+      "impactMs": 320,
+      "skillClips": [
+        {
+          "action": "skill/skill1",
+          "slots": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "finish": false,
+          "durationMs": [
+            80,
+            75,
+            65,
+            60,
+            55,
+            55,
+            55,
+            55,
+            65,
+            60,
+            60,
+            45,
+            40,
+            40,
+            40,
+            40,
+            50,
+            60
+          ],
+          "loop": false,
+          "spriteOffset": [
+            -3.5,
+            1
+          ]
+        }
+      ],
       "buildingHp": 700,
+      "campDuration": 17,
+      "campUpgradePrice": 150,
+      "attackType": 2,
       "idleLayout": {
-        "width": 85,
-        "height": 86,
-        "footX": 5,
-        "footWidth": 53,
+        "width": 61,
+        "height": 66,
+        "footX": 0,
+        "footWidth": 33,
         "offsets": [
           [
-            -45.5,
-            -85
+            -30.5,
+            -66
           ],
           [
-            -45.5,
-            -85
+            -30.5,
+            -66
           ],
           [
-            -45.5,
-            -87
+            -30.5,
+            -67
           ],
           [
-            -45.5,
-            -87
+            -30.5,
+            -66
           ],
           [
-            -45.5,
-            -89
+            -30.5,
+            -66
           ],
           [
-            -45.5,
-            -89
-          ],
-          [
-            -45.5,
-            -91
-          ],
-          [
-            -45.5,
-            -91
-          ],
-          [
-            -45.5,
-            -87
-          ],
-          [
-            -45.5,
-            -87
-          ],
-          [
-            -45.5,
-            -85
-          ],
-          [
-            -45.5,
-            -85
-          ],
-          [
-            -45.5,
-            -89
-          ],
-          [
-            -45.5,
-            -89
+            -30.5,
+            -67
           ]
         ]
       }
@@ -6409,7 +7426,7 @@
       "rarity": "legend",
       "rank": 4,
       "faction": "undead",
-      "hp": 460,
+      "hp": 425,
       "atk": 40,
       "interval": 1.1111111111111112,
       "range": 1,
@@ -6424,14 +7441,6 @@
       "corpse": false,
       "defense": 4,
       "knowledge": 18,
-      "statMul": {
-        "hp": 1.2,
-        "atk": 1,
-        "knowledge": 1,
-        "def": 1.2,
-        "crit": 1,
-        "speed": 1
-      },
       "critChance": 0.1,
       "advanced": true,
       "id": 2007,
@@ -6441,32 +7450,205 @@
       },
       "offsets": [
         [
-          0,
-          0
+          -2.5,
+          -3
         ],
         [
-          0,
-          0
+          -5,
+          -3
         ],
         [
-          0,
-          0
+          3.5,
+          6
         ]
       ],
       "stars": 4,
       "shards": 0,
       "advCost": 20,
       "advMats": 20,
+      "deathKnight": {
+        "soulSlot": 2,
+        "fearSlot": 1,
+        "auraSlot": 3,
+        "pactSlot": 4,
+        "lifetime": 30,
+        "armyCooldown": 35,
+        "invulnerable": 5,
+        "refund": 1,
+        "fearDuration": 6,
+        "fearCooldown": 5,
+        "fearChance": 50,
+        "aura": 30,
+        "heal": 80,
+        "attack": 80,
+        "pactDuration": 10,
+        "pactCooldown": 10,
+        "releaseMs": 940,
+        "castMs": 1440
+      },
       "advStats": {
-        "hp": 460,
-        "atk": 40,
+        "hp": 475,
+        "atk": 44,
         "knowledge": 18,
         "def": 4,
         "moveSpeed": 1.52,
         "atkSpeed": 0.9,
         "crit": 10,
         "range": 1,
-        "spawnInterval": 7.5
+        "spawnInterval": 7.5,
+        "campDuration": 17,
+        "deathKnight": {
+          "soulSlot": 2,
+          "fearSlot": 1,
+          "auraSlot": 3,
+          "pactSlot": 4,
+          "lifetime": 30,
+          "armyCooldown": 35,
+          "invulnerable": 5,
+          "refund": 1,
+          "fearDuration": 6,
+          "fearCooldown": 5,
+          "fearChance": 50,
+          "aura": 30,
+          "heal": 80,
+          "attack": 80,
+          "pactDuration": 10,
+          "pactCooldown": 10,
+          "releaseMs": 910,
+          "castMs": 1700
+        }
+      },
+      "advPortrait": {
+        "dir": "death_knight_v2",
+        "clips": {
+          "idle": [
+            350,
+            350,
+            350,
+            350,
+            350,
+            350
+          ],
+          "run": [
+            80,
+            60,
+            70,
+            100,
+            80,
+            100,
+            120,
+            90
+          ],
+          "attack": [
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            80,
+            80,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40
+          ]
+        },
+        "offsets": [
+          [
+            -2.5,
+            -3.5
+          ],
+          [
+            -12.5,
+            -2.5
+          ],
+          [
+            5,
+            4.5
+          ]
+        ],
+        "impactMs": 200,
+        "skillClips": [
+          {
+            "action": "skill/skill5",
+            "slots": [
+              5,
+              6,
+              1,
+              4
+            ],
+            "finish": false,
+            "durationMs": [
+              140,
+              70,
+              70,
+              70,
+              70,
+              70,
+              70,
+              70,
+              70,
+              70,
+              70,
+              70,
+              90,
+              100,
+              90,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60,
+              90
+            ],
+            "loop": false,
+            "spriteOffset": [
+              -0.5,
+              6.5
+            ],
+            "releaseMs": 910
+          }
+        ],
+        "idleLayout": {
+          "width": 95,
+          "height": 97,
+          "footX": 1,
+          "footWidth": 65,
+          "offsets": [
+            [
+              -45.5,
+              -99
+            ],
+            [
+              -50.5,
+              -100
+            ],
+            [
+              -49.5,
+              -100
+            ],
+            [
+              -47.5,
+              -100
+            ],
+            [
+              -47.5,
+              -100
+            ],
+            [
+              -45.5,
+              -100
+            ]
+          ]
+        }
       },
       "costs": [
         2,
@@ -6476,134 +7658,232 @@
       "raceName": "亡灵",
       "jobName": "骑兵",
       "bio": "我讲义气，队友倒下我会扶它们起来再战。只是偶尔，扶之前得先咬一口。",
-      "traitText": "亡灵降临  目标格内的所有单位尸体复活，为死亡骑士作战，持续 15 秒，冷却时间 25 秒",
-      "advText": "黑暗降临  复活的单位是无敌的，持续 20 秒",
+      "traitText": "亡灵大军  目标格及邻格内的所有单位尸体复活，为死亡骑士作战，持续 30 秒后消失，冷却时间 35 秒,复活后的士兵种族为亡灵",
+      "advText": "黑暗降临  亡灵大军变为黑暗降临，去除持续时间限制，并且复活的单位前5秒是无敌状态，复活的单位是亡灵族",
       "traits": [
         {
-          "name": "亡灵降临",
-          "detail": "目标格内的所有单位尸体复活，为死亡骑士作战，持续 15 秒，冷却时间 25 秒",
+          "name": "亡灵大军",
+          "detail": "目标格及邻格内的所有单位尸体复活，为死亡骑士作战，持续 30 秒后消失，冷却时间 35 秒,复活后的士兵种族为亡灵",
           "valueRanges": [
             {
-              "start": 25,
-              "end": 27
+              "start": 28,
+              "end": 30
             },
             {
-              "start": 35,
-              "end": 37
+              "start": 41,
+              "end": 43
             }
           ],
-          "baseCooldown": 25
+          "baseCooldown": 35
         },
         {
           "name": "黑暗降临",
-          "detail": "复活的单位是无敌的，持续 20 秒"
+          "detail": "亡灵大军变为黑暗降临，去除持续时间限制，并且复活的单位前5秒是无敌状态，复活的单位是亡灵族",
+          "valueRanges": [
+            {
+              "start": 28,
+              "end": 29
+            }
+          ]
         }
       ],
       "starSkills": [
         {
-          "name": "生命强化",
-          "detail": "生命+20%",
+          "name": "恐惧领域",
+          "detail": "对目标格内的敌人释放恐惧,持续6秒，冷却时间5秒",
+          "links": [
+            {
+              "start": 10,
+              "end": 12,
+              "kind": "buff",
+              "buffId": 120,
+              "title": "恐惧",
+              "body": "受该状态影响的单位在攻击时有50%概率无法行动",
+              "bodyValueRanges": [
+                {
+                  "start": 14,
+                  "end": 16
+                }
+              ]
+            }
+          ],
           "valueRanges": [
             {
-              "start": 3,
-              "end": 5
+              "start": 15,
+              "end": 16
+            },
+            {
+              "start": 22,
+              "end": 23
             }
-          ]
+          ],
+          "baseCooldown": 5
         },
         {
-          "name": "防御强化",
-          "detail": "防御+20%",
+          "name": "亡魂领域",
+          "detail": "自身格及邻格有单位死亡时，吸收灵魂，每一点灵魂减少亡灵大军冷却时间1秒",
           "valueRanges": [
             {
-              "start": 3,
-              "end": 5
+              "start": 33,
+              "end": 34
             }
           ]
         },
         {
           "name": "黑暗光环",
-          "detail": "自身格内及邻近格内的亡灵，恶魔单位最大生命+15%，攻击+15%，移速+15%，其他单位最大生命-15%"
+          "detail": "自身格及邻格内的友军攻击+30%",
+          "valueRanges": [
+            {
+              "start": 13,
+              "end": 15
+            }
+          ]
         },
         {
           "name": "死亡契约",
-          "detail": "吞噬友军单位，恢复自身生命值，\n回复量为目标单位的 80%"
+          "detail": "吞噬友军单位，恢复自身生命值和提高自身攻击力，回复量为目标单位的 80%，攻击力为目标单位的80%,持续10秒，冷却时间10秒，可叠加",
+          "valueRanges": [
+            {
+              "start": 33,
+              "end": 35
+            },
+            {
+              "start": 46,
+              "end": 48
+            },
+            {
+              "start": 52,
+              "end": 54
+            },
+            {
+              "start": 60,
+              "end": 62
+            }
+          ],
+          "baseCooldown": 10
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "黑暗统领",
       "scale": 1.1,
       "advScale": 1.1,
-      "dir": "death_knight/registered",
+      "dir": "death_knight",
       "body": "buildings/death_knight_idle/base",
       "footRatio": 0.953125,
       "advBody": "buildings/death_knight_idle/base",
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120,
-          120
+          550,
+          190,
+          260,
+          460,
+          290,
+          350
         ],
-        "run": [],
-        "attack": []
+        "run": [
+          80,
+          60,
+          60,
+          90,
+          90,
+          120,
+          120,
+          80
+        ],
+        "attack": [
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60,
+          60
+        ]
       },
+      "impactMs": 360,
+      "skillClips": [
+        {
+          "action": "skill/skill5",
+          "slots": [
+            5,
+            6,
+            1,
+            4
+          ],
+          "finish": false,
+          "durationMs": [
+            80,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            90,
+            120,
+            100,
+            70,
+            70,
+            55,
+            55,
+            55,
+            55,
+            55,
+            65,
+            90
+          ],
+          "loop": false,
+          "spriteOffset": [
+            -0.5,
+            3
+          ],
+          "releaseMs": 940
+        }
+      ],
       "buildingHp": 1000,
+      "campDuration": 17,
+      "campUpgradePrice": 250,
+      "attackType": 1,
       "idleLayout": {
-        "width": 95,
-        "height": 97,
-        "footX": 6,
-        "footWidth": 57,
+        "width": 94,
+        "height": 98,
+        "footX": 0.5,
+        "footWidth": 65,
         "offsets": [
           [
-            -51.5,
+            -44,
+            -99
+          ],
+          [
+            -42,
+            -100
+          ],
+          [
+            -44,
             -101
           ],
           [
-            -51.5,
+            -48,
             -101
           ],
           [
-            -51.5,
-            -101
+            -49,
+            -100
           ],
           [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
-          ],
-          [
-            -51.5,
-            -101
+            -48,
+            -99
           ]
         ]
       }
@@ -6613,11 +7893,11 @@
       "rarity": "legend",
       "rank": 4,
       "faction": "undead",
-      "hp": 520,
+      "hp": 360,
       "atk": 28,
       "interval": 1.25,
       "range": 1,
-      "speed": 1.22,
+      "speed": 1.6,
       "spawnInterval": 12,
       "cap": 1,
       "sprite": "unit_archer",
@@ -6626,7 +7906,7 @@
       "job": 2,
       "race": 2,
       "corpse": false,
-      "defense": 3,
+      "defense": 2,
       "knowledge": 70,
       "skills": [
         {
@@ -6634,24 +7914,25 @@
           "id": 3047,
           "kind": 107,
           "active": true,
-          "cooldown": 4,
+          "cooldown": 5,
           "duration": 0,
-          "range": 2,
+          "range": 3,
           "targets": "enemy",
-          "cellTarget": true
+          "cellTarget": true,
+          "attackMul": 2
         },
         {
           "slot": 4,
           "id": 3049,
           "kind": 109,
           "active": true,
-          "cooldown": 0,
-          "duration": 0,
+          "cooldown": 30,
+          "duration": 30,
           "range": 0,
           "targets": "self",
           "cellTarget": false,
           "oniClone": {
-            "attackPercent": 50
+            "attackPercent": 70
           }
         },
         {
@@ -6659,16 +7940,16 @@
           "id": 3045,
           "kind": 105,
           "active": true,
-          "cooldown": 0,
-          "duration": 0,
+          "cooldown": 25,
+          "duration": 20,
           "range": 0,
           "targets": "self",
           "cellTarget": false,
           "yomiBlade": {
-            "yomiSeconds": 5,
+            "yomiSeconds": 4,
             "maxStacks": 5,
-            "blastKnowledgeMul": 4,
-            "knowledgePerStack": 1,
+            "blastAttackMul": 4,
+            "attackPerStack": 1,
             "damageType": 102
           }
         }
@@ -6677,8 +7958,8 @@
       "ghostCleave": {
         "chance": 0.4
       },
-      "yomiNoHeal": true,
       "advanced": false,
+      "curseSeconds": 6,
       "id": 2010,
       "art": {
         "backdrop": "card-window-bg-oni-shrine",
@@ -6688,15 +7969,15 @@
       "offsets": [
         [
           0.5,
-          0.5
+          -3.5
         ],
         [
-          1.5,
-          2
+          -1.5,
+          -4
         ],
         [
-          9.5,
-          5.5
+          6.5,
+          2.5
         ]
       ],
       "stars": 1,
@@ -6704,95 +7985,171 @@
       "advCost": 20,
       "advMats": 20,
       "advStats": {
-        "hp": 520,
-        "atk": 28,
+        "hp": 400,
+        "atk": 31,
         "knowledge": 70,
-        "def": 3,
-        "moveSpeed": 1.22,
-        "atkSpeed": 0.8,
+        "def": 2,
+        "moveSpeed": 1.85,
+        "atkSpeed": 0.95,
         "crit": 5,
         "range": 1,
-        "spawnInterval": 12
+        "spawnInterval": 12,
+        "campDuration": 26,
+        "awakening": {
+          "slot": 6,
+          "id": 3050,
+          "kind": 110,
+          "active": true,
+          "cooldown": 20,
+          "duration": 10,
+          "range": 0,
+          "targets": "self",
+          "cellTarget": false,
+          "awaken": {
+            "damagePercent": 50,
+            "lifestealPerTarget": 10,
+            "moveSpeedPerTarget": 10,
+            "cleavePerTarget": 5,
+            "yomiSecondsPerTarget": 1,
+            "attackPerTarget": 10,
+            "radius": 1
+          }
+        }
       },
       "advPortrait": {
         "dir": "oni_samurai_v2",
         "clips": {
           "idle": [
-            340,
-            340,
-            340,
-            340,
-            340,
-            340
+            360,
+            360,
+            360,
+            360,
+            360,
+            360
           ],
           "run": [
-            78,
-            78,
-            78,
-            78,
-            78,
-            78,
-            78,
-            78,
-            78,
-            78
+            120,
+            120,
+            120,
+            130,
+            120,
+            120,
+            120,
+            130
           ],
           "attack": [
-            70,
-            60,
-            60,
-            60,
             60,
             55,
-            90,
-            65,
-            80
+            55,
+            55,
+            45,
+            40,
+            40,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            40
+          ],
+          "attack2": [
+            60,
+            55,
+            55,
+            55,
+            45,
+            40,
+            40,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            40
           ]
         },
         "offsets": [
           [
-            -1,
-            0.5
+            -1.5,
+            -14.5
           ],
           [
-            -7,
-            0.5
+            -3.5,
+            -14.5
           ],
           [
-            1.5,
-            5
+            8.5,
+            -7.5
+          ],
+          [
+            11,
+            -13
           ]
         ],
         "impactMs": 310,
+        "skillClips": [
+          {
+            "action": "skill/skill5",
+            "slots": [
+              5,
+              6
+            ],
+            "finish": false,
+            "durationMs": [
+              40,
+              40,
+              40,
+              40,
+              40,
+              40,
+              60,
+              60,
+              60,
+              60,
+              60,
+              60
+            ],
+            "loop": false,
+            "spriteOffset": [
+              -2.5,
+              -10.5
+            ],
+            "releaseMs": 240
+          }
+        ],
         "idleLayout": {
-          "width": 62,
-          "height": 72,
-          "footX": 1.5,
-          "footWidth": 37,
+          "width": 49,
+          "height": 47,
+          "footX": -2.5,
+          "footWidth": 38,
           "offsets": [
             [
-              -30,
-              -71
+              -26.5,
+              -48
             ],
             [
-              -30,
-              -72
+              -26.5,
+              -49
             ],
             [
-              -31,
-              -73
+              -25.5,
+              -50
             ],
             [
-              -31,
-              -72
+              -25.5,
+              -50
             ],
             [
-              -31,
-              -71
+              -27.5,
+              -49
             ],
             [
-              -30,
-              -71
+              -27.5,
+              -48
             ]
           ]
         }
@@ -6805,12 +8162,12 @@
       "raceName": "亡灵",
       "jobName": "刺客",
       "bio": "我分得出两个一模一样的自己，唯一的问题是它们都不太能打。所以请冲我来，我比较贵。",
-      "traitText": "冥炎刀  将鬼火附着在刀身上，自身获得冥炎刀状态",
-      "advText": "鬼面觉醒  对当前格内的友军和敌军造成目标最大生命20%的伤害，并给自身施加一个增益状态鬼面，持续10秒，冷却20秒，无法被鬼分身继承",
+      "traitText": "冥炎刀  将鬼火附着在刀身上，自身获得冥炎刀状态，持续20秒，冷却时间25秒",
+      "advText": "鬼面觉醒  对自身格及邻格内的所有单位造成目标最大生命50%的伤害，并给自身施加一个增益状态鬼面，持续10秒，冷却20秒，无法被鬼分身继承",
       "traits": [
         {
           "name": "冥炎刀",
-          "detail": "将鬼火附着在刀身上，自身获得冥炎刀状态",
+          "detail": "将鬼火附着在刀身上，自身获得冥炎刀状态，持续20秒，冷却时间25秒",
           "links": [
             {
               "start": 14,
@@ -6818,7 +8175,7 @@
               "kind": "buff",
               "buffId": 114,
               "title": "冥炎刀",
-              "body": "给自身施加一个增益状态，伤害类型变为魔法伤害，对敌人造成伤害时可以给目标施加冥炎，持续5秒，最多施加5层，满层后爆炸，立即结算层数x知识x4的魔法伤害",
+              "body": "给自身施加一个增益状态，伤害类型变为魔法伤害，对敌人造成伤害时可以给目标施加冥炎，持续4秒，最多施加5层，满层后爆炸，立即结算层数x攻击力x4的魔法伤害",
               "bodyLinks": [
                 {
                   "start": 18,
@@ -6826,7 +8183,7 @@
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 },
                 {
                   "start": 38,
@@ -6834,21 +8191,25 @@
                   "kind": "buff",
                   "buffId": 111,
                   "title": "冥炎",
-                  "body": "每层给目标造成施法者知识x1/秒的伤害",
+                  "body": "每层给目标造成施法者攻击力x1/秒的伤害，持续4秒",
                   "bodyValueRanges": [
                     {
-                      "start": 13,
-                      "end": 14
+                      "start": 14,
+                      "end": 15
+                    },
+                    {
+                      "start": 23,
+                      "end": 24
                     }
                   ]
                 },
                 {
-                  "start": 71,
-                  "end": 75,
+                  "start": 72,
+                  "end": 76,
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 }
               ],
               "bodyValueRanges": [
@@ -6861,24 +8222,35 @@
                   "end": 51
                 },
                 {
-                  "start": 69,
-                  "end": 70
+                  "start": 70,
+                  "end": 71
                 }
               ]
             }
-          ]
+          ],
+          "valueRanges": [
+            {
+              "start": 22,
+              "end": 24
+            },
+            {
+              "start": 30,
+              "end": 32
+            }
+          ],
+          "baseCooldown": 25
         },
         {
           "name": "鬼面觉醒",
-          "detail": "对当前格内的友军和敌军造成目标最大生命20%的伤害，并给自身施加一个增益状态鬼面，持续10秒，冷却20秒，无法被鬼分身继承",
+          "detail": "对自身格及邻格内的所有单位造成目标最大生命50%的伤害，并给自身施加一个增益状态鬼面，持续10秒，冷却20秒，无法被鬼分身继承",
           "links": [
             {
-              "start": 38,
-              "end": 40,
+              "start": 40,
+              "end": 42,
               "kind": "buff",
               "buffId": 112,
               "title": "鬼面",
-              "body": "每次攻击附加吸血效果，鬼面觉醒每击中一个目标，吸血效果提升10%，攻速提升10%，移速提升10%，鬼炎霸斩概率提升5%,鬼炎持续时间增加1秒，",
+              "body": "每次攻击附加吸血效果，鬼面觉醒每击中一个目标，吸血效果提升10%，攻击力+10%，移速提升10%，鬼炎霸斩概率提升5%,鬼炎持续时间增加1秒，",
               "bodyValueRanges": [
                 {
                   "start": 29,
@@ -6905,16 +8277,16 @@
           ],
           "valueRanges": [
             {
-              "start": 19,
-              "end": 21
+              "start": 21,
+              "end": 23
             },
             {
-              "start": 43,
-              "end": 45
+              "start": 45,
+              "end": 47
             },
             {
-              "start": 49,
-              "end": 51
+              "start": 51,
+              "end": 53
             }
           ],
           "baseCooldown": 20
@@ -6931,7 +8303,7 @@
               "kind": "buff",
               "buffId": 114,
               "title": "冥炎刀",
-              "body": "给自身施加一个增益状态，伤害类型变为魔法伤害，对敌人造成伤害时可以给目标施加冥炎，持续5秒，最多施加5层，满层后爆炸，立即结算层数x知识x4的魔法伤害",
+              "body": "给自身施加一个增益状态，伤害类型变为魔法伤害，对敌人造成伤害时可以给目标施加冥炎，持续4秒，最多施加5层，满层后爆炸，立即结算层数x攻击力x4的魔法伤害",
               "bodyLinks": [
                 {
                   "start": 18,
@@ -6939,7 +8311,7 @@
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 },
                 {
                   "start": 38,
@@ -6947,21 +8319,25 @@
                   "kind": "buff",
                   "buffId": 111,
                   "title": "冥炎",
-                  "body": "每层给目标造成施法者知识x1/秒的伤害",
+                  "body": "每层给目标造成施法者攻击力x1/秒的伤害，持续4秒",
                   "bodyValueRanges": [
                     {
-                      "start": 13,
-                      "end": 14
+                      "start": 14,
+                      "end": 15
+                    },
+                    {
+                      "start": 23,
+                      "end": 24
                     }
                   ]
                 },
                 {
-                  "start": 71,
-                  "end": 75,
+                  "start": 72,
+                  "end": 76,
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 }
               ],
               "bodyValueRanges": [
@@ -6974,8 +8350,8 @@
                   "end": 51
                 },
                 {
-                  "start": 69,
-                  "end": 70
+                  "start": 70,
+                  "end": 71
                 }
               ]
             }
@@ -6989,42 +8365,46 @@
         },
         {
           "name": "瞬斩",
-          "detail": "可以瞬身到距离当前格2格距离的敌方格上进行斩击，冷却时间4秒",
+          "detail": "可以瞬身到距离当前格3格距离的敌方格上进行斩击，造成攻击力*2的伤害，冷却时间5秒",
           "valueRanges": [
             {
               "start": 10,
               "end": 11
             },
             {
-              "start": 28,
-              "end": 29
+              "start": 30,
+              "end": 31
+            },
+            {
+              "start": 39,
+              "end": 40
             }
           ],
-          "baseCooldown": 4
+          "baseCooldown": 5
         },
         {
           "name": "诅咒之力",
-          "detail": "带冥炎状态的单位无法恢复生命",
+          "detail": "对目标单位造成伤害时，施加诅咒,持续时间6秒",
           "links": [
             {
-              "start": 1,
-              "end": 3,
+              "start": 13,
+              "end": 15,
               "kind": "buff",
-              "buffId": 111,
-              "title": "冥炎",
-              "body": "每层给目标造成施法者知识x1/秒的伤害",
-              "bodyValueRanges": [
-                {
-                  "start": 13,
-                  "end": 14
-                }
-              ]
+              "buffId": 110,
+              "title": "诅咒",
+              "body": "受到该buff影响时，无法恢复生命"
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 20,
+              "end": 21
             }
           ]
         },
         {
           "name": "鬼分身",
-          "detail": "分出两个一摸一样的分身参与战斗，分身无防御力，攻击力只有本体的50%，其他属性一致，可以继承冥炎刀状态效果",
+          "detail": "分出两个一摸一样的分身参与战斗，分身无防御力，攻击力只有本体的70%，其他属性一致，可以继承冥炎刀状态效果，分身持续30秒，冷却时间30秒",
           "links": [
             {
               "start": 46,
@@ -7032,7 +8412,7 @@
               "kind": "buff",
               "buffId": 114,
               "title": "冥炎刀",
-              "body": "给自身施加一个增益状态，伤害类型变为魔法伤害，对敌人造成伤害时可以给目标施加冥炎，持续5秒，最多施加5层，满层后爆炸，立即结算层数x知识x4的魔法伤害",
+              "body": "给自身施加一个增益状态，伤害类型变为魔法伤害，对敌人造成伤害时可以给目标施加冥炎，持续4秒，最多施加5层，满层后爆炸，立即结算层数x攻击力x4的魔法伤害",
               "bodyLinks": [
                 {
                   "start": 18,
@@ -7040,7 +8420,7 @@
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 },
                 {
                   "start": 38,
@@ -7048,21 +8428,25 @@
                   "kind": "buff",
                   "buffId": 111,
                   "title": "冥炎",
-                  "body": "每层给目标造成施法者知识x1/秒的伤害",
+                  "body": "每层给目标造成施法者攻击力x1/秒的伤害，持续4秒",
                   "bodyValueRanges": [
                     {
-                      "start": 13,
-                      "end": 14
+                      "start": 14,
+                      "end": 15
+                    },
+                    {
+                      "start": 23,
+                      "end": 24
                     }
                   ]
                 },
                 {
-                  "start": 71,
-                  "end": 75,
+                  "start": 72,
+                  "end": 76,
                   "kind": "note",
                   "note": "魔法伤害",
                   "title": "魔法伤害",
-                  "body": "伤害类型为魔法，计算伤害时，敌人防御x0.8"
+                  "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
                 }
               ],
               "bodyValueRanges": [
@@ -7075,8 +8459,8 @@
                   "end": 51
                 },
                 {
-                  "start": 69,
-                  "end": 70
+                  "start": 70,
+                  "end": 71
                 }
               ]
             }
@@ -7085,13 +8469,23 @@
             {
               "start": 31,
               "end": 33
+            },
+            {
+              "start": 58,
+              "end": 60
+            },
+            {
+              "start": 66,
+              "end": 68
             }
-          ]
+          ],
+          "baseCooldown": 30
         }
       ],
+      "buildingDamageMask": 0,
       "advName": "黄泉将军",
-      "scale": 1,
-      "advScale": 1,
+      "scale": 1.2,
+      "advScale": 1.2,
       "dir": "oni_samurai",
       "body": "buildings/oni_barracks/body",
       "footRatio": 0.953125,
@@ -7099,71 +8493,499 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          333,
-          334,
-          333,
-          333,
-          375,
-          334
+          350,
+          350,
+          350,
+          350,
+          350,
+          350
         ],
         "run": [
-          83,
-          83,
-          84,
-          83,
-          83,
-          84,
-          83,
-          125
+          140,
+          140,
+          70,
+          70,
+          140,
+          140,
+          70,
+          70
         ],
         "attack": [
-          42,
-          38,
-          33,
-          30,
-          20,
-          26,
-          42,
           35,
-          38,
-          52,
-          50,
-          50,
-          64,
-          80
+          32,
+          31,
+          30,
+          30,
+          31,
+          48,
+          46,
+          45,
+          46,
+          51,
+          55,
+          58,
+          62
         ]
       },
       "impactMs": 189,
+      "skillClips": [
+        {
+          "action": "skill/skill5",
+          "slots": [
+            5,
+            6
+          ],
+          "finish": false,
+          "durationMs": [
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60
+          ],
+          "loop": false,
+          "spriteOffset": [
+            4,
+            -1.5
+          ],
+          "releaseMs": 240
+        }
+      ],
       "buildingHp": 1000,
+      "campDuration": 26,
+      "campUpgradePrice": 250,
+      "attackType": 1,
       "idleLayout": {
-        "width": 55,
-        "height": 69,
-        "footX": -0.5,
+        "width": 54,
+        "height": 70,
+        "footX": -1,
+        "footWidth": 42,
+        "offsets": [
+          [
+            -30,
+            -70
+          ],
+          [
+            -29,
+            -71
+          ],
+          [
+            -28,
+            -72
+          ],
+          [
+            -28,
+            -72
+          ],
+          [
+            -28,
+            -72
+          ],
+          [
+            -28,
+            -70
+          ]
+        ]
+      }
+    }
+  ],
+  "neutralUnits": [
+    {
+      "name": "死神",
+      "rarity": "legend",
+      "rank": 5,
+      "faction": "undead",
+      "hp": 999999,
+      "atk": 1,
+      "interval": 1.4285714285714286,
+      "range": 1,
+      "speed": 0.7,
+      "spawnInterval": 10,
+      "cap": 1,
+      "sprite": "unit_skeleton",
+      "flying": true,
+      "career": 2011,
+      "job": 10,
+      "race": 2,
+      "corpse": false,
+      "defense": 1,
+      "knowledge": 1,
+      "critChance": 0.01,
+      "id": 2011,
+      "neutral": true,
+      "advName": "死神",
+      "advStats": {
+        "hp": 999999,
+        "atk": 1,
+        "knowledge": 1,
+        "def": 1,
+        "moveSpeed": 0.7,
+        "atkSpeed": 0.7,
+        "crit": 0,
+        "range": 1,
+        "spawnInterval": 10,
+        "campDuration": 22
+      },
+      "scale": 1.6,
+      "advScale": 1.6,
+      "raceName": "亡灵",
+      "jobName": "规则系",
+      "bio": "又带走一个",
+      "reapChance": 0.5,
+      "reapRadius": 8,
+      "traits": [
+        {
+          "id": 3057,
+          "name": "收割",
+          "detail": "追踪自身格及8格内的双方士兵。攻击目标格内所有士兵，每名士兵有50%概率即死。无法攻击建筑",
+          "valueRanges": [
+            {
+              "start": 6,
+              "end": 7
+            },
+            {
+              "start": 31,
+              "end": 33
+            }
+          ]
+        },
+        {
+          "id": 3058,
+          "name": "虚空体质",
+          "detail": "无法被任何单位选中，闪避一切伤害"
+        }
+      ],
+      "starSkills": [
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        }
+      ],
+      "attackType": 1,
+      "buildingHp": 1000,
+      "campDuration": 1,
+      "dir": "grim_reaper",
+      "clips": {
+        "idle": [
+          300,
+          300,
+          300,
+          300,
+          300,
+          300
+        ],
+        "run": [
+          200,
+          250,
+          200,
+          250,
+          200,
+          250,
+          200,
+          250
+        ],
+        "attack": [
+          50,
+          50,
+          50,
+          60,
+          50,
+          40,
+          80,
+          50,
+          50,
+          50,
+          50,
+          50,
+          60,
+          40,
+          40,
+          50
+        ]
+      },
+      "offsets": [
+        [
+          -4,
+          -14
+        ],
+        [
+          -4.5,
+          -14
+        ],
+        [
+          -3.5,
+          -14.5
+        ]
+      ],
+      "impactMs": 300,
+      "idleLayout": {
+        "width": 45,
+        "height": 54,
+        "footX": -4.5,
         "footWidth": 36,
         "offsets": [
           [
-            -29.5,
-            -70
+            -25.5,
+            -53
           ],
           [
-            -29.5,
-            -71
+            -24.5,
+            -53
           ],
           [
-            -29.5,
-            -71
+            -23.5,
+            -55
           ],
           [
-            -29.5,
-            -71
+            -22.5,
+            -56
           ],
           [
-            -29.5,
-            -71
+            -23.5,
+            -57
           ],
           [
-            -29.5,
-            -70
+            -24.5,
+            -55
+          ]
+        ]
+      }
+    },
+    {
+      "name": "天秤判官",
+      "rarity": "legend",
+      "rank": 5,
+      "faction": "undead",
+      "hp": 999999,
+      "atk": 1,
+      "interval": 1.4285714285714286,
+      "range": 1,
+      "speed": 0,
+      "spawnInterval": 10,
+      "cap": 1,
+      "sprite": "unit_skeleton",
+      "flying": true,
+      "career": 2012,
+      "job": 10,
+      "race": 2,
+      "corpse": false,
+      "defense": 1,
+      "knowledge": 1,
+      "critChance": 0.01,
+      "id": 2012,
+      "neutral": true,
+      "advName": "天秤判官",
+      "advStats": {
+        "hp": 999999,
+        "atk": 1,
+        "knowledge": 1,
+        "def": 1,
+        "moveSpeed": 0,
+        "atkSpeed": 0.7,
+        "crit": 0,
+        "range": 1,
+        "spawnInterval": 10,
+        "campDuration": 22
+      },
+      "scale": 1.6,
+      "advScale": 1.6,
+      "raceName": "亡灵",
+      "jobName": "规则系",
+      "bio": "我不问旗帜的颜色，只称量两颗心的轻重。秤落下时，强者也会尝到命悬一线的滋味。",
+      "judgment": {
+        "radius": 4,
+        "first": 2,
+        "interval": 4,
+        "windup": 2
+      },
+      "traits": [
+        {
+          "id": 3072,
+          "name": "生命审判",
+          "detail": "登场2秒后，每4秒在自身格及周围4格内，不分敌我，锁定生命百分比最低和最高的两名士兵。2秒后互换生命百分比。无敌、禁疗或离圈则取消。同一判官对每名士兵只换血1次。",
+          "valueRanges": [
+            {
+              "start": 2,
+              "end": 3
+            },
+            {
+              "start": 7,
+              "end": 8
+            },
+            {
+              "start": 16,
+              "end": 17
+            },
+            {
+              "start": 43,
+              "end": 44
+            }
+          ]
+        },
+        {
+          "id": 3058,
+          "name": "虚空体质",
+          "detail": "无法被任何单位选中，闪避一切伤害"
+        }
+      ],
+      "starSkills": [
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        },
+        {
+          "id": 0,
+          "name": "无",
+          "detail": ""
+        }
+      ],
+      "attackType": 1,
+      "buildingHp": 1000,
+      "campDuration": 1,
+      "dir": "scales_arbiter",
+      "clips": {
+        "idle": [
+          360,
+          360,
+          360,
+          360,
+          360,
+          360
+        ],
+        "run": [],
+        "attack": []
+      },
+      "offsets": [
+        [
+          -0.5,
+          -15.5
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "skillClips": [
+        {
+          "action": "skill/skill5",
+          "slots": [
+            5,
+            6
+          ],
+          "finish": false,
+          "durationMs": [
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            85,
+            70,
+            60,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70
+          ],
+          "loop": false,
+          "spriteOffset": [
+            -1.5,
+            -14.5
+          ],
+          "releaseMs": 2000
+        }
+      ],
+      "idleLayout": {
+        "width": 52,
+        "height": 52,
+        "footX": 0,
+        "footWidth": 46,
+        "offsets": [
+          [
+            -26,
+            -54
+          ],
+          [
+            -26,
+            -55
+          ],
+          [
+            -28,
+            -52
+          ],
+          [
+            -28,
+            -51
+          ],
+          [
+            -27,
+            -53
+          ],
+          [
+            -26,
+            -54
           ]
         ]
       }
@@ -7244,7 +9066,7 @@
     }
   ],
   "castle": {
-    "hp": 3000,
+    "hp": 2600,
     "atk": 30,
     "interval": 1,
     "range": 3,
@@ -7282,20 +9104,19 @@
       "branch": 0,
       "prereq": 0,
       "price": 100,
-      "hp": 600,
+      "hp": 150,
       "atk": 14,
-      "knowledge": 0,
       "defense": 2,
       "atkSpeed": 1.25,
-      "crit": 10,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3001,
       "skills": [
         0,
@@ -7303,7 +9124,22 @@
       ],
       "sprite": "tower_110",
       "tag": "单体·快射·对空",
-      "desc": "教会弓手轮值的木石哨塔，箭雨不分昼夜。夜色再深，也藏不住拖着脚步的亡者。"
+      "desc": "教会弓手轮值的木石哨塔，箭雨不分昼夜。夜色再深，也藏不住拖着脚步的亡者。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3001,
+          "name": "穿云箭",
+          "detail": "可以攻击飞行单位，对飞行单位伤害+20%",
+          "params": [
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ],
+      "bonusMul": 1.2,
+      "bonusJob": 7
     },
     {
       "id": 120,
@@ -7313,20 +9149,19 @@
       "branch": 0,
       "prereq": 110,
       "price": 50,
-      "hp": 750,
+      "hp": 188,
       "atk": 18,
-      "knowledge": 0,
       "defense": 2,
       "atkSpeed": 1.25,
-      "crit": 10,
-      "range": 4,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3001,
       "skills": [
         0,
@@ -7334,7 +9169,22 @@
       ],
       "sprite": "tower_120",
       "tag": "单体·快射·对空",
-      "desc": "换上了紫杉长弓与铁羽箭。守夜人说，射得越快，祷告就越短。"
+      "desc": "换上了紫杉长弓与铁羽箭。守夜人说，射得越快，祷告就越短。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3001,
+          "name": "穿云箭",
+          "detail": "可以攻击飞行单位，对飞行单位伤害+20%",
+          "params": [
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ],
+      "bonusMul": 1.2,
+      "bonusJob": 7
     },
     {
       "id": 130,
@@ -7344,20 +9194,19 @@
       "branch": 0,
       "prereq": 120,
       "price": 100,
-      "hp": 900,
+      "hp": 225,
       "atk": 22,
-      "knowledge": 0,
       "defense": 3,
       "atkSpeed": 1.43,
-      "crit": 10,
-      "range": 5,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3001,
       "skills": [
         0,
@@ -7365,69 +9214,157 @@
       ],
       "sprite": "tower_130",
       "tag": "单体·快射·对空",
-      "desc": "塔顶只留最好的射手。每一支箭离弦之前，都已经替目标选好了墓碑。"
+      "desc": "塔顶只留最好的射手。每一支箭离弦之前，都已经替目标选好了墓碑。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3001,
+          "name": "穿云箭",
+          "detail": "可以攻击飞行单位，对飞行单位伤害+20%",
+          "params": [
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ],
+      "bonusMul": 1.2,
+      "bonusJob": 7
     },
     {
       "id": 141,
       "kind": 1,
-      "name": "荆棘猎手塔",
+      "name": "荆棘塔",
       "level": 4,
       "branch": 1,
       "prereq": 130,
       "price": 175,
-      "hp": 1050,
+      "hp": 263,
       "atk": 24,
-      "knowledge": 0,
       "defense": 3,
       "atkSpeed": 2,
-      "crit": 15,
-      "range": 5,
+      "crit": 0,
+      "range": 3,
       "damageTypes": [
         101,
         103
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3001,
       "skills": [
         3011,
         3012
       ],
       "sprite": "tower_141",
-      "tag": "高攻速·持续毒伤·控场",
-      "desc": "林地猎手把毒藤种进了塔基。荆棘会先拖住敌人，毒箭随后就到。"
+      "tag": "快射·迟滞·缠绕",
+      "desc": "猎手把荆棘缠在箭头上。中箭的敌人步履迟缓，出手也随之变慢。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3001,
+          "name": "穿云箭",
+          "detail": "可以攻击飞行单位，对飞行单位伤害+20%",
+          "params": [
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3011,
+          "name": "荆棘迟滞",
+          "detail": "普攻使目标的移速和攻速降低 20%，持续 3 秒。再次命中刷新时长，不叠加。",
+          "params": [
+            20,
+            3
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3012,
+          "name": "荆棘缠绕",
+          "detail": "目标格内所有地面敌军被荆棘缠绕，无法移动 3 秒，冷却时间 8 秒",
+          "params": [
+            3,
+            8
+          ],
+          "buffParams": [],
+          "scope": 1
+        }
+      ],
+      "bonusMul": 1.2,
+      "bonusJob": 7
     },
     {
       "id": 142,
       "kind": 1,
-      "name": "圣火铳塔",
+      "name": "皇家狙击塔",
       "level": 4,
       "branch": 2,
       "prereq": 130,
       "price": 175,
-      "hp": 1100,
+      "hp": 200,
       "atk": 60,
-      "knowledge": 0,
       "defense": 3,
       "atkSpeed": 0.67,
-      "crit": 20,
-      "range": 6,
+      "crit": 30,
+      "range": 4,
       "damageTypes": [
         101,
         103
       ],
       "target": 2,
       "splash": 0,
-      "seek": 4,
+      "seek": 24,
       "trait": 3001,
       "skills": [
         3013,
         3014
       ],
       "sprite": "tower_142",
-      "tag": "远射·重击·点杀精英",
-      "desc": "圣银弹丸装进了长管火铳。枪声不多，但每一声都意味着少了一个大家伙。"
+      "tag": "远射·狙杀·爆头",
+      "desc": "狙击手伏在垛口后，透过瞄准镜锁定目标。即使敌人还没进入普攻射程，他也能一枪将其击倒。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3001,
+          "name": "穿云箭",
+          "detail": "可以攻击飞行单位，对飞行单位伤害+20%",
+          "params": [
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3013,
+          "name": "狙杀",
+          "detail": "对目标单位造成攻击×3的物理伤害，目标为普通或稀有单位时有50%概率直接秒杀。射程 6 格，冷却时间 10 秒。",
+          "params": [
+            3,
+            50,
+            10,
+            6
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3014,
+          "name": "爆头",
+          "detail": "暴击率+30%",
+          "params": [
+            30
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ],
+      "bonusMul": 1.2,
+      "bonusJob": 7
     },
     {
       "id": 210,
@@ -7437,19 +9374,18 @@
       "branch": 0,
       "prereq": 0,
       "price": 150,
-      "hp": 750,
+      "hp": 188,
       "atk": 28,
-      "knowledge": 0,
       "defense": 4,
       "atkSpeed": 0.4,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         101
       ],
       "target": 1,
       "splash": 1,
-      "seek": 17,
+      "seek": 24,
       "trait": 3002,
       "skills": [
         0,
@@ -7457,7 +9393,18 @@
       ],
       "sprite": "tower_210",
       "tag": "范围·慢速·仅地面",
-      "desc": "矮墙后架着一门黑铁短炮。它不挑目标，只挑人多的那一格。"
+      "desc": "矮墙后架着一门黑铁短炮。它不挑目标，只挑人多的那一格。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3002,
+          "name": "重型火炮",
+          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "params": [],
+          "buffParams": [],
+          "scope": 1
+        }
+      ]
     },
     {
       "id": 220,
@@ -7467,19 +9414,18 @@
       "branch": 0,
       "prereq": 210,
       "price": 75,
-      "hp": 940,
+      "hp": 235,
       "atk": 38,
-      "knowledge": 0,
       "defense": 4,
       "atkSpeed": 0.4,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         101
       ],
       "target": 1,
       "splash": 1,
-      "seek": 17,
+      "seek": 24,
       "trait": 3002,
       "skills": [
         0,
@@ -7487,7 +9433,18 @@
       ],
       "sprite": "tower_220",
       "tag": "范围·慢速·仅地面",
-      "desc": "炮膛加厚，装药翻倍。炮手们已经习惯了耳鸣，也习惯了寂静的战场。"
+      "desc": "炮膛加厚，装药翻倍。炮手们已经习惯了耳鸣，也习惯了寂静的战场。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3002,
+          "name": "重型火炮",
+          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "params": [],
+          "buffParams": [],
+          "scope": 1
+        }
+      ]
     },
     {
       "id": 230,
@@ -7497,19 +9454,18 @@
       "branch": 0,
       "prereq": 220,
       "price": 150,
-      "hp": 1120,
+      "hp": 280,
       "atk": 50,
-      "knowledge": 0,
       "defense": 5,
       "atkSpeed": 0.45,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         101
       ],
       "target": 1,
       "splash": 1,
-      "seek": 17,
+      "seek": 24,
       "trait": 3002,
       "skills": [
         0,
@@ -7517,7 +9473,18 @@
       ],
       "sprite": "tower_230",
       "tag": "范围·慢速·仅地面",
-      "desc": "原本用来轰城门的巨炮，如今对准了成群的骸骨。效果比预想的还要好。"
+      "desc": "原本用来轰城门的巨炮，如今对准了成群的骸骨。效果比预想的还要好。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3002,
+          "name": "重型火炮",
+          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "params": [],
+          "buffParams": [],
+          "scope": 1
+        }
+      ]
     },
     {
       "id": 241,
@@ -7527,19 +9494,18 @@
       "branch": 1,
       "prereq": 230,
       "price": 225,
-      "hp": 1300,
+      "hp": 325,
       "atk": 90,
-      "knowledge": 20,
       "defense": 5,
       "atkSpeed": 0.33,
       "crit": 0,
-      "range": 5,
+      "range": 3,
       "damageTypes": [
         101
       ],
       "target": 1,
       "splash": 2,
-      "seek": 17,
+      "seek": 24,
       "trait": 3002,
       "skills": [
         3021,
@@ -7547,37 +9513,119 @@
       ],
       "sprite": "tower_241",
       "tag": "大范围·燃烧·清群",
-      "desc": "炮弹里填满了硫磺与圣油。落点之处寸草不生，连亡灵也会再死一次。"
+      "desc": "炮弹里填满了硫磺与圣油。落点之处寸草不生，连亡灵也会再死一次。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3002,
+          "name": "重型火炮",
+          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "params": [],
+          "buffParams": [],
+          "scope": 1
+        },
+        {
+          "id": 3021,
+          "name": "燃烧弹",
+          "detail": "普攻和集束弹点燃落点 3 秒。地面敌军触火后燃烧 3 秒，每秒造成 10 点火焰伤害。",
+          "links": [
+            {
+              "start": 22,
+              "end": 24,
+              "kind": "buff",
+              "buffId": 101,
+              "title": "燃烧",
+              "body": "对目标单位造成持续伤害10/s",
+              "bodyValueRanges": [
+                {
+                  "start": 11,
+                  "end": 13
+                }
+              ]
+            }
+          ],
+          "params": [
+            10,
+            3
+          ],
+          "buffParams": [],
+          "scope": 1
+        },
+        {
+          "id": 3022,
+          "name": "集束弹",
+          "detail": "向目标格及邻格随机发射 6 枚子炮，每枚造成 30 点物理伤害。冷却时间 12 秒。",
+          "params": [
+            6,
+            30,
+            12
+          ],
+          "buffParams": [],
+          "scope": 2
+        }
+      ]
     },
     {
       "id": 242,
       "kind": 2,
-      "name": "雷殛塔",
+      "name": "激光加农炮",
       "level": 4,
       "branch": 2,
       "prereq": 230,
       "price": 225,
-      "hp": 1250,
-      "atk": 40,
-      "knowledge": 25,
+      "hp": 313,
+      "atk": 15,
       "defense": 5,
-      "atkSpeed": 0.67,
+      "atkSpeed": 1,
       "crit": 0,
       "range": 3,
       "damageTypes": [
-        107
+        101
       ],
-      "target": 1,
+      "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3002,
       "skills": [
         3023,
         3024
       ],
       "sprite": "tower_242",
-      "tag": "链式雷击·麻痹·无视防御",
-      "desc": "炼金师把雷暴锁进了铜线圈。靠得越近的敌人，越能听见它低沉的嗡鸣。"
+      "tag": "蓄力·直线贯穿",
+      "desc": "聚光镜蓄力后沿前方整排开火。激光只伤害敌军和敌方建筑，主城除外。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3002,
+          "name": "重型火炮",
+          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "params": [],
+          "buffParams": [],
+          "scope": 1
+        },
+        {
+          "id": 3023,
+          "name": "蓄力",
+          "detail": "无法进行普通攻击。基础蓄力 12 秒，建筑攻速增益可缩短蓄力时间。",
+          "params": [
+            12
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3024,
+          "name": "激光炮",
+          "detail": "向前方整排发射激光，持续 5 秒。每秒只对沿途的敌军和敌方建筑（主城除外）造成攻击×20的物理伤害。冷却时间 5 秒。",
+          "params": [
+            5,
+            20,
+            5
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
     },
     {
       "id": 310,
@@ -7587,9 +9635,8 @@
       "branch": 0,
       "prereq": 0,
       "price": 125,
-      "hp": 550,
+      "hp": 138,
       "atk": 30,
-      "knowledge": 15,
       "defense": 1,
       "atkSpeed": 0.67,
       "crit": 0,
@@ -7599,15 +9646,39 @@
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3003,
       "skills": [
         0,
         0
       ],
       "sprite": "tower_310",
-      "tag": "魔法·高单发·破高防",
-      "desc": "学徒在塔顶点亮了奥术水晶。铁甲在它面前，和亚麻布没有区别。"
+      "tag": "魔法·秘法光环",
+      "desc": "学徒点亮塔顶的奥术水晶。附近友军的魔法攻击得到增强。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3003,
+          "name": "秘法光环",
+          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
     },
     {
       "id": 320,
@@ -7617,9 +9688,8 @@
       "branch": 0,
       "prereq": 310,
       "price": 65,
-      "hp": 690,
+      "hp": 173,
       "atk": 40,
-      "knowledge": 20,
       "defense": 1,
       "atkSpeed": 0.67,
       "crit": 0,
@@ -7629,15 +9699,39 @@
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3003,
       "skills": [
         0,
         0
       ],
       "sprite": "tower_320",
-      "tag": "魔法·高单发·破高防",
-      "desc": "水晶外多了三道符文环。每转一圈，空气里的硫磺味就重一分。"
+      "tag": "魔法·秘法光环",
+      "desc": "符文环将奥术之力传给附近友军。法师也能从塔顶迎击空中的敌人。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3003,
+          "name": "秘法光环",
+          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
     },
     {
       "id": 330,
@@ -7647,27 +9741,50 @@
       "branch": 0,
       "prereq": 320,
       "price": 125,
-      "hp": 820,
+      "hp": 205,
       "atk": 52,
-      "knowledge": 25,
       "defense": 2,
       "atkSpeed": 0.71,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3003,
       "skills": [
         0,
         0
       ],
       "sprite": "tower_330",
-      "tag": "魔法·高单发·破高防",
-      "desc": "大法师亲自坐镇，不喜欢被打扰。闯进射程的东西，通常没有第二次机会。"
+      "tag": "魔法·秘法光环",
+      "desc": "大法师以秘法光环支援附近友军。敌方重甲精锐也难以承受他的魔法。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3003,
+          "name": "秘法光环",
+          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
     },
     {
       "id": 341,
@@ -7677,27 +9794,72 @@
       "branch": 1,
       "prereq": 330,
       "price": 200,
-      "hp": 950,
+      "hp": 238,
       "atk": 75,
-      "knowledge": 30,
       "defense": 2,
       "atkSpeed": 0.67,
       "crit": 0,
-      "range": 5,
+      "range": 3,
       "damageTypes": [
         102
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3003,
       "skills": [
         3031,
         3032
       ],
       "sprite": "tower_341",
-      "tag": "超远单发·瓦解·封印技能",
-      "desc": "尖塔直指夜空，顶端的射线能把血肉与魂火一并拆散。它最讨厌会施法的敌人。"
+      "tag": "单发·瓦解·封印技能",
+      "desc": "尖塔直指夜空，顶端的射线能把血肉与魂火一并拆散。它最讨厌会施法的敌人。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3003,
+          "name": "秘法光环",
+          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3031,
+          "name": "瓦解射线",
+          "detail": "对目标单位造成攻击力×4的魔法伤害。目标为普通或稀有单位时直接消灭。冷却时间 14 秒。",
+          "params": [
+            4,
+            14
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3032,
+          "name": "法力封印",
+          "detail": "封印目标格内所有敌军的技能 5 秒，冷却时间 9 秒",
+          "params": [
+            5,
+            9
+          ],
+          "buffParams": [],
+          "scope": 1
+        }
+      ]
     },
     {
       "id": 342,
@@ -7707,19 +9869,18 @@
       "branch": 2,
       "prereq": 330,
       "price": 200,
-      "hp": 1000,
+      "hp": 250,
       "atk": 45,
-      "knowledge": 30,
       "defense": 2,
       "atkSpeed": 0.83,
       "crit": 0,
-      "range": 4,
+      "range": 3,
       "damageTypes": [
         102
       ],
       "target": 2,
       "splash": 0,
-      "seek": 9,
+      "seek": 24,
       "trait": 3003,
       "skills": [
         3033,
@@ -7727,18 +9888,689 @@
       ],
       "sprite": "tower_342",
       "tag": "破甲诅咒·变形控场",
-      "desc": "巫师们不屑于正面交锋。被诅咒的铠甲会自己裂开，被盯上的骑士会变成一只蟾蜍。"
-    }
-  ],
-  "bonds": [
+      "desc": "巫师们不屑于正面交锋。被诅咒的铠甲会自己裂开，被盯上的骑士会变成一只蟾蜍。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3003,
+          "name": "秘法光环",
+          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3033,
+          "name": "破甲诅咒",
+          "detail": "普攻使目标防御降低 50%，持续 4 秒，不可叠加",
+          "params": [
+            50,
+            4
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3034,
+          "name": "蛙变术",
+          "detail": "将目标变成蟾蜍，持续 4 秒。期间无法攻击或释放技能，移速降低 50%。对传说和远古单位无效，冷却时间 6 秒。",
+          "params": [
+            4,
+            6,
+            50
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
     {
-      "id": 1001,
-      "name": "亡者统御光环",
-      "desc": "骷髅，僵尸单位的生命，攻击，防御+10%，死灵法师技能冷却时间-1 秒\n团队单位击杀非亡灵，非元素单位时，有 35% 概率使其尸体变成骷髅加入我方",
-      "units": [
-        2001,
-        2002,
-        2006
+      "id": 343,
+      "kind": 3,
+      "name": "黑洞塔",
+      "level": 4,
+      "branch": 3,
+      "prereq": 330,
+      "price": 200,
+      "hp": 250,
+      "atk": 0,
+      "defense": 2,
+      "atkSpeed": 0,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 1,
+      "seek": 24,
+      "trait": 3003,
+      "skills": [
+        3070,
+        3071
+      ],
+      "sprite": "tower_343",
+      "tag": "范围减速·整格即死",
+      "desc": "秘法光环强化友军的魔法攻击，重力光环拖慢敌军。黑洞吸入目标格内的地面和空中敌兵。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3003,
+          "name": "秘法光环",
+          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "links": [
+            {
+              "start": 14,
+              "end": 18,
+              "kind": "note",
+              "note": "魔法攻击",
+              "title": "魔法攻击",
+              "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            }
+          ],
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3070,
+          "name": "重力光环",
+          "detail": "自身格及周围 2 格内的敌军移速降低 40%，同类光环不叠加。",
+          "params": [
+            2,
+            40
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3071,
+          "name": "黑洞",
+          "detail": "吸入目标格内所有地面和空中敌兵，使其即死。冷却时间 15 秒。",
+          "params": [
+            15
+          ],
+          "buffParams": [],
+          "scope": 1
+        }
+      ]
+    },
+    {
+      "id": 410,
+      "kind": 4,
+      "name": "哨卫塔",
+      "level": 1,
+      "branch": 0,
+      "prereq": 0,
+      "price": 100,
+      "hp": 170,
+      "atk": 16,
+      "defense": 3,
+      "atkSpeed": 1,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        101,
+        103
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3060,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_410",
+      "tag": "协防·对空",
+      "desc": "哨兵守在石垛后，向空中的敌人射击。塔下的友军士兵获得防御加成。",
+      "race": 1,
+      "abilities": [
+        {
+          "id": 3060,
+          "name": "协同防御",
+          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 420,
+      "kind": 4,
+      "name": "城防塔",
+      "level": 2,
+      "branch": 0,
+      "prereq": 410,
+      "price": 60,
+      "hp": 210,
+      "atk": 21,
+      "defense": 3,
+      "atkSpeed": 1.05,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        101,
+        103
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3060,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_420",
+      "tag": "协防·对空",
+      "desc": "城墙挡住了飞来的投枪。城防塔的光环也能提高附近友军士兵的防御。",
+      "race": 1,
+      "abilities": [
+        {
+          "id": 3060,
+          "name": "协同防御",
+          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 430,
+      "kind": 4,
+      "name": "皇家戍卫塔",
+      "level": 3,
+      "branch": 0,
+      "prereq": 420,
+      "price": 110,
+      "hp": 255,
+      "atk": 26,
+      "defense": 4,
+      "atkSpeed": 1.15,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        101,
+        103
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3060,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_430",
+      "tag": "协防·对空",
+      "desc": "皇家卫队接管了城墙上的弩机。附近的友军士兵在防御光环下坚守阵地。",
+      "race": 1,
+      "abilities": [
+        {
+          "id": 3060,
+          "name": "协同防御",
+          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 441,
+      "kind": 4,
+      "name": "圣光守望塔",
+      "level": 4,
+      "branch": 1,
+      "prereq": 430,
+      "price": 200,
+      "hp": 315,
+      "atk": 30,
+      "defense": 5,
+      "atkSpeed": 1.15,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        101,
+        103
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3060,
+      "skills": [
+        3061,
+        3062
+      ],
+      "sprite": "tower_441",
+      "tag": "护盾·治疗·净化",
+      "desc": "圣光照向受伤最重的守军。塔上的祭司还能治疗整格友军，驱除异常。",
+      "race": 1,
+      "abilities": [
+        {
+          "id": 3060,
+          "name": "协同防御",
+          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3061,
+          "name": "圣光庇护",
+          "detail": "为范围内生命比例最低的友军施加护盾，可吸收塔攻击力×2的伤害，持续 5 秒，冷却时间 10 秒。",
+          "params": [
+            2,
+            5,
+            10
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3062,
+          "name": "救赎之光",
+          "detail": "为目标格内每名友军恢复相当于塔攻击力×2的生命，并解除一种可净化的异常状态。冷却时间 13 秒。",
+          "params": [
+            2,
+            13
+          ],
+          "buffParams": [],
+          "scope": 1
+        }
+      ]
+    },
+    {
+      "id": 442,
+      "kind": 4,
+      "name": "皇家重弩塔",
+      "level": 4,
+      "branch": 2,
+      "prereq": 430,
+      "price": 200,
+      "hp": 295,
+      "atk": 54,
+      "defense": 4,
+      "atkSpeed": 0.8,
+      "crit": 0,
+      "range": 4,
+      "damageTypes": [
+        101,
+        103
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3060,
+      "skills": [
+        3063,
+        3064
+      ],
+      "sprite": "tower_442",
+      "tag": "贯甲·反骑兵",
+      "desc": "重弩的钢矢能穿透骑兵的厚甲。敌军排成一线时，一箭可贯穿数人。",
+      "race": 1,
+      "abilities": [
+        {
+          "id": 3060,
+          "name": "协同防御",
+          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "params": [
+            2,
+            20
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3063,
+          "name": "贯甲重弩",
+          "detail": "普攻忽略目标 50% 的防御，对骑兵额外造成 30% 伤害。",
+          "params": [
+            50,
+            30
+          ],
+          "buffParams": [],
+          "scope": 0,
+          "targetJob": 3
+        },
+        {
+          "id": 3064,
+          "name": "穿阵射击",
+          "detail": "沿直线贯穿至多 3 名敌兵，分别造成攻击×1.8的物理伤害。冷却时间 8 秒。",
+          "params": [
+            3,
+            1.8,
+            8
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 510,
+      "kind": 5,
+      "name": "骨塔",
+      "level": 1,
+      "branch": 0,
+      "prereq": 0,
+      "price": 110,
+      "hp": 135,
+      "atk": 19,
+      "defense": 1,
+      "atkSpeed": 0.9,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3065,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_510",
+      "tag": "聚魂·对空",
+      "desc": "白骨围住了一簇幽火。附近的士兵阵亡时，灵魂汇入塔心。",
+      "race": 2,
+      "abilities": [
+        {
+          "id": 3065,
+          "name": "收割灵魂",
+          "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "params": [
+            6
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 520,
+      "kind": 5,
+      "name": "聚魂塔",
+      "level": 2,
+      "branch": 0,
+      "prereq": 510,
+      "price": 60,
+      "hp": 165,
+      "atk": 25,
+      "defense": 1,
+      "atkSpeed": 0.93,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3065,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_520",
+      "tag": "聚魂·对空",
+      "desc": "骨环将战场上的游魂锁在塔中。塔上的幽火愈发明亮。",
+      "race": 2,
+      "abilities": [
+        {
+          "id": 3065,
+          "name": "收割灵魂",
+          "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "params": [
+            6
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 530,
+      "kind": 5,
+      "name": "亡魂尖塔",
+      "level": 3,
+      "branch": 0,
+      "prereq": 520,
+      "price": 120,
+      "hp": 200,
+      "atk": 31,
+      "defense": 2,
+      "atkSpeed": 1,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3065,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_530",
+      "tag": "聚魂·对空",
+      "desc": "尖塔从更远处引来游魂。积攒的灵魂将供进阶后的塔楼驱使。",
+      "race": 2,
+      "abilities": [
+        {
+          "id": 3065,
+          "name": "收割灵魂",
+          "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "params": [
+            6
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 541,
+      "kind": 5,
+      "name": "噬魂之塔",
+      "level": 4,
+      "branch": 1,
+      "prereq": 530,
+      "price": 210,
+      "hp": 240,
+      "atk": 40,
+      "defense": 2,
+      "atkSpeed": 1,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3065,
+      "skills": [
+        3066,
+        3067
+      ],
+      "sprite": "tower_541",
+      "tag": "魂弹·击杀修复",
+      "desc": "灵魂集满时，魂弹集中攻击 AI 选中的敌兵。塔楼以普攻击杀敌兵后会自行修复。",
+      "race": 2,
+      "abilities": [
+        {
+          "id": 3065,
+          "name": "收割灵魂",
+          "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "params": [
+            6
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3066,
+          "name": "灵魂齐射",
+          "detail": "灵魂集满后消耗全部灵魂，向 AI 选中的目标发射 6 枚魂弹，每枚造成攻击力×0.3的魔法伤害。",
+          "params": [
+            6,
+            0.3
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3067,
+          "name": "灵魂吞噬",
+          "detail": "普攻击杀敌兵时额外获得 1 点灵魂，并恢复自身最大生命的 3%。",
+          "params": [
+            1,
+            3
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 542,
+      "kind": 5,
+      "name": "冥界丧钟",
+      "level": 4,
+      "branch": 2,
+      "prereq": 530,
+      "price": 210,
+      "hp": 250,
+      "atk": 34,
+      "defense": 2,
+      "atkSpeed": 1,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3065,
+      "skills": [
+        3068,
+        3069
+      ],
+      "sprite": "tower_542",
+      "tag": "衰老·恐惧",
+      "desc": "丧钟消耗灵魂，使敌军迅速衰老。进入丧钟光环的敌兵还会陷入恐惧。",
+      "race": 2,
+      "abilities": [
+        {
+          "id": 3065,
+          "name": "收割灵魂",
+          "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "params": [
+            6
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3068,
+          "name": "衰亡钟声",
+          "detail": "消耗 3 点灵魂，对目标格及邻格内敌兵施加衰老，持续 5 秒，冷却时间 8 秒。",
+          "links": [
+            {
+              "start": 21,
+              "end": 23,
+              "kind": "buff",
+              "buffId": 106,
+              "title": "衰老",
+              "body": "最大生命上限降低 25%，攻速降低25%",
+              "bodyValueRanges": [
+                {
+                  "start": 9,
+                  "end": 11
+                },
+                {
+                  "start": 17,
+                  "end": 19
+                }
+              ]
+            }
+          ],
+          "params": [
+            3,
+            5,
+            8
+          ],
+          "buffParams": [
+            25,
+            25
+          ],
+          "scope": 2
+        },
+        {
+          "id": 3069,
+          "name": "亡者恸哭",
+          "detail": "自身格及周围 2 格内的敌兵受到恐惧影响，离开范围后解除。",
+          "links": [
+            {
+              "start": 16,
+              "end": 18,
+              "kind": "buff",
+              "buffId": 120,
+              "title": "恐惧",
+              "body": "受该状态影响的单位在攻击时有50%概率无法行动",
+              "bodyValueRanges": [
+                {
+                  "start": 14,
+                  "end": 16
+                }
+              ]
+            }
+          ],
+          "params": [
+            2
+          ],
+          "buffParams": [
+            50
+          ],
+          "scope": 0
+        }
       ]
     }
   ],
@@ -7766,7 +10598,8 @@
     {
       "id": 105,
       "name": "感染",
-      "sprite": "badges/common/buff_105"
+      "sprite": "badges/common/buff_105",
+      "detail": "每秒扣除10+最大生命*2%的伤害"
     },
     {
       "id": 106,
@@ -7791,7 +10624,7 @@
     {
       "id": 110,
       "name": "诅咒",
-      "sprite": ""
+      "sprite": "badges/common/buff_110"
     },
     {
       "id": 111,
@@ -7837,12 +10670,29 @@
       "id": 119,
       "name": "蝠群",
       "sprite": ""
+    },
+    {
+      "id": 120,
+      "name": "恐惧",
+      "sprite": ""
+    },
+    {
+      "id": 121,
+      "name": "天命加身",
+      "sprite": "badges/common/buff_121"
+    },
+    {
+      "id": 122,
+      "name": "缄默契约",
+      "sprite": "",
+      "detail": "释放的技能失效，并视为一次释放。"
     }
   ],
   "skills": [
     {
       "name": "冲锋号角",
       "icon": "skill_horn",
+      "tagline": "全军加速",
       "level": 1,
       "uses": 3,
       "cooldown": 0,
@@ -7863,6 +10713,7 @@
     {
       "name": "圣光祷言",
       "icon": "skill_light",
+      "tagline": "全军回血",
       "level": 1,
       "uses": 2,
       "cooldown": 12,
@@ -7883,6 +10734,7 @@
     {
       "name": "凛冬霜咒",
       "icon": "skill_frost",
+      "tagline": "敌军冰缓",
       "level": 1,
       "uses": 2,
       "cooldown": 12,

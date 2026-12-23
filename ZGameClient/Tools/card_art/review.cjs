@@ -1,7 +1,7 @@
 // Diagnostic output only. Saved/Review never ships in the game's Content directory.
 const fs=require('node:fs'),path=require('node:path'),sharp=require('sharp'),assert=require('node:assert/strict');
 const project=path.resolve(__dirname,'../..'), B=project+'/Content/B', root=B+'/card_hd';
-const review=project+'/Saved/Review/CardHD', {units}=require(B+'/config/Landscape.json');
+const review=project+'/Saved/Review/CardHD', {units,neutralUnits=[]}=require(B+'/config/Landscape.json');
 const layout=require(root+'/layout.json');
 fs.mkdirSync(review,{recursive:true});
 async function grid(images,cols,size,name,bg='#343046') {
@@ -14,8 +14,10 @@ async function grid(images,cols,size,name,bg='#343046') {
 }
 (async()=>{
   const groups=[],frames=[],covers=[],groupsById=new Map();
-  for(const u of units)for(const f of [u,u.advPortrait].filter(Boolean)){
-    const active=layout[f.dir],id=path.basename(active.path),name=u===f?u.name:u.advName;
+  for(const u of [...units,...neutralUnits])for(const f of [u,u.advPortrait].filter(Boolean)){
+    const active=layout[f.dir];
+    assert.equal(active?.frames,f.clips.idle.length,'UE would fall back to battlefield art: '+f.dir);
+    const id=path.basename(active.path),name=u===f?u.name:u.advName;
     groupsById.set(id,name);
     const files=f.clips.idle.map((ms,i)=>B+'/'+active.path+'/'+(i+1)+'.png');
     const gif=review+'/'+id+'.gif';
@@ -49,7 +51,7 @@ async function grid(images,cols,size,name,bg='#343046') {
   await grid(Array.from({length:layout.zombie_v2.frames},(_,i)=>root+'/2002_v2/'+(i+1)+'.png'),3,260,'ZombieKingIdle');
   for (const [id,name] of [['2002_v2','尸王'],['1008_v2','炽天使'],['2002','丧尸'],['1008','天使'],
                            ['1006','重装骑兵'],['1005','自爆兵'],['1006_v2','皇家骑兵'],['2007','死亡骑士'],
-                           ['2005','吸血鬼'],['2005_v2','吸血鬼伯爵'],['1005_v2','死士']]) {
+                           ['2007_v2','黑暗统领'],['2010','鬼武者'],['2005','吸血鬼'],['2005_v2','吸血鬼伯爵'],['1005_v2','死士']]) {
     const desktop='CardArt-Desktop-'+id+'.png',mobile='CardArt-Mobile-'+id+'.png';
     if ([desktop,mobile].every(file=>fs.existsSync(project+'/Saved/Screenshots/MacEditor/'+file)))
       shots.push({name,desktop:'../../Screenshots/MacEditor/'+desktop,mobile:'../../Screenshots/MacEditor/'+mobile});

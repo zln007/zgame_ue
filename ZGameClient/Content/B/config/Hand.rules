@@ -1,0 +1,1395 @@
+{
+  "starOdds": [
+    [
+      3200,
+      3000,
+      2000,
+      1000,
+      500,
+      300
+    ],
+    [
+      2600,
+      3100,
+      2200,
+      1100,
+      600,
+      400
+    ],
+    [
+      2000,
+      3200,
+      2400,
+      1200,
+      700,
+      500
+    ],
+    [
+      1400,
+      3300,
+      2600,
+      1300,
+      800,
+      600
+    ],
+    [
+      800,
+      3400,
+      2800,
+      1400,
+      900,
+      700
+    ]
+  ],
+  "rarity": [
+    100,
+    30,
+    12,
+    3
+  ],
+  "cost": [
+    25,
+    35,
+    55,
+    80
+  ],
+  "troopCapacity": 10,
+  "towerQuota": {
+    "opening": 0,
+    "intervalMs": 10000,
+    "limit": 3
+  },
+  "towerBuildMs": 5000,
+  "towerKindLimits": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      4,
+      2
+    ],
+    [
+      5,
+      2
+    ]
+  ],
+  "mineQuota": {
+    "opening": 1,
+    "intervalMs": 30000,
+    "limit": 2
+  },
+  "mineCosts": [
+    60,
+    80,
+    100
+  ],
+  "mineUpgradeCost": 100,
+  "recruitCost": 120,
+  "recruitUnlockMs": 60000,
+  "recruitCooldownMs": 10000,
+  "capturedTowerKinds": [],
+  "opening": 3,
+  "baseMs": 7000,
+  "bonusMs": 500,
+  "firstSpeedupMs": 60000,
+  "secondSpeedupMs": 90000,
+  "speedupStepMs": 1000,
+  "equipment": {
+    "1": {
+      "set": 101,
+      "params": [
+        100,
+        6,
+        10
+      ],
+      "growth": [
+        30.0,
+        0,
+        0
+      ]
+    },
+    "2": {
+      "set": 101,
+      "params": [
+        10
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "3": {
+      "set": 101,
+      "params": [
+        1
+      ],
+      "growth": [
+        0.3
+      ]
+    },
+    "4": {
+      "set": 101,
+      "params": [
+        10
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "5": {
+      "set": 0,
+      "params": [
+        5,
+        0.5
+      ],
+      "growth": [
+        -1.0,
+        0.5
+      ]
+    },
+    "6": {
+      "set": 103,
+      "params": [
+        50,
+        20,
+        6,
+        15
+      ],
+      "growth": [
+        10.0,
+        5.0,
+        0,
+        0
+      ]
+    },
+    "7": {
+      "set": 0,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "8": {
+      "set": 0,
+      "params": [
+        35,
+        12,
+        2
+      ],
+      "growth": [
+        5.0,
+        -1.0,
+        0
+      ]
+    },
+    "9": {
+      "set": 102,
+      "params": [
+        40,
+        50,
+        5,
+        12
+      ],
+      "growth": [
+        20.0,
+        0,
+        1.0,
+        0
+      ]
+    },
+    "10": {
+      "set": 0,
+      "params": [
+        15
+      ],
+      "growth": [
+        4.0
+      ]
+    },
+    "12": {
+      "set": 0,
+      "params": [
+        30
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "13": {
+      "set": 0,
+      "params": [
+        30,
+        15,
+        120
+      ],
+      "growth": [
+        15.0,
+        0,
+        60.0
+      ]
+    },
+    "14": {
+      "set": 0,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "15": {
+      "set": 102,
+      "params": [
+        10
+      ],
+      "growth": [
+        5.0
+      ]
+    },
+    "16": {
+      "set": 102,
+      "params": [
+        10
+      ],
+      "growth": [
+        4.0
+      ]
+    },
+    "17": {
+      "set": 103,
+      "params": [
+        10
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "18": {
+      "set": 103,
+      "params": [
+        8
+      ],
+      "growth": [
+        4.0
+      ]
+    },
+    "19": {
+      "set": 104,
+      "params": [
+        5,
+        18
+      ],
+      "growth": [
+        0,
+        5.0
+      ]
+    },
+    "20": {
+      "set": 104,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "28": {
+      "set": 108,
+      "params": [
+        24
+      ],
+      "growth": [
+        12.0
+      ]
+    },
+    "29": {
+      "set": 108,
+      "params": [
+        20
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "30": {
+      "set": 109,
+      "params": [
+        15,
+        5
+      ],
+      "growth": [
+        5.0,
+        0
+      ]
+    },
+    "31": {
+      "set": 109,
+      "params": [
+        2
+      ],
+      "growth": [
+        0.7
+      ]
+    },
+    "43": {
+      "set": 114,
+      "params": [
+        40
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "44": {
+      "set": 114,
+      "params": [
+        25
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "45": {
+      "set": 114,
+      "params": [
+        100
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "46": {
+      "set": 115,
+      "params": [
+        12
+      ],
+      "growth": [
+        5.0
+      ]
+    },
+    "47": {
+      "set": 115,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "48": {
+      "set": 116,
+      "params": [
+        30,
+        5,
+        20
+      ],
+      "growth": [
+        10.0,
+        0,
+        -1.0
+      ]
+    },
+    "49": {
+      "set": 116,
+      "params": [
+        12
+      ],
+      "growth": [
+        12.0
+      ]
+    },
+    "50": {
+      "set": 116,
+      "params": [
+        80,
+        1
+      ],
+      "growth": [
+        30.0,
+        1.0
+      ]
+    },
+    "51": {
+      "set": 116,
+      "params": [
+        20
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "52": {
+      "set": 0,
+      "params": [
+        2
+      ],
+      "growth": [
+        2.0
+      ],
+      "defenseByRank": [
+        2,
+        4,
+        6,
+        8,
+        10
+      ]
+    },
+    "53": {
+      "set": 117,
+      "params": [
+        30,
+        8
+      ],
+      "growth": [
+        10.0,
+        0
+      ]
+    },
+    "54": {
+      "set": 117,
+      "params": [
+        10,
+        50
+      ],
+      "growth": [
+        10.0,
+        10.0
+      ]
+    },
+    "55": {
+      "set": 117,
+      "params": [
+        4
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "56": {
+      "set": 118,
+      "params": [
+        20
+      ],
+      "growth": [
+        10.0
+      ]
+    },
+    "57": {
+      "set": 118,
+      "params": [
+        0.5
+      ],
+      "growth": [
+        0.5
+      ]
+    },
+    "58": {
+      "set": 118,
+      "params": [
+        1
+      ],
+      "growth": [
+        1.0
+      ]
+    },
+    "59": {
+      "set": 119,
+      "params": [
+        40,
+        8
+      ],
+      "growth": [
+        20.0,
+        0
+      ]
+    },
+    "60": {
+      "set": 119,
+      "params": [
+        50
+      ],
+      "growth": [
+        20.0
+      ]
+    },
+    "61": {
+      "set": 119,
+      "params": [
+        12
+      ],
+      "growth": [
+        12.0
+      ]
+    }
+  },
+  "castleBonus": 1,
+  "mergeThreshold": 5,
+  "overflowGoldPerStar": 5,
+  "frostGuardMs": 3000,
+  "dawnDraw": 1,
+  "initialGold": 100,
+  "mirrorChance": 3000,
+  "specialCount": 7,
+  "specialIntervalMs": 16000,
+  "specialCapacity": 5,
+  "specials": [
+    {
+      "id": 1,
+      "name": "幸运星",
+      "action": "star",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 2,
+      "name": "橙星闪耀",
+      "action": "star",
+      "mask": 8,
+      "all": false,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 3,
+      "name": "橙星共鸣",
+      "action": "star",
+      "mask": 8,
+      "all": true,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 4,
+      "name": "史诗召唤",
+      "action": "summon",
+      "mask": 0,
+      "all": false,
+      "rank": 3,
+      "weight": 1000
+    },
+    {
+      "id": 5,
+      "name": "紫晶重铸",
+      "action": "convert",
+      "mask": 3,
+      "all": false,
+      "rank": 3,
+      "weight": 1000
+    },
+    {
+      "id": 6,
+      "name": "蓝星共鸣",
+      "action": "star",
+      "mask": 2,
+      "all": true,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 7,
+      "name": "镜像复制",
+      "action": "copy",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 8,
+      "name": "点石成金",
+      "action": "convert",
+      "mask": 1,
+      "all": false,
+      "rank": 4,
+      "weight": 1000
+    },
+    {
+      "id": 9,
+      "name": "毁天灭地",
+      "action": "bombard",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "shots": 10,
+      "damage": 300
+    },
+    {
+      "id": 10,
+      "name": "冰天雪地",
+      "action": "freeze",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "freezeMs": 3000
+    },
+    {
+      "id": 11,
+      "name": "兵营卡",
+      "action": "camp",
+      "mask": 3,
+      "all": false,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 12,
+      "name": "史诗兵营合成",
+      "action": "camp",
+      "mask": 7,
+      "all": false,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 13,
+      "name": "传奇兵营合成",
+      "action": "camp",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "anyTroop": true
+    },
+    {
+      "id": 14,
+      "name": "宝箱卡",
+      "action": "chest",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000
+    },
+    {
+      "id": 15,
+      "name": "斗转星移",
+      "action": "Swap",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "交换两张兵牌的星级，兵种和原牌位不变",
+      "label": "交换星级",
+      "detail": "选两张兵牌"
+    },
+    {
+      "id": 16,
+      "name": "疯狂炼金术",
+      "action": "Alchemy",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        1,
+        0,
+        0
+      ],
+      "note": "随机变成其他出战兵种，再升1星并可突破",
+      "label": "随机变兵种",
+      "detail": "再升1星"
+    },
+    {
+      "id": 17,
+      "name": "地精当铺",
+      "action": "Pawn",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        5,
+        0,
+        0
+      ],
+      "note": "卖掉兵牌获得出兵费用，每星加5金，突破按4星",
+      "label": "按原价卖兵",
+      "detail": "每星加5金"
+    },
+    {
+      "id": 18,
+      "name": "孤注一掷",
+      "action": "AllIn",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        15,
+        3,
+        0
+      ],
+      "note": "弃掉其余所有手牌，每张获得15金，再抽3张兵牌",
+      "label": "弃牌换金",
+      "detail": "每张15金|抽3兵牌"
+    },
+    {
+      "id": 19,
+      "name": "偷师学艺",
+      "action": "Learn",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "复制目标兵种的基础形态，获得2星兵牌，敌军不变",
+      "label": "复制敌兵",
+      "detail": "获得2星牌"
+    },
+    {
+      "id": 20,
+      "name": "移形换位",
+      "action": "MoveSite",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "将建筑搬到合法空地，保留等级、生命和计时",
+      "label": "搬迁建筑",
+      "detail": "保留状态"
+    },
+    {
+      "id": 21,
+      "name": "黑市交易",
+      "action": "Market",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "与宝箱一样等概率抽三种，自选两张，剩下一张送对手",
+      "label": "抽3选2",
+      "detail": "余牌送对手"
+    },
+    {
+      "id": 22,
+      "name": "空城计",
+      "action": "EmptyHand",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        4,
+        0,
+        0
+      ],
+      "note": "手中仅剩此牌时抽4张兵牌，否则只抽一张兵牌",
+      "label": "抽1张兵牌",
+      "detail": "仅剩此牌|抽4张"
+    },
+    {
+      "id": 23,
+      "name": "命运骰子",
+      "action": "Dice",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        50,
+        2,
+        1
+      ],
+      "note": "有50%概率升2星并可突破，否则降1星，最低0星",
+      "label": "50%升2星",
+      "detail": "否则降1星"
+    },
+    {
+      "id": 24,
+      "name": "大洗牌",
+      "action": "Shuffle",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "重新抽取手中兵牌的兵种，保留星级和突破状态",
+      "label": "重抽兵种",
+      "detail": "保留星级"
+    },
+    {
+      "id": 25,
+      "name": "星辰献祭",
+      "action": "Sacrifice",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "献祭一张有星兵牌，星数随机分给其他未突破兵牌",
+      "label": "献祭兵牌",
+      "detail": "随机分星"
+    },
+    {
+      "id": 26,
+      "name": "万能碎片",
+      "action": "Wild",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "当作同兵种的2星兵牌合成，溢出星级按合成规则返金",
+      "label": "万能2星",
+      "detail": "合成升星"
+    },
+    {
+      "id": 27,
+      "name": "战争贷款",
+      "action": "Loan",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        80,
+        100,
+        0
+      ],
+      "note": "立即获得80金，后续收入的一半用于偿还100金",
+      "label": "获得80金",
+      "detail": "分期还100金"
+    },
+    {
+      "id": 28,
+      "name": "黄金时代",
+      "action": "GoldRush",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        10,
+        0,
+        0
+      ],
+      "note": "己方所有金矿产量翻倍，持续10秒，期间新建也生效",
+      "label": "矿产翻倍",
+      "detail": "持续10秒"
+    },
+    {
+      "id": 29,
+      "name": "紧急征召",
+      "action": "FreePlay",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        8,
+        0
+      ],
+      "note": "接下来2张兵牌免费出兵，8秒内有效，不含兵营",
+      "label": "免费出兵",
+      "detail": "8秒内2张"
+    },
+    {
+      "id": 30,
+      "name": "时光回溯",
+      "action": "Recall",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "将己方士兵收回手牌，再次出兵时恢复满血",
+      "label": "收回友军",
+      "detail": "保留星级"
+    },
+    {
+      "id": 31,
+      "name": "飓风术",
+      "action": "Gust",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "将范围内敌军向敌方主城击退一格，无合法退路时留在原地",
+      "label": "击退敌军",
+      "detail": "本格及邻格"
+    },
+    {
+      "id": 32,
+      "name": "嘲讽木偶",
+      "action": "Decoy",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        6,
+        2,
+        0
+      ],
+      "note": "放置持续6秒的木偶，吸引2格内的敌军攻击",
+      "label": "吸引敌军",
+      "detail": "2格内6秒"
+    },
+    {
+      "id": 33,
+      "name": "绝地反击",
+      "action": "LastStand",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        30,
+        3,
+        50
+      ],
+      "note": "生命低于30%的友军无敌3秒，同时攻速提高50%",
+      "label": "低血量无敌",
+      "detail": "加速50%|持续3秒"
+    },
+    {
+      "id": 34,
+      "name": "幸运轮盘",
+      "action": "Wheel",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        100,
+        2,
+        3
+      ],
+      "note": "等概率获得100金、突破牌、2张特殊牌或3张金矿卡，奖励的金矿卡可超额建造",
+      "label": "随机大奖",
+      "detail": "四奖等概率"
+    },
+    {
+      "id": 35,
+      "name": "尸者归来",
+      "action": "Return",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        3,
+        50,
+        8
+      ],
+      "note": "复活最近阵亡的3名友军，恢复50%生命，持续8秒",
+      "label": "复活3名",
+      "detail": "50%血|持续8秒"
+    },
+    {
+      "id": 36,
+      "name": "超级加倍",
+      "action": "Double",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "下一张成功使用的特殊牌，额外生效一次",
+      "label": "下次特殊牌",
+      "detail": "再生效1次"
+    },
+    {
+      "id": 37,
+      "name": "兵营暴走",
+      "action": "Mobilize",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "所有己方临时兵营立刻出兵2次，不改变正常出兵时间",
+      "label": "每营增援",
+      "detail": "立刻2次"
+    },
+    {
+      "id": 38,
+      "name": "治疗图腾",
+      "action": "Totem",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        10,
+        5,
+        0
+      ],
+      "note": "本格和邻格友军每秒恢复最大生命的10%，持续5秒，禁疗时无效",
+      "label": "范围治疗",
+      "detail": "每秒10%|持续5秒"
+    },
+    {
+      "id": 39,
+      "name": "黑洞",
+      "action": "BlackHole",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "将目标格和邻格内的敌军传回敌方主城附近，保留当前生命和状态",
+      "label": "敌军回城",
+      "detail": "本格及邻格"
+    },
+    {
+      "id": 40,
+      "name": "白洞",
+      "action": "WhiteHole",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "将目标格和邻格内的我军传回我方主城附近，保留当前生命和状态",
+      "label": "我军回城",
+      "detail": "本格及邻格"
+    },
+    {
+      "id": 41,
+      "name": "召唤死神",
+      "action": "SummonNeutral",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2011,
+        20,
+        0
+      ],
+      "note": "召唤突破死神，只攻击双方士兵，免疫伤害，20秒后消散",
+      "label": "持续20秒",
+      "detail": "中立，只攻击双方士兵"
+    },
+    {
+      "id": 42,
+      "name": "时光沙漏",
+      "action": "RefreshBuildings",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "己方所有临时兵营恢复完整持续时间，生命和出兵进度不变",
+      "label": "刷新建筑时长",
+      "detail": "己方全部临时兵营"
+    },
+    {
+      "id": 43,
+      "name": "天命加身",
+      "action": "Fortune",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        10,
+        0,
+        0
+      ],
+      "note": "我方士兵和中立怪的技能概率判定必定成功，期间新上场的单位也生效",
+      "label": "技能触发率100%",
+      "detail": "持续10秒"
+    },
+    {
+      "id": 44,
+      "name": "箭塔",
+      "action": "ArrowTower",
+      "mask": 15,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        1,
+        0,
+        0
+      ],
+      "note": "驻兵免疫异常状态，塔提供生命和防御。塔毁后原兵满血落地",
+      "label": "驻塔射程+1",
+      "detail": "仅可与攻击范围大于1的刺客合成"
+    },
+    {
+      "id": 51,
+      "name": "死亡笔记",
+      "action": "DeathNote",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        5,
+        0,
+        0
+      ],
+      "note": "记录下次直接出兵的星级，5秒后双方同星在场兵全部死亡",
+      "label": "记录下次出兵星级",
+      "detail": "5秒后双方同星兵死亡|突破单独计算"
+    },
+    {
+      "id": 52,
+      "name": "以下克上",
+      "action": "Underdog",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        6,
+        0,
+        0
+      ],
+      "note": "双方都在圈内时生效，技能和圈外普攻照常",
+      "label": "高星不能普攻低星",
+      "detail": "持续6秒|突破高于4星"
+    },
+    {
+      "id": 53,
+      "name": "悬赏战旗",
+      "action": "BountyFlag",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        6,
+        60,
+        0
+      ],
+      "note": "夺下旗格激活赏金，到时地归谁谁领金，未夺下无人领",
+      "label": "夺旗争60金",
+      "detail": "插旗后6秒结算|无需驻兵"
+    },
+    {
+      "id": 54,
+      "name": "群星倒悬",
+      "action": "InvertStars",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        0,
+        0,
+        0
+      ],
+      "note": "2星和突破牌不变，不影响建筑和场上士兵",
+      "label": "翻转手中兵牌星级",
+      "detail": "0星与4星互换|1星与3星互换"
+    },
+    {
+      "id": 55,
+      "name": "两阵对调",
+      "action": "FormationSwap",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "将第一格的敌我士兵传送到第二格，无法落位的士兵留在原地",
+      "label": "2秒后传送士兵",
+      "detail": "任选两格|从第一格到第二格"
+    },
+    {
+      "id": 56,
+      "name": "生死红线",
+      "action": "LifeLink",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2,
+        0,
+        0
+      ],
+      "note": "随机连接目标格内敌我各一名士兵，一人阵亡时另一人也会阵亡",
+      "label": "一人死，另一人也死",
+      "detail": "不限时|相距超过2格断线"
+    },
+    {
+      "id": 57,
+      "name": "封关令",
+      "action": "Lockdown",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        5,
+        0,
+        0
+      ],
+      "note": "双方都不能在圈内下兵建造，行军与营地出兵照常",
+      "label": "封锁投兵和建造",
+      "detail": "持续5秒|目标格及六邻格"
+    },
+    {
+      "id": 58,
+      "name": "窃法契约",
+      "action": "SpellPact",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        8,
+        0,
+        0
+      ],
+      "note": "复制对方成功使用的特殊牌，不含合成、弃牌和契约",
+      "label": "窃取下张特殊牌副本",
+      "detail": "持续8秒|未复制则补1张兵牌"
+    },
+    {
+      "id": 59,
+      "name": "召唤天秤判官",
+      "action": "SummonNeutral",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        2012,
+        20,
+        0
+      ],
+      "note": "不分敌我，互换生命百分比最低和最高的两名士兵的生命百分比",
+      "label": "交换生命比例",
+      "detail": "原地悬停20秒"
+    },
+    {
+      "id": 60,
+      "name": "冰冻之地",
+      "action": "ChangeTerrain",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        104,
+        0,
+        0
+      ],
+      "note": "冰地使敌我双方减速，持续停留会被冻结，飞行兵也受影响",
+      "label": "减速并冻结",
+      "detail": "目标格及六邻格|持续整局"
+    },
+    {
+      "id": 61,
+      "name": "熔岩之地",
+      "action": "ChangeTerrain",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        103,
+        0,
+        0
+      ],
+      "note": "熔岩灼烧双方地面兵，离开后仍会受伤，飞行兵免疫",
+      "label": "持续灼烧",
+      "detail": "目标格及六邻格|持续整局"
+    },
+    {
+      "id": 62,
+      "name": "沼泽之地",
+      "action": "ChangeTerrain",
+      "mask": 0,
+      "all": false,
+      "rank": 0,
+      "weight": 1000,
+      "params": [
+        101,
+        0,
+        0
+      ],
+      "note": "沼泽使双方减速并中毒，飞行兵也受影响，离开后效果会持续片刻",
+      "label": "减速并中毒",
+      "detail": "目标格及六邻格|持续整局"
+    }
+  ],
+  "guardTower": {
+    "hp": 150,
+    "defense": 2
+  }
+}

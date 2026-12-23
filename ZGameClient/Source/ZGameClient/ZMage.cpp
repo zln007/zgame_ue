@@ -14,9 +14,9 @@ bool FMageRules::Load(const FRow& Stats, bool Advanced)
     Aura = Config->GetNumberField(TEXT("aura"));
     MaxMarks = Mark->GetIntegerField(TEXT("max"));
     PerMark = Mark->GetNumberField(TEXT("perStack"));
-    MarkTicks = FMath::RoundToInt(10 * Mark->GetNumberField(TEXT("seconds")));
-    Fall = Config->GetIntegerField(TEXT("meteorFallTicks"));
-    Spacing = Config->GetIntegerField(TEXT("meteorStepTicks"));
+    MarkTicks = BattleTime::FromSeconds(Mark->GetNumberField(TEXT("seconds")));
+    Fall = BattleTime::FromTenths(Config->GetIntegerField(TEXT("meteorFallTicks")));
+    Spacing = BattleTime::FromTenths(Config->GetIntegerField(TEXT("meteorStepTicks")));
     for (const auto& Entry : Config->GetArrayField(TEXT("slots")))
     {
         const auto& Skill = Entry->AsObject();
@@ -25,7 +25,7 @@ bool FMageRules::Load(const FRow& Stats, bool Advanced)
             continue;
         const auto& Spell = Skill->GetObjectField(TEXT("mage"));
         const int32 Slot = Skill->GetIntegerField(TEXT("slot"));
-        const int32 Delay = FMath::RoundToInt(10 * Skill->GetNumberField(TEXT("cooldown")));
+        const int32 Delay = BattleTime::FromSeconds(Skill->GetNumberField(TEXT("cooldown")));
         if (!Skill->TryGetBoolField(TEXT("active"), Id == 3053 ? TeleportActive : MeteorActive) || Delay <= 0)
             return false;
         if (Id == 3053)
@@ -46,45 +46,61 @@ bool FMageRules::Load(const FRow& Stats, bool Advanced)
         if (Count < 1 || Count > 24 || Guaranteed < 0 || Guaranteed > Count || Damage <= 0 || Range <= 0)
             return false;
     }
-    return TeleportCD > 0 && (!Advanced || MeteorCD > 0) && Aura >= 0 && MarkTicks > 0 && MaxMarks > 0 &&
+    return TeleportCD > 0 && (!Advanced || MeteorCD > 0) && Aura >= 0 && Aura <= 1 && MarkTicks > 0 && MaxMarks > 0 &&
            PerMark > 0 && PerMark * MaxMarks <= 1 && Fall > 0 && Spacing > 0;
 }
 
-float FBattle::ArcaneAura(const FSoldier& Unit) const
+FBattle::FAuras FBattle::Auras(const FSoldier& Unit) const
 {
-    if (Unit.HP <= 0 || !Tiles.IsValidIndex(Unit.Cell))
-        return 0;
-    float Bonus = 0;
+    return Unit.HP > 0 ? AurasAt(Unit) : FAuras{};
+}
+
+FBattle::FAuras FBattle::AurasAt(const FSoldier& Unit) const
+{
+    const int32 Origin = Unit.Cell, Side = Unit.Side;
+    if (!Tiles.IsValidIndex(Origin))
+        return {};
+    FAuras Bonus = TowerAuras(Unit);
     auto Visit = [&](int32 Cell)
     {
         for (int32 I : Tiles[Cell].Occupants)
         {
             const auto& T = Army[I];
-            if (T.HP <= 0 || T.Side != Unit.Side)
+            if (T.HP <= 0 || T.Side != Side)
                 continue;
             const auto& C = Cards[T.Card];
-            const auto& Magic = C.Spec(T.Form).Mage;
-            if (Magic.AuraSlot && C.BattleStars(T.Side, T.Form) >= Magic.AuraSlot)
-                Bonus = FMath::Max(Bonus, Magic.Aura);
+            const auto& Spec = C.Spec(T.Form);
+            const int32 Stars = T.Stars(C);
+            if (Spec.Mage.AuraSlot && Stars >= Spec.Mage.AuraSlot)
+                Bonus.Arcane = FMath::Max(Bonus.Arcane, Spec.Mage.Aura);
+            if (Spec.Knight.Enabled() && Stars >= Spec.Knight.Aura)
+                Bonus.Dark = FMath::Max(Bonus.Dark, Spec.Knight.DarkAura);
+            if (!Unit.OnTower() && Spec.Vampire.GivesAura(Stars))
+                Bonus.Blood = FMath::Max(Bonus.Blood, Spec.Vampire.Aura);
         }
     };
-    Visit(Unit.Cell);
-    for (int32 Cell : Tiles[Unit.Cell].Adjacent)
+    Visit(Origin);
+    for (int32 Cell : Tiles[Origin].Adjacent)
         Visit(Cell);
     return Bonus;
 }
 
-int32 FBattle::MageCooldown(const FSoldier& U, int32 Ticks) const
+int32 FBattle::SkillCooldown(const FSoldier& U, int32 Ticks, int32 Slot) const
 {
-    const auto& S = Cards[U.Card].Spec(U.Form).Mage;
-    return FMath::CeilToInt(Ticks * (1.f - U.Mage.Marks(Tick) * S.PerMark) - .0001f);
+    const auto& Spec = Cards[U.Card].Spec(U.Form);
+    const auto& S = Spec.Mage;
+    // Snapshot all reductions before gaining the new mark. Round only the final duration.
+    FFixed Scale = (1 - ArcaneAura(U)) * (1 - U.Mage.Marks(Tick) * S.PerMark);
+    if (Slot == FOniRules::Split && Spec.Oni.Enabled() && ReplayRules != EReplayRules::Hand102)
+        Scale *= 1 - Passive(U.Side, Equipment::EEffect::YomiMask) / 100;
+    return FMath::Max(0, (Ticks * Scale).Ceil());
 }
 
 void FBattle::AddMageMark(FSoldier& U)
 {
     const auto& Card = Cards[U.Card];
     const auto& S = Card.Spec(U.Form).Mage;
-    if (!S.MarkSlot || Card.BattleStars(U.Side, U.Form) < S.MarkSlot)
+    if (!S.MarkSlot || U.Stars(Card) < S.MarkSlot)
         return;
     U.Mage.Stacks = FMath::Min(S.MaxMarks, U.Mage.Marks(Tick) + 1);
     U.Mage.Until = Tick + S.MarkTicks;
@@ -92,7 +108,7 @@ void FBattle::AddMageMark(FSoldier& U)
 
 int32 FBattle::TeleportLanding(const FSoldier& Mage, const FSoldier& Ally) const
 {
-    if (Ally.HP <= 0 || Mage.Serial == Ally.Serial || Mage.Side != Ally.Side || Ally.Bomber.BlastAt != INDEX_NONE)
+    if (Ally.OnTower() || Ally.HP <= 0 || Mage.Serial == Ally.Serial || Mage.Side != Ally.Side || Ally.Bomber.BlastAt != INDEX_NONE)
         return INDEX_NONE;
     auto Fits = [&](int32 Cell)
     {
@@ -106,6 +122,20 @@ int32 FBattle::TeleportLanding(const FSoldier& Mage, const FSoldier& Ally) const
         if (Fits(Adj))
             return Adj;
     return INDEX_NONE;
+}
+
+void FBattle::MageTargets(const FSoldier& U, FAIAbility& Spell) const
+{
+    const bool Pull = Spell.Slot == Cards[U.Card].Spec(U.Form).Mage.TeleportSlot;
+    for (int32 I = 0; I < Army.Num(); ++I)
+    {
+        const auto& T = Army[I];
+        if (Pull ? TeleportLanding(U, T) >= 0 :
+            T.Side != U.Side && T.HP > 0 && !T.Invincible(Tick) && Distance(U.Cell, T.Cell) <= Spell.Range)
+            Spell.Eligible.Add(I);
+    }
+    if (!Pull)
+        SkillBuildings(U, Spell);
 }
 
 bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
@@ -127,53 +157,74 @@ bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
         }
         U.Fireball.Cell = Cast.Cell = Cast.Target = INDEX_NONE;
         Cast.Slot = U.SkillSlot = 0;
+        U.Recovery = 0;
     }
-    if ((U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
+    if (U.Sealed(Tick) || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
         return false;
 
     const bool Directed = Order.Kind == EAIIntent::Cast;
     // Only blizzard has a native automatic trigger. Never inherit an attack/move target.
     const int32 Slot = Directed ? Order.Slot : C.Blizzard.Slot;
-    if (!C.AllowsCast(Slot, Card.BattleStars(U.Side, U.Form), Order))
+    if (Order.Focused || !C.AllowsCast(Slot, U.Stars(Card), Order))
         return false;
-    if (Slot == C.Blizzard.Slot)
-        return TryBlizzard(U, Directed ? Order.Target.Cell : INDEX_NONE);
-    if (Slot == FFireballRules::Slot)
-        return TryFireball(U, Order.Target.Cell);
-    if (Slot != C.Mage.TeleportSlot && Slot != FMageRules::Meteor)
-        return false;
-
     const bool Pull = Slot == C.Mage.TeleportSlot;
-    if (Tick < (Pull ? Cast.TeleportReady : Cast.MeteorReady))
+    const bool Storm = Slot == C.Blizzard.Slot;
+    const bool Fire = Slot == FFireballRules::Slot;
+    if (!Storm && !Fire && !Pull && Slot != FMageRules::Meteor)
         return false;
-    const FSoldier* Best = nullptr;
-    int32 Score = MIN_int32;
-    for (const auto& T : Army)
+    const int32 ReadyAt = Storm ? U.BlizzardReady : Fire ? U.Fireball.ReadyAt : Pull ? Cast.TeleportReady : Cast.MeteorReady;
+    if (Tick < ReadyAt)
+        return false;
+    const FFixed Range = Storm ? C.Blizzard.Range : Fire ? C.Fireball.Range : C.Mage.Range;
+    FAIAbility Options{Slot, ReadyAt, 0, Range, !Pull};
+    MageTargets(U, Options);
+    const auto Want = Directed ? Order.Target : FAITarget{};
+    int32 Cell = INDEX_NONE, Serial = INDEX_NONE, Score = MIN_int32;
+    for (int32 I : Options.Eligible)
     {
-        if (T.HP <= 0 || (T.Side == U.Side) != Pull || (!Pull && T.Invincible(Tick)) ||
-            (Order.Target.Kind == EAITarget::Unit && T.Serial != Order.Target.Id) ||
-            (Order.Target.Kind == EAITarget::Cell && T.Cell != Order.Target.Cell))
+        const auto& T = Army[I];
+        if (Want.Kind == EAITarget::Building || (Want.Kind == EAITarget::Unit && T.Serial != Want.Id) ||
+            (Want.Kind == EAITarget::Cell && T.Cell != Want.Cell))
             continue;
         const int32 D = Distance(U.Cell, T.Cell);
-        if (Pull ? TeleportLanding(U, T) == INDEX_NONE : D > C.Mage.Range)
-            continue;
         const int32 Candidate = Pull ? D : -D;
-        if (!Best || Candidate > Score || (Candidate == Score && T.Serial < Best->Serial))
+        if (Candidate > Score || (Candidate == Score && T.Serial < Serial))
         {
-            Best = &T;
+            Cell = T.Cell;
+            Serial = T.Serial;
             Score = Candidate;
         }
     }
-    if (!Best)
+    // Keep the unit tie-break. Equidistant buildings follow deterministic tile order.
+    for (int32 Site : Options.Buildings)
+    {
+        if (Want.Kind == EAITarget::Unit || (Want.Kind != EAITarget::None && Site != Want.Cell))
+            continue;
+        const int32 Candidate = -Distance(U.Cell, Site);
+        if (Candidate > Score)
+        {
+            Cell = Site;
+            Serial = INDEX_NONE;
+            Score = Candidate;
+        }
+    }
+    if (Cell == INDEX_NONE)
         return false;
+    if (Storm)
+        return TryBlizzard(U, Cell);
+    if (Fire)
+        return TryFireball(U, Cell);
+    if (BlockedByContract(U, Slot, Pull ? C.Mage.TeleportCD : C.Mage.MeteorCD,
+                          Pull ? Cast.TeleportReady : Cast.MeteorReady)) return false;
+    U.Recovery = C.Fireball.CastTicks;
     Cast.Start = Tick;
     Cast.Slot = Slot;
-    Cast.Cell = U.AimCell = Best->Cell;
-    Cast.Target = Best->Serial;
+    Cast.Cell = U.AimCell = Cell;
+    Cast.Target = Serial;
     if (Pull)
-        Cast.TeleportReady = Tick + MageCooldown(U, C.Mage.TeleportCD);
+        Cast.TeleportReady = StartCooldown(U, Slot, C.Mage.TeleportCD);
     else
-        Cast.MeteorReady = Tick + MageCooldown(U, C.Mage.MeteorCD);
+        Cast.MeteorReady = StartCooldown(U, Slot, C.Mage.MeteorCD);
     U.PlaySkill(Slot, Tick);
     return true;
 }
@@ -189,6 +240,13 @@ bool FBattle::ReleaseTeleport(const FSoldier& Mage)
         return false;
 
     Teleports.Add({T.Serial, T.Cell, T.Next, Dest, Tick, T.Progress});
+    Relocate(T, Dest);
+    return true;
+}
+
+void FBattle::Relocate(FSoldier& T, int32 Dest)
+{
+    const int32 I = int32(&T - Army.GetData());
     Tiles[T.Cell].Occupants.RemoveSingleSwap(I);
     --Tiles[T.Cell].Count[T.Side];
     if (T.Next >= 0)
@@ -198,18 +256,21 @@ bool FBattle::ReleaseTeleport(const FSoldier& Mage)
     T.HoldEdge = false;
     T.Progress = 0;
     T.TeleportedAt = Tick;
+    T.LeavingCamp = false;
     T.InterruptCharge();
     T.Slot = Tiles[Dest].Count[T.Side]++;
     Tiles[Dest].Occupants.Add(I);
     SyncTerrain(T);
     Capture(Dest, T.Side);
-    return true;
 }
 
 void FBattle::ResolveMageCasts()
 {
-    Teleports.RemoveAll([this](const FTeleport& A) { return Tick >= A.Tick + 5; });
-    Meteors.RemoveAll([this](const FMeteorShot& M) { return (Tick - M.Contact) * 100 >= M.BurstMs; });
+    Teleports.RemoveAll([this](const FTeleport& A)
+    {
+        return (Tick - A.Tick) * BattleTime::Ms >= (A.Gate >= 0 ? FTeleport::GateMs : 500);
+    });
+    Meteors.RemoveAll([this](const FMeteorShot& M) { return (Tick - M.Contact) * BattleTime::Ms >= M.BurstMs; });
     for (auto& U : Army)
     {
         if (!U.Mage.Slot || U.HP <= 0 || U.Frost.Frozen(Tick))
@@ -237,7 +298,16 @@ void FBattle::ResolveMageCasts()
         for (const auto& T : Army)
             if (T.Side != Owner.Side && T.HP > 0 && !T.Invincible(Tick) && Distance(T.Cell, Volley.Center) <= Radius)
                 Targets.Add(T.Cell);
-        const int32 Cell = Targets.IsEmpty() ? Volley.Center : Targets[MeteorRandom.RandHelper(Targets.Num())];
+        if (Cards[Owner.Card].Spec(Owner.Form).CanDamageBuildings(FMageRules::Meteor))
+        {
+            if (Tiles[Volley.Center].IsEnemySkillBuilding(Owner.Side))
+                Targets.Add(Volley.Center);
+            if (Radius)
+                for (int32 N : Tiles[Volley.Center].Adjacent)
+                    if (Tiles[N].IsEnemySkillBuilding(Owner.Side))
+                        Targets.Add(N);
+        }
+        const int32 Cell = Targets.IsEmpty() ? Volley.Center : Targets[BattleRandom::Index(MeteorRandom, Targets.Num())];
         Meteors.Add({Owner, Cell, Tick, Tick + Rules.Fall});
         Volley.Next += Rules.Spacing;
         ++Volley.Launched;
@@ -252,10 +322,33 @@ void FBattle::ResolveMageCasts()
     {
         if (Tick != M.Contact)
             continue;
+        if (M.BombDamage)
+        {
+            auto& Tile = Tiles[M.Cell];
+            if (Tile.Site == ESite::Castle) continue;
+            if (Tile.Site != ESite::Empty && Tile.HP > 0)
+            {
+                FImpact Hit{Tick, M.Cell, M.Cell, DamageBuilding(Tile, M.BombDamage, EDamageKind::Untyped), false};
+                Hit.MageHit = EMageHit::Meteor;
+                Impact(Hit, nullptr);
+            }
+            // This is a fixed hit on all current occupants. Wards, invincibility and death effects still apply.
+            for (int32 I : Tile.Occupants)
+                Strike(I, M.BombDamage, 0, nullptr, false, M.Cell, false, nullptr, EMageHit::Meteor, EDamageKind::Untyped);
+            continue;
+        }
         const auto& Rules = Cards[M.Owner.Card].Spec(M.Owner.Form).Mage;
+        // 1056 deals chaos damage, independent of the mage's basic attack.
+        if (!M.FrostPower)
+            StrikeSkillBuilding(M.Owner, FMageRules::Meteor, M.Cell, Rules.Damage, EDamageKind::NonPhysical, EMageHit::Meteor);
         for (int32 I : Tiles[M.Cell].Occupants)
             if (Army[I].HP > 0 && Army[I].Side != M.Owner.Side)
-                Strike(I, Rules.Damage, 0, nullptr, false, M.Owner.Cell, false, &M.Owner, EMageHit::Meteor);
+                Strike(I, M.FrostPower > 0 ? M.FrostPower : Rules.Damage, 0, nullptr, false, M.Owner.Cell, false,
+                       &M.Owner, EMageHit::Meteor, EDamageKind::NonPhysical);
     }
+    // Resolve this tick's impacts before aiming the next hand shot. In-flight shots keep their cell.
+    for (auto& M : Meteors)
+        if (M.BombDamage && M.Cell == INDEX_NONE && M.Launch == Tick)
+            M.Cell = PickBombardCell(M.Owner.Side);
 }
 }

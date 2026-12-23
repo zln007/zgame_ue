@@ -4,33 +4,37 @@ namespace ZGame
 {
 const FAIProgram& FBattle::ProgramFor(int32 Side, int32 Card) const
 {
+    static const FAIProgram Neutral;
+    if (Side == NeutralSide) return Neutral;
     const auto& C = Cards[Card];
     if (const auto* Override = Programs[Side].Find(C.Id))
         return *Override;
     return AI.Default(C.JobId);
 }
 
-FVector FBattle::UnitPosition(const FSoldier& U) const
+FBattlePosition FBattle::UnitPosition(const FSoldier& U) const
 {
-    const FVector A(Tiles[U.Cell].Cube);
-    return U.Next < 0 ? A : FMath::Lerp(A, FVector(Tiles[U.Next].Cube), double(U.Progress));
+    const FBattlePosition A(Tiles[U.Cell].Cube);
+    if (U.Next < 0) return A;
+    const auto D = Tiles[U.Next].Cube - Tiles[U.Cell].Cube;
+    return {A.X + D.X * U.Progress, A.Y + D.Y * U.Progress, A.Z + D.Z * U.Progress};
 }
 
-float FBattle::Reach(const FSoldier& U, const FSoldier& Target) const
+FFixed FBattle::Reach(const FSoldier& U, const FSoldier& Target) const
 {
     return (UnitPosition(U) - UnitPosition(Target)).GetAbsMax();
 }
 
 int32 FBattle::EngageCell(const FSoldier& U) const
 {
-    return U.HoldEdge && U.Next >= 0 && (U.Progress >= .5f || Tiles[U.Cell].Site != ESite::Empty) &&
+    return U.HoldEdge && U.Next >= 0 && (U.Progress >= FFixed::Percent(50) || Tiles[U.Cell].Site != ESite::Empty) &&
            Tiles[U.Next].Site == ESite::Empty ? U.Next : U.Cell;
 }
 
 // One breadth-first traversal for both targeted attacks and movement orders.
 // All parents of a node are visited before the node itself, so the best first step
 // can be propagated without a second traversal or retaining a full path.
-int32 FBattle::Route(const FSoldier& U, int32 Dest, float Range, bool AllowPartial)
+int32 FBattle::Route(const FSoldier& U, int32 Dest, FFixed Range, bool AllowPartial)
 {
     const bool Air = Cards[U.Card].Spec(U.Form).Flying;
     auto Screen2 = [&](int32 A, int32 B)

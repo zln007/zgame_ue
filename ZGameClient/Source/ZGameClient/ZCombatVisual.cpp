@@ -5,7 +5,7 @@ namespace ZGame
 FFrostVisual FFrostVisual::Sample(const FUnitFrost& S, int32 Tick, int32 SubMs)
 {
     FFrostVisual V;
-    const auto Elapsed = [=](int32 Start) { return (Tick - Start) * 100 + SubMs; };
+    const auto Elapsed = [=](int32 Start) { return (Tick - Start) * BattleTime::Ms + SubMs; };
     const auto Fade = [&](int32 End) { return End < 0 ? 0.f : FMath::Max(0.f, 1 - Elapsed(End) / 300.f); };
     if (S.Frozen(Tick))
     {
@@ -32,7 +32,7 @@ FLinearColor FFrostVisual::BodyTint() const
 FPierceVisual FPierceVisual::Sample(const FImpact& Shot, int32 NowMs)
 {
     FPierceVisual V;
-    if (!Shot.PierceShot || Shot.Projectile != EAttackProjectile::IronArrow || NowMs < Shot.Tick * 100)
+    if (!Shot.PierceShot || Shot.Projectile != EAttackProjectile::IronArrow || NowMs < Shot.Tick * BattleTime::Ms)
         return V;
     const int32 Age = NowMs - Shot.ContactMs(), Launch = NowMs - Shot.LaunchMs();
     V.Bow = Launch < 0 ? FMath::SmoothStep(-150.f, 0.f, float(Launch)) : FMath::Max(0.f, 1 - Launch / 110.f);
@@ -53,12 +53,13 @@ float HolyBoltBurst(const FImpact& Shot, int32 NowMs)
 
 void FHitVisual::Observe(const FImpact& E, int32 NowMs)
 {
-    if (E.Terrain || E.Decay || E.MageHit == EMageHit::Burn || E.Amount <= 0)
+    if (E.Terrain || E.Decay || E.MageHit == EMageHit::Burn || E.MageHit == EMageHit::Infection || E.MageHit == EMageHit::BatSwarm ||
+        E.MageHit == EMageHit::Yomi || E.MageHit == EMageHit::Poison || E.Amount <= 0)
         return;
     const int32 Age = NowMs - E.ContactMs();
     if (Age < 0)
     {
-        Pending += E.Amount;
+        Pending += float(E.Amount);
         return;
     }
     // An arrow released on the same tick can arrive after a melee reaction has finished.
@@ -72,6 +73,16 @@ void FHitVisual::Observe(const FImpact& E, int32 NowMs)
         Event = &E;
         AgeMs = Age;
     }
+}
+
+FGraveVisual FGraveVisual::Sample(const FFallenUnit& Fallen, int32 NowMs)
+{
+    const int32 Age = NowMs - Fallen.ContactMs;
+    if (Fallen.ContactMs == INDEX_NONE || Age >= DurationMs)
+        return {};
+    // A projectile in flight still needs the original foot, even if its shatter was culled.
+    const int32 Left = DurationMs - FMath::Max(0, Age);
+    return {float(Left) / DurationMs, FMath::SmoothStep(85.f, 320.f, float(Age)) * FMath::Min(1.f, Left / 1000.f)};
 }
 
 float FHitVisual::Flash() const

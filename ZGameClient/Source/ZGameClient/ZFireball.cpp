@@ -5,11 +5,11 @@ namespace ZGame
 bool FFireballRules::Load(const FRow& Stats, const FRow& Art)
 {
     const FRow* Mage = nullptr;
-    if (!Art || !Stats->TryGetObjectField(TEXT("mage"), Mage))
+    if (!Stats->TryGetObjectField(TEXT("mage"), Mage))
         return false;
-    ReleaseTicks = (*Mage)->GetIntegerField(TEXT("releaseTicks"));
-    CastTicks = (*Mage)->GetIntegerField(TEXT("castTicks"));
-    FlightTicks = (*Mage)->GetIntegerField(TEXT("fireballTravelTicks"));
+    ReleaseTicks = BattleTime::FromTenths((*Mage)->GetIntegerField(TEXT("releaseTicks")));
+    CastTicks = BattleTime::FromTenths((*Mage)->GetIntegerField(TEXT("castTicks")));
+    FlightTicks = BattleTime::FromTenths((*Mage)->GetIntegerField(TEXT("fireballTravelTicks")));
     for (const auto& Value : (*Mage)->GetArrayField(TEXT("slots")))
     {
         const auto& Entry = Value->AsObject();
@@ -20,13 +20,19 @@ bool FFireballRules::Load(const FRow& Stats, const FRow& Art)
             Entry->GetIntegerField(TEXT("slot")) != Slot || Spell->GetStringField(TEXT("effect")) != TEXT("fireball"))
             return false;
         Range = Entry->GetNumberField(TEXT("range"));
-        Cooldown = FMath::CeilToInt(Entry->GetNumberField(TEXT("cooldown")) * 10 - 1.e-6);
+        Cooldown = BattleTime::FromSeconds(Entry->GetNumberField(TEXT("cooldown")));
         Damage = Spell->GetNumberField(TEXT("damage"));
         Burn = Spell->GetNumberField(TEXT("burn"));
-        BurnTicks = FMath::CeilToInt(Spell->GetNumberField(TEXT("seconds")) * 10 - 1.e-6);
+        BurnTicks = BattleTime::FromSeconds(Spell->GetNumberField(TEXT("seconds")));
         break;
     }
+    if (ReleaseTicks <= 0 || CastTicks <= ReleaseTicks || FlightTicks <= 0 || Cooldown < 0 ||
+        Range < 0 || Damage <= 0 || Burn < 0 || BurnTicks <= 0)
+        return false;
     Staff.Reset();
+    ReleaseFrame = 0;
+    if (!Art)
+        return true;
     for (const auto& Value : Art->GetArrayField(TEXT("skillClips")))
     {
         const auto& Clip = Value->AsObject();
@@ -43,8 +49,7 @@ bool FFireballRules::Load(const FRow& Stats, const FRow& Art)
             return false;
         break;
     }
-    return ReleaseTicks > 0 && CastTicks > ReleaseTicks && FlightTicks > 0 && Cooldown >= 0 &&
-           Range >= 0 && Damage > 0 && Burn >= 0 && BurnTicks > 0 && ReleaseFrame > 0 && Staff.IsValidIndex(ReleaseFrame);
+    return ReleaseFrame > 0 && Staff.IsValidIndex(ReleaseFrame);
 }
 
 bool FBattle::TryFireball(FSoldier& U, int32 TargetCell)
@@ -53,30 +58,17 @@ bool FBattle::TryFireball(FSoldier& U, int32 TargetCell)
     const auto& Rules = Cards[U.Card].Spec(U.Form).Fireball;
     if (Tick < Cast.ReadyAt || (U.Next >= 0 && !U.HoldEdge) || MovementLocked(U))
         return false;
-    const FSoldier* Best = nullptr;
-    int32 Closest = MAX_int32;
-    for (const auto& T : Army)
-    {
-        if (T.Side == U.Side || T.HP <= 0 || T.Invincible(Tick) || (TargetCell >= 0 && TargetCell != T.Cell))
-            continue;
-        const int32 D = Distance(U.Cell, T.Cell);
-        if (D <= Rules.Range && (!Best || D < Closest || (D == Closest && T.Serial < Best->Serial)))
-        {
-            Closest = D;
-            Best = &T;
-        }
-    }
-    if (!Best)
-        return false;
-    Cast = {Best->Cell, Tick, Tick + MageCooldown(U, Rules.Cooldown)};
+    if (BlockedByContract(U, FFireballRules::Slot, Rules.Cooldown, Cast.ReadyAt)) return false;
+    Cast = {TargetCell, Tick, StartCooldown(U, FFireballRules::Slot, Rules.Cooldown)};
     U.AimCell = Cast.Cell;
+    U.Recovery = Rules.CastTicks;
     U.PlaySkill(FFireballRules::Slot, Tick);
     return true;
 }
 
 void FBattle::ResolveFireballs()
 {
-    Fireballs.RemoveAll([this](const FFireballShot& Shot) { return (Tick - Shot.Contact) * 100 >= Shot.BurstMs; });
+    Fireballs.RemoveAll([this](const FFireballShot& Shot) { return (Tick - Shot.Contact) * BattleTime::Ms >= Shot.BurstMs; });
     for (auto& U : Army)
     {
         if (U.Fireball.Cell == INDEX_NONE || U.HP <= 0 || U.Frost.Frozen(Tick))
@@ -96,14 +88,15 @@ void FBattle::ResolveFireballs()
             continue;
         const auto& Owner = Shot.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Fireball;
+        StrikeSkillBuilding(Owner, FFireballRules::Slot, Shot.TargetCell, Rules.Damage, EDamageKind::Magic, EMageHit::Fireball);
         for (int32 I : Tiles[Shot.TargetCell].Occupants)
         {
             auto& T = Army[I];
             if (T.Side == Owner.Side || T.HP <= 0 || T.Invincible(Tick))
                 continue;
-            Strike(I, Rules.Damage, .8f, nullptr, false, Owner.Cell, false, &Owner, EMageHit::Fireball);
+            Strike(I, Rules.Damage, FFixed::Percent(80), nullptr, false, Owner.Cell, false, &Owner, EMageHit::Fireball, EDamageKind::Magic);
             if (T.HP > 0 && Rules.Burn > 0)
-                T.SpellBurns.Add({Owner, Tick + 10, Tick + Rules.BurnTicks});
+                T.SpellBurns.Add({Owner, Tick + BattleTime::Hz, Tick + Rules.BurnTicks});
         }
     }
 }
@@ -115,9 +108,12 @@ void FBattle::TickSpellBurns(FSoldier& U)
         if (U.HP <= 0 || Tick < Dot.NextHit || Tick > Dot.Until)
             continue;
         const auto& Owner = Dot.Owner;
-        const float Power = Cards[Owner.Card].Spec(Owner.Form).Fireball.Burn;
-        Strike(int32(&U - Army.GetData()), Power, .7f, nullptr, false, INDEX_NONE, false, &Owner, EMageHit::Burn);
-        Dot.NextHit += 10;
+        Dot.NextHit += BattleTime::Hz;
+        const bool Tower = Owner.Card == INDEX_NONE;
+        const FFixed Power = Tower ? Dot.TowerPower : Cards[Owner.Card].Spec(Owner.Form).Fireball.Burn;
+        Strike(int32(&U - Army.GetData()), Power, FFixed::Percent(70), nullptr, false, INDEX_NONE, false,
+               Tower ? nullptr : &Owner, EMageHit::Burn, EDamageKind::NonPhysical, 0, Tower);
+        if (U.SpellBurns.IsEmpty()) break; // Immortal can cleanse the whole array.
     }
     U.SpellBurns.RemoveAll([this](const FSpellBurn& Dot) { return Tick >= Dot.Until; });
 }

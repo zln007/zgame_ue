@@ -1,10 +1,13 @@
 #include "ZMageVisual.h"
+#include "ZHomeGate.h"
 
 namespace ZGame
 {
 namespace
 {
-const FLinearColor IceBlue(.14f,.82f,1), Violet(.56f,.19f,1), Amber(1,.49f,.07f), Pale(1,.93f,.64f);
+namespace MageVisual
+{
+const FLinearColor IceBlue(.14f,.82f,1), MageViolet(.56f,.19f,1), Amber(1,.49f,.07f), Pale(1,.93f,.64f);
 constexpr float Tau = 2 * PI;
 float Clamp01(float T) { return FMath::Clamp(T, 0.f, 1.f); }
 
@@ -26,10 +29,12 @@ void Orbit(FSurface& S, FVector P, FVector X, FVector Y, float Start, float Swee
         Last = Next;
     }
 }
+} // namespace MageVisual
 }
 
 void FMagePaint::Cast(FVector Tip, float Scale, float Phase, bool Falling) const
 {
+    using namespace MageVisual;
     if (Phase < 0 || Phase >= 1.34f)
         return;
     const float T = Clamp01(Phase), A = FMath::Min(Clamp01(Phase * 6), Clamp01((1.34f - Phase) * 3));
@@ -61,12 +66,13 @@ void FMagePaint::Cast(FVector Tip, float Scale, float Phase, bool Falling) const
 
 void FMagePaint::Orb(FVector Source, FVector Target, float Scale, const FImpact& Hit, int32 NowMs) const
 {
+    using namespace MageVisual;
     const int32 Age = NowMs - Hit.ContactMs();
     if (NowMs < Hit.LaunchMs() || Age >= 245)
         return;
     const bool Star = Hit.SourceForm == EUnitForm::Advanced;
     const FLinearColor Edge = Star ? FLinearColor(.012f,.075f,.61f) : FLinearColor(.22f,.013f,.61f);
-    const FLinearColor Light = Star ? IceBlue : Violet;
+    const FLinearColor Light = Star ? IceBlue : MageViolet;
     const FLinearColor Core = Star ? FLinearColor(.83f,1,1) : Pale;
     const FVector V = Target - Source;
     const FVector D = (X * V.Dot(X) + Y * V.Dot(Y)).GetSafeNormal(UE_SMALL_NUMBER, X);
@@ -130,9 +136,89 @@ void FMagePaint::Aura(FVector Foot, float Scale, float Time, int32 Serial, bool 
                         FLinearColor(1,1,1,A));
 }
 
+void FMagePaint::SpaceGate(FSurface& Gates, FVector Center, float Scale, int32 Age, bool White, bool Arrival) const
+{
+    const int32 Delay = Arrival ? HomeGate::ExitStart : 0, End = Arrival ? HomeGate::ExitEnd : 635;
+    if (Age < Delay || Age >= End) return;
+    const float Phase = float(Age - Delay) / (End - Delay);
+    // Grow to just inside the six adjacent centers. The lens reaches beyond the horizon.
+    const float Radius = Scale * HomeGate::Radius(Phase, Arrival);
+    // Each portal carries its own playback clock so the entire group shares one material.
+    const FLinearColor State(Phase, White ? 1.f : 0.f, Arrival ? 1.f : 0.f);
+    auto Corner = [&](float U, float V)
+    {
+        return Gates.Add(Center + (X * U + Y * V) * Radius, State, {U, V});
+    };
+    constexpr float Extent = 2.35f;
+    const int32 A = Corner(-Extent, Extent), B = Corner(-Extent, -Extent);
+    const int32 C = Corner(Extent, -Extent), D = Corner(Extent, Extent);
+    Gates.Face(A, C, B);
+    Gates.Face(A, D, C);
+
+    // The shader carries the dense dust. These nearer motes stretch along the tangent
+    // of the same curved flow, outside the horizon. No simulation RNG or emitter state.
+    const int32 Count = (Arrival ? 105 : 156) / (Mobile ? 2 : 1);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const float Seed = FMath::Frac(I * .5698403f);
+        const float Speed = .72f + FMath::Frac(I * .4142136f) * .83f;
+        const float Life = FMath::Frac(Phase * Speed + FMath::Frac(I * .754878f));
+        const float Energy = FMath::Sin(PI * Life) * FMath::Min(1.f, Radius / 68.f);
+        const float Travel = White || Arrival ? Life : 1 - Life;
+        const float Distance = (Arrival ? .94f : 1.39f) * Travel;
+        const float Twist = 1.12f * FMath::Loge(1 + 3.4f * Distance);
+        const float Angle = I * 2.399963f - Twist + (White ? Phase : -Phase) * .56f;
+        const float V = FMath::Sin(Angle), H = FMath::Cos(Angle);
+        const FVector Radial = X * H + Y * V;
+        const FVector Tangent = Y * H - X * V;
+        const float Size = .7f + Seed * Seed * 1.42f;
+        const FVector P = Center + Radial * (Radius * (1.025f + Distance));
+        const FVector Dir = (Radial - Tangent * ((1 + Distance) * 3.81f / (1 + 3.4f * Distance))).GetSafeNormal();
+        const FVector Normal = Y * Dir.Dot(X) - X * Dir.Dot(Y);
+        const FVector Along = Dir * (Scale * Size * (1.4f + 1.95f * Speed * Energy));
+        const FVector Across = Normal * (Scale * Size);
+        const FLinearColor Hue = White ? FLinearColor(.49f,.82f,1) :
+            FMath::Lerp(FLinearColor(.29f,.29f,1), FLinearColor(.98f,.63f,1), Seed);
+        Glow.Disc(P, Along, Across, Hue.CopyWithNewOpacity(.84f * Energy), FLinearColor::Transparent, 6);
+        if (Seed > .79f)
+            Glow.Disc(P, Along * 1.6, Across * 3.1, Hue.CopyWithNewOpacity(.27f * Energy), FLinearColor::Transparent, 8);
+    }
+}
+
+void FMagePaint::FormationBurst(FVector Foot, float Scale, int32 Age, bool Arrival) const
+{
+    using namespace MageVisual;
+    const float T = Age / (Arrival ? 480.f : 360.f);
+    if (T < 0 || T >= 1) return;
+    const FVector R = X * Scale, U = Y * Scale;
+    const float Alpha = 1 - FMath::SmoothStep(.24f, 1.f, T);
+    const float Open = Arrival ? 1 - FMath::Square(1 - T) : FMath::Square(1 - T);
+    const float Radius = 19 + 39 * Open;
+    const FLinearColor Tint = Arrival ? IceBlue : MageViolet;
+    const FLinearColor White(.94f, .97f, 1, Alpha);
+    Glow.Disc(Foot + U * 16, R * 65, U * 54, Tint.CopyWithNewOpacity(.74f * Alpha), FLinearColor::Transparent);
+    Orbit(Ink, Foot, R * Radius, U * (Radius * .36f), 0, Tau, .14f, Tint.CopyWithNewOpacity(Alpha));
+    Orbit(Ink, Foot, R * Radius, U * (Radius * .36f), 0, Tau, .05f, White);
+    // Inward streaks collapse at the entrance. The exit fans out past the outer soldiers.
+    const int32 Count = Mobile ? 8 : 14;
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const float Angle = I * Tau / Count + Open;
+        const float Height = 14 + (32 + (I * 17) % 43) * (Arrival ? T : 1 - T);
+        const FVector P = Foot + R * (Radius * FMath::Cos(Angle)) + U * (Height + 12 * FMath::Sin(Angle));
+        const FVector Trail = U * (Arrival ? -Height : Height) * .64;
+        Ink.Quad(P - R * 1.3, P + R * 1.3, P + Trail + R, P + Trail - R,
+                 Tint.CopyWithNewOpacity(.88f * Alpha), Tint.CopyWithNewOpacity(0));
+        const float Size = (2 + I % 3) * Alpha;
+        Diamond(Ink, P, R * Size, U * (Size * 1.8), White);
+        Glow.Disc(P, R * 8, U * 12, Tint.CopyWithNewOpacity(Alpha), FLinearColor::Transparent, 8);
+    }
+}
+
 void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScale,
                         int32 Age, int32 Duration, int32 First, int32 Count) const
 {
+    using namespace MageVisual;
     if (Age < 0 || Age >= Duration)
         return;
     const float T = float(Age) / Duration;
@@ -140,7 +226,7 @@ void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScal
     const FVector R = X * FrontScale, U = Y * FrontScale;
     if (!First)
     {
-        Orbit(Glow, Foot, R * 34, U * 12.5, 0, Tau, .055f, Violet.CopyWithNewOpacity(.6f + .4f * T));
+        Orbit(Glow, Foot, R * 34, U * 12.5, 0, Tau, .055f, MageViolet.CopyWithNewOpacity(.6f + .4f * T));
         Orbit(Ink, Foot, R * 28, U * 10, 0, Tau, .04f, IceBlue);
         for (int32 I = 0; I < 6; ++I)
         {
@@ -148,7 +234,7 @@ void FMagePaint::Vortex(FVector Back, FVector Foot, float Scale, float FrontScal
             const FVector Start = Foot + R * (24 * FMath::Cos(A)) + U * (8.5 * FMath::Sin(A));
             const FVector End = Foot + R * (24 * FMath::Cos(B)) + U * (8.5 * FMath::Sin(B));
             const FVector W = (End - Start).Cross(X.Cross(Y)).GetSafeNormal() * (.48f * FrontScale);
-            Ink.Quad(Start + W, End + W, End - W, Start - W, IceBlue, Violet);
+            Ink.Quad(Start + W, End + W, End - W, Start - W, IceBlue, MageViolet);
         }
         for (int32 I = 0; I < 8; ++I)
         {
@@ -175,11 +261,12 @@ namespace ZGame
 void FMagePaint::Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVector Ground, float Scale,
                         float Top, float RightSpace) const
 {
-    const int32 HitAge = NowMs - Shot.Contact * 100;
-    if (NowMs < Shot.Launch * 100 || HitAge >= Shot.BurstMs)
+    using namespace MageVisual;
+    const int32 HitAge = NowMs - Shot.Contact * BattleTime::Ms;
+    if (NowMs < Shot.Launch * BattleTime::Ms || HitAge >= Shot.BurstMs)
         return;
-    const float Duration = (Shot.Contact - Shot.Launch) * .1f;
-    const float Age = (NowMs - Shot.Launch * 100) * .001f, T = Clamp01(Age / Duration);
+    const float Duration = (Shot.Contact - Shot.Launch) * BattleTime::Seconds;
+    const float Age = (NowMs - Shot.Launch * BattleTime::Ms) * .001f, T = Clamp01(Age / Duration);
     const float Height = FMath::Max(80.f, Top + 12), Drift = FMath::Min(Height * .25f, FMath::Max(0.f, RightSpace - 45));
     const FVector R = X * Scale, U = Y * Scale;
     auto& Layer = Pages[Rock.Page];

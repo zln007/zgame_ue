@@ -1,20 +1,47 @@
 #include "ZTable.h"
 #include "ZBoardSurface.h"
+#include "ZJudgmentBalance.h"
 #include "ZGoldOreLight.h"
 #include "ZArcheryLight.h"
 #include "ZCavalryLight.h"
+#include "ZRiderExit.h"
+#include "ZCampDoors.h"
+#include "ZGraveExit.h"
+#include "ZCryptLight.h"
+#include "ZGraveyardLight.h"
+#include "ZGrimoireLight.h"
+#include "ZManorLight.h"
+#include "ZNighthallLight.h"
+#include "ZPagodaLight.h"
+#include "ZReaperLight.h"
+#include "ZArbiterLight.h"
 #include "ZFoundryLight.h"
 #include "ZObservatoryLight.h"
+#include "ZOssuaryMist.h"
+#include "ZRoostLight.h"
 #include "ZSanctumLight.h"
 #include "ZSeraphLight.h"
 #include "ZCourtyard.h"
 #include "ZCombatVisual.h"
+#include "ZTowerVisual.h"
 #include "ZFrostVisual.h"
+#include "ZInfectionVisual.h"
+#include "ZZombieTurn.h"
+#include "ZGhostVisual.h"
+#include "ZNecromancerVisual.h"
+#include "ZDeathKnightVisual.h"
+#include "ZArmyBannerVisual.h"
+#include "ZOniVisual.h"
+#include "ZGargoyleVisual.h"
+#include "ZPlagueVisual.h"
+#include "ZZombieSlam.h"
+#include "ZSpearSweep.h"
 #include "ZBlizzardVisual.h"
 #include "ZMonkVisual.h"
 #include "ZAngelVisual.h"
 #include "ZFireballVisual.h"
 #include "ZMageVisual.h"
+#include "ZHomeGate.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -56,8 +83,12 @@ constexpr int32 AtlasSize = 2048;
 constexpr auto WoodArrow = TEXT("textures/temp/fx/fx_arrow");
 constexpr auto IronArrow = TEXT("fx/fx_arrow_iron");
 constexpr auto PoisonBubble = TEXT("textures/status/unit_poison_bubble");
+constexpr auto UnitGrave = TEXT("textures/unit_grave");
 constexpr auto MarshSkull = TEXT("textures/abbey/marsh_skull");
 constexpr auto SunkenSkull = TEXT("textures/abbey/marsh_skull_sunk");
+constexpr auto CloneSmoke = TEXT("battleunits/oni_samurai/effect/clone_smoke");
+constexpr auto OniAuraSheet = TEXT("battleunits/oni_samurai_v2/effect/mask_aura");
+constexpr auto JudgmentSeal = TEXT("battleunits/scales_arbiter/effect/judgment");
 constexpr auto BurnFlameA = TEXT("textures/status/unit_burn_flame_a");
 constexpr auto BurnFlameB = TEXT("textures/status/unit_burn_flame_b");
 const FVector Right(0, 1, 0);
@@ -69,6 +100,215 @@ const FVector2D Hex[] = {{0, -2*ThirdRow}, {56, -ThirdRow}, {56, ThirdRow},
 
 constexpr float DesktopFov = 32.f, MobileFov = 24.f;
 
+struct FJudgmentField
+{
+    int32 Cell, Radius;
+    float Power, Tilt, Flash;
+};
+
+auto JudgmentFields(const FBattle& Game, int32 NowMs)
+{
+    TArray<FJudgmentField, TInlineAllocator<4>> Fields;
+    for (const auto& Trial : Game.ScaleTrials)
+    {
+        const auto* Judge = Game.Soldier(Trial.Caster);
+        if (!Judge) continue;
+        const auto& Rules = Game.Cards[Judge->Card].Judgment;
+        const int32 Age = NowMs - Judge->AI.Born * BattleTime::Ms;
+        const float Pulse = .5f - .5f * FMath::Cos(Age * (.001f * PI));
+        const float Progress = Trial.Release == INDEX_NONE ? 0.f : FMath::Clamp(1.f -
+            float(Trial.Release * BattleTime::Ms - NowMs) / (Rules.Windup * BattleTime::Ms), 0.f, 1.f);
+        const float Charge = FMath::SmoothStep(0.f, 1.f, Progress);
+        const float Tilt = .26f * FMath::Sin(UE_TWO_PI * Charge);
+        const float Flash = Trial.LastExchange == INDEX_NONE ? 0.f :
+            1.f - FMath::SmoothStep(0.f, 380.f, float(NowMs - Trial.LastExchange * BattleTime::Ms));
+        const float Fade = Judge->ExpiresAt < 0 ? 1.f :
+            FMath::SmoothStep(0.f, 350.f, float(Judge->ExpiresAt * BattleTime::Ms - NowMs));
+        const float Power = Fade * (.53f + .07f * Pulse + (Trial.Release != INDEX_NONE ? .12f + .14f * Charge : 0.f));
+        // A doubled summon can share the same hex. Keep the brighter warning without stacking opacity.
+        auto* Same = Fields.FindByPredicate([&](const FJudgmentField& F)
+            { return F.Cell == Judge->Cell && F.Radius == Rules.Radius; });
+        if (!Same) Fields.Add({Judge->Cell, Rules.Radius, Power, Tilt, Flash * Fade});
+        else
+        {
+            if (Power > Same->Power) { Same->Power = Power; Same->Tilt = Tilt; }
+            Same->Flash = FMath::Max(Same->Flash, Flash * Fade);
+        }
+    }
+    return Fields;
+}
+
+void DrawJudgmentField(FSurface& Ink, FSurface& Rim, FSurface& Glow, const FAtlasRect& Seal,
+                       const AZTable& Table, const FBattle& Game, const FJudgmentField& Field, int32 NowMs)
+{
+    const FLinearColor Tint(1, 1, 1, Field.Power), Gold(1, .72f, .20f, Field.Power), Jade(.01f, .26f, .23f, Field.Power * .64f);
+    const float Angle = NowMs * (UE_TWO_PI / 8000.f);
+    const FVector Axis(FMath::Cos(Angle), FMath::Sin(Angle), 0);
+
+    // One continuous print on the floor, clipped by the same occupied-cell distance as CanWeigh.
+    // A shared plane keeps the design unbroken across paving, water and ice.
+    const auto& Centers = Table.Centers;
+    const auto Origin = Centers[Field.Cell];
+    const double Diameter = (2 * Field.Radius + 1) * Table.StepX();
+    const auto Ring = Seal.Part(0, 0, 896, 896);
+    const FVector Floor(Origin.X, Origin.Y, IceHeight + .35);
+    const FJudgmentBalance Balance(Seal, Floor, Diameter, Field.Tilt, Field.Power, Field.Flash);
+    // Evaluate both moving glints at shared endpoints to keep the light continuous around corners.
+    const auto Glint = [&](const FVector& Point)
+    {
+        const float Alignment = (Point - Origin).GetSafeNormal2D().Dot(Axis);
+        const float Shine = FMath::SmoothStep(.7f, 1.f, FMath::Abs(Alignment));
+        return FLinearColor(1, .63f, .14f, Field.Power * (.12f + .64f * Shine));
+    };
+    FVector Corners[6];
+    for (int32 K = 0; K < 6; ++K) Corners[K] = Table.Corner(K);
+    for (int32 I = 0; I < Centers.Num(); ++I)
+    {
+        const int32 Distance = Game.Distance(Field.Cell, I);
+        if (Distance > Field.Radius) continue;
+        const FVector Center(Centers[I].X, Centers[I].Y, IceHeight + .35);
+        const int32 First = Ink.P.Num();
+        for (const auto& Offset : Corners)
+        {
+            const auto P = Center + Offset;
+            const auto UV = FVector2D(.5, .5) + FVector2D(P.Y - Origin.Y, Origin.X - P.X) / Diameter;
+            Ink.Add(P, Tint, Ring.UV(UV));
+        }
+        for (int32 K = 1; K < 5; ++K) Ink.Face(First, First + K, First + K + 1);
+        Balance.Draw(Ink, Center, Corners);
+
+        // Trace only exposed edges, including the cut where the field reaches the map boundary.
+        const auto& Neighbors = Game.Tiles[I].Adjacent;
+        if (Neighbors.Num() == 6 && Distance < Field.Radius) continue;
+        bool Exposed[6];
+        for (int32 K = 0; K < 6; ++K)
+        {
+            const auto Across = Center + Corners[K] + Corners[(K + 1) % 6];
+            Exposed[K] = !Neighbors.ContainsByPredicate([&](int32 N)
+                { return (Centers[N] - Across).SizeSquared2D() < 1 && Game.Distance(Field.Cell, N) <= Field.Radius; });
+        }
+        for (int32 K = 0; K < 6; ++K)
+        {
+            if (!Exposed[K]) continue;
+            const FVector A = Corners[K], B = Corners[(K + 1) % 6];
+            // At a concave turn, inset along the shared side so the two hexes meet without a notch.
+            const FVector P = Center + A, Q = Center + B;
+            const FVector U = Exposed[(K + 5) % 6] ? A : B, V = Exposed[(K + 1) % 6] ? B : A;
+            Rim.Quad(P, Q, Q - V * .07, P - U * .07, Gold, Gold);
+            Rim.Quad(P - U * .07, Q - V * .07, Q - V * .32, P - U * .32, Jade, Jade.CopyWithNewOpacity(0));
+            const int32 Start = Glow.Add(P, Glint(P));
+            Glow.Add(Q, Glint(Q));
+            Glow.Add(Q - V * .47, FLinearColor::Transparent);
+            Glow.Add(P - U * .47, FLinearColor::Transparent);
+            Glow.Face(Start, Start + 1, Start + 2);
+            Glow.Face(Start, Start + 2, Start + 3);
+        }
+    }
+}
+
+// One short standard at each end. Both pennants share the pole so the colours
+// stay on their own sides, even when the camera moves past the centre.
+void DrawBoundaryFlag(FSurface& Layer, FVector Foot, FVector Up, double Pixel)
+{
+    const auto At = [&](double X, double Y) { return Foot + (Right * X + Up * Y) * Pixel; };
+    const FLinearColor Ink(.042f, .018f, .035f), Brass(.60f, .27f, .038f), Gold(1.f, .77f, .23f);
+    Layer.Disc(Foot, Right * (14 * Pixel), FVector::ForwardVector * (9 * Pixel),
+               Ink.CopyWithNewOpacity(.68f), Ink.CopyWithNewOpacity(0));
+
+    for (int32 Side : {-1, 1})
+    {
+        const auto Flag = [&](double X, double Y) { return At(Side * X, Y); };
+        const FLinearColor Cloth = Side < 0 ? FLinearColor(.016f, .24f, .88f) : FLinearColor(.91f, .036f, .065f);
+        const FLinearColor Fold = Side < 0 ? FLinearColor(.006f, .066f, .42f) : FLinearColor(.48f, .008f, .032f);
+        // A raised fold leads into a forked fly. Inset the cloth to leave a dark hem.
+        const auto Pennant = [&](double Inset, FLinearColor Face, FLinearColor Back)
+        {
+            const auto Top = Flag(11, 26 - Inset), Bottom = Flag(11, 10 + Inset);
+            Layer.Quad(Flag(1, 24 - Inset), Top, Bottom, Flag(1, 8 + Inset), Face, Back);
+            const int32 I = Layer.Add(Top, Face);
+            Layer.Add(Flag(26 - 2 * Inset, 23 - .7 * Inset), Back);
+            Layer.Add(Flag(20 - 1.3 * Inset, 15), Back);
+            Layer.Add(Flag(26 - 2 * Inset, 7 + 1.3 * Inset), Back);
+            Layer.Add(Bottom, Face);
+            Layer.Face(I, I + 1, I + 2);
+            Layer.Face(I, I + 2, I + 4);
+            Layer.Face(I + 4, I + 2, I + 3);
+        };
+        Pennant(0, Ink, Ink);
+        Pennant(1.6, Cloth, Fold);
+        Layer.Quad(Flag(9, 21), Flag(12, 17.5), Flag(9, 14), Flag(6, 17.5), Gold, Gold);
+    }
+
+    Layer.Quad(At(-2, 27), At(2, 27), At(2, 1), At(-2, 1), Ink, Ink);
+    Layer.Quad(At(-.9, 27), At(.9, 27), At(.9, 1), At(-.9, 1), Gold, Brass);
+    Layer.Quad(At(0, 33), At(4, 27), At(0, 23), At(-4, 27), Ink, Ink);
+    Layer.Quad(At(0, 30.5), At(2.2, 27), At(0, 25), At(-2.2, 27), Gold, Brass);
+    Layer.Quad(At(-4, 5), At(4, 5), At(8, 0), At(-8, 0), Ink, Ink);
+    Layer.Quad(At(-3, 3.5), At(3, 3.5), At(5, 1), At(-5, 1), Gold, Brass);
+}
+
+void DrawTerritoryDivider(FSurface& Ground, const AZTable& Table, const FBattle& Game, FVector2D FieldY, FVector Up)
+{
+    const int32 Ranks = Table.bLegacy ? Game.Cols : Game.Rows;
+    const int32 Width = Table.bLegacy ? Game.Rows : Game.Cols;
+    const double Step = Table.bLegacy ? Table.StepX() : Table.StepY();
+    const double HalfLength = .5 * (Ranks - 1) * Step;
+    const FVector Origin = FVector::UpVector * (IceHeight + .35);
+    const FVector Forward = FVector::ForwardVector;
+    const FVector Near = Origin - Forward * HalfLength, Far = Origin + Forward * HalfLength;
+
+    // Keep the opening colours on ordinary ground. Taper both sides before neutral terrain.
+    const FVector Reach = Right * (.5 * (Table.bLegacy ? Table.StepY() : Table.StepX()));
+    const FLinearColor Blue(.018f, .35f, .84f, .10f), Red(.95f, .11f, .045f, .10f);
+    const auto Paved = [&](int32 Rank)
+    {
+        for (int32 Across : {(Width - 1) / 2, Width / 2})
+        {
+            const int32 Cell = Table.bLegacy ? Across * Game.Cols + Rank : Rank * Game.Cols + Across;
+            if (Game.Tiles[Cell].Terrain)
+                return false;
+        }
+        return true;
+    };
+    for (int32 Rank = 0; Rank < Ranks; ++Rank)
+    {
+        if (!Paved(Rank))
+            continue;
+        const FVector Start = Far - Forward * (Rank * Step);
+        while (Rank + 1 < Ranks && Paved(Rank + 1))
+            ++Rank;
+        const FVector Finish = Far - Forward * (Rank * Step);
+        for (int32 Side : {-1, 1})
+        {
+            const FVector Out = Reach * Side;
+            const auto Tint = Side < 0 ? Blue : Red;
+            const auto Clear = Tint.CopyWithNewOpacity(0);
+            if (Start != Finish)
+                Ground.Quad(Start, Finish, Finish + Out, Start + Out, Tint, Clear);
+            for (int32 End : {-1, 1})
+            {
+                const auto P = End > 0 ? Start : Finish;
+                const int32 I = Ground.Add(P, Tint);
+                Ground.Add(P + Out, Clear);
+                Ground.Add(P + Forward * (.5 * Step * End), Clear);
+                Ground.Face(I, I + 1, I + 2);
+            }
+        }
+    }
+
+    // Anchor the feet to the ground and keep both flags upright above the cards.
+    for (int32 End : {-1, 1})
+    {
+        FVector Foot = End > 0 ? Far : Near;
+        const double EdgeY = End > 0 ? FieldY.X + 33 * FMath::Clamp(Table.ScaleAt(Foot), .82f, 1.15f) + 9
+                                     : FieldY.Y - 8;
+        if ((Table.ProjectAt(Foot).Y - EdgeY) * End < 0)
+            Foot.X = Table.GroundAt({0, EdgeY}).Y;
+        const double Scale = Table.ScaleAt(Foot);
+        DrawBoundaryFlag(Ground, Foot, Up, FMath::Clamp(Scale, .82, 1.15) / Scale);
+    }
+}
+
 // The two lamps and the door gap are registered in the 256px barracks sprite.
 // Head already includes the hit offset and the build/upgrade bounce.
 void DrawBarracksLight(FSurface& Light, FVector Head, FVector Up, float Size, bool Flip,
@@ -76,7 +316,7 @@ void DrawBarracksLight(FSurface& Light, FVector Head, FVector Up, float Size, bo
 {
     const float Pixel = Size / 256.f;
     const FVector X = Right * (Flip ? -Pixel : Pixel), Y = Up * Pixel;
-    const FVector Door = Head - X * 13 - Y * 248;
+    const FVector Door = Head - X * 20 - Y * 240;
     const float Phase = Cell * 2.39996f;
     const float Spill = Alpha * (.092f + .021f * FMath::Sin(3.1f * Time + Phase));
     Light.Disc(Door + Y * 43, X * 34, Y * 54, FLinearColor(1, .43, .085, Spill), FLinearColor::Transparent);
@@ -85,7 +325,7 @@ void DrawBarracksLight(FSurface& Light, FVector Head, FVector Up, float Size, bo
 
     for (int32 J = 0; J < 2; ++J)
     {
-        const FVector Lamp = Head + X * (J ? 30 : -72) - Y * 178;
+        const FVector Lamp = Head + X * (J ? 29 : -73) - Y * 175;
         const float Seed = Phase + J * 3.7f;
         const float Flame = Alpha * (.74f + .18f * FMath::Sin(Time * 5.3f + Seed)
                                          + .08f * FMath::Sin(Time * 12.7f + Seed * 1.7f));
@@ -106,16 +346,22 @@ void DrawBarracksLight(FSurface& Light, FVector Head, FVector Up, float Size, bo
 // Shared by every camp. The gate lights first, then the team-coloured wave
 // stays on the spawn tile while the soldier takes its first step.
 void DrawCampSpawn(FSurface& Light, TArray<FSurface>& Layers, const FArtRegion& Ring, FVector Gate,
-                   FVector Ground, FVector Up, int32 Side, int32 AgeMs, float Size, bool Mobile)
+                   FVector Ground, FVector Up, int32 Side, int32 AgeMs, float Size, bool Mobile,
+                   TOptional<FLinearColor> Soul)
 {
     const float T = float(AgeMs) / FMarchPose::SpawnDurationMs;
     const float Pulse = 1.f - FMath::SmoothStep(.04f, .55f, T);
     const float Fade = 1.f - FMath::SmoothStep(.22f, 1.f, T);
     const auto Team = Side ? FLinearColor(1, .18, .08) : FLinearColor(.12, .65, 1);
-    const auto Tint = FMath::Lerp(Team, FLinearColor(1, .86, .5), Pulse * .6f);
+    const auto Tint = Soul.Get(FMath::Lerp(Team, FLinearColor(1, .86, .5), Pulse * .6f));
+    const auto Glint = Soul ? FMath::Lerp(Tint, FLinearColor::White, .58f) : FLinearColor(1, .78, .26);
+    const auto Trail = Soul.Get(FLinearColor(1, .36, .06));
+    const auto Halo = Soul.Get(FLinearColor(1, .48, .08));
     if (Pulse > 0)
     {
-        Light.Disc(Gate, Right * 22, Up * 28, FLinearColor(1, .54, .12, .32f * Pulse), FLinearColor::Transparent, 10);
+        // Camps with a soul tint light their own arches in facade coordinates.
+        if (!Soul)
+            Light.Disc(Gate, Right * 22, Up * 28, FLinearColor(1, .54, .12, .32f * Pulse), FLinearColor::Transparent, 10);
         Light.Disc(Ground, Right * (40 * Size), FVector::ForwardVector * (36 * Size),
                    Tint.CopyWithNewOpacity(.5f * Pulse), FLinearColor::Transparent, 14);
     }
@@ -137,9 +383,9 @@ void DrawCampSpawn(FSurface& Light, TArray<FSurface>& Layers, const FArtRegion& 
         const float Rise = G.Height * (1 - FMath::Square(1 - Life));
         const FVector P = Ground + (Right * Drift + Up * (Rise + 2)) * Size;
         const FVector W = Right * (1.65f * Size * Power), H = Up * ((6 - Life * 4) * Size * Power);
-        Light.Quad(P + H, P + W, P - H, P - W, FLinearColor(1, .78, .26, Power), FLinearColor(1, .36, .06, .22f * Power));
+        Light.Quad(P + H, P + W, P - H, P - W, Glint.CopyWithNewOpacity(Power), Trail.CopyWithNewOpacity(.22f * Power));
         if (!Mobile)
-            Light.Disc(P, W * 4, H * 2, FLinearColor(1, .48, .08, .18f * Power), FLinearColor::Transparent, 6);
+            Light.Disc(P, W * 4, H * 2, Halo.CopyWithNewOpacity(.18f * Power), FLinearColor::Transparent, 6);
     }
 }
 
@@ -183,9 +429,39 @@ FVector ProjectToTile(FVector Point, FVector Eye, double GroundZ)
     return Point + Ray * ((GroundZ - Point.Z) / Ray.Z);
 }
 
+// The sole moves as one piece, the lower leg pivots back to the knee, and the
+// rest of the drawing stays rigid. Adjacent strips share the same texel centres.
+// Use the same profile for the body, hit flash and projected contact shadow.
+void DrawGroundedPlate(FSurface& Layer, const FAtlasRect& R, FVector Base, FVector Up, double W, double H,
+                       FLinearColor Top, FLinearColor Bottom, bool Flip, float HoofShift, double Scale)
+{
+    if (!HoofShift || Scale <= 0.)
+    {
+        Layer.Plate(Base, Right * W, Up * H, R, Top, Flip, Bottom);
+        return;
+    }
+    const double Sole = FMath::Min(1., 3.5 * Scale / H);
+    const double Knee = FMath::Min(1., 14. * Scale / H);
+    const FVector Shift = Right * (HoofShift * Scale);
+    const auto Strip = [&](double Low, double High, double From, double To)
+    {
+        if (High <= Low)
+            return;
+        const double Rows = R.Size.Y - 1.;
+        const auto Area = R.Part(0, (1. - High) * Rows, R.Size.X, 1. + (High - Low) * Rows);
+        Layer.Plate(Base + Up * (H * Low) + Shift * From, Right * W,
+                    Up * (H * (High - Low)) + Shift * (To - From), Area,
+                    FMath::Lerp(Bottom, Top, float(High)), Flip, FMath::Lerp(Bottom, Top, float(Low)));
+    };
+    Strip(0., Sole, 1., 1.);
+    Strip(Sole, Knee, 1., FMath::Max(0., (14. - H / Scale) / 10.5));
+    Strip(Knee, 1., 0., 0.);
+}
+
 // Project the bottom strip onto the tile. Sprite alpha follows each boot, hoof or foundation edge.
 void DrawSpriteContact(FSurface& Layer, const FAtlasRect& R, FVector Base, FVector Eye, FVector Up,
-                       double GroundZ, float W, float H, float Band, float SpreadWidth, float Alpha, bool Mirror)
+                       double GroundZ, float W, float H, float Band, float SpreadWidth, float Alpha, bool Mirror,
+                       float HoofShift = 0.f, float ArtScale = 1.f)
 {
     if (Alpha <= 0 || Eye.Z <= Base.Z + Band)
         return;
@@ -194,8 +470,9 @@ void DrawSpriteContact(FSurface& Layer, const FAtlasRect& R, FVector Base, FVect
     auto Contact = [&](float Spread, float Opacity)
     {
         const int32 First = Layer.P.Num();
-        Layer.Plate(Base - Up * Spread, Right * (W + 2 * Spread), Up * Band, Strip, FLinearColor::Transparent,
-                    Mirror, FLinearColor(.004f, .002f, .009f, Alpha * Opacity));
+        DrawGroundedPlate(Layer, Strip, Base - Up * Spread, Up, W + 2 * Spread, Band,
+                          FLinearColor::Transparent, FLinearColor(.004f, .002f, .009f, Alpha * Opacity),
+                          Mirror, HoofShift, ArtScale);
         // Move along the viewing rays so changing pitch or zoom cannot detach the shadow.
         for (int32 I = First; I < Layer.P.Num(); ++I)
         {
@@ -333,6 +610,21 @@ void Stamp(FSurface& Surface, const FAtlasRect& Rect, FVector Center, FVector Up
     const FVector Axis = (Right * Cos + Up * Sin) * Size.X;
     const FVector Height = (Up * Cos - Right * Sin) * Size.Y;
     Surface.Plate(Center - Height * .5, Axis, Height, Rect, Tint, Flip);
+}
+
+void DrawGraveTimer(FSurface& Ink, const FGraveVisual& V, FVector Center, FVector X, FVector Y)
+{
+    const FLinearColor Rim(.025f, .018f, .016f, .9f * V.Opacity), Sand(.98f, .72f, .35f, V.Opacity);
+    constexpr int32 Steps = 16;
+    Ink.Disc(Center, X * 5, Y * 5, Rim, Rim, Steps);
+    const int32 Hub = Ink.Add(Center, Sand);
+    for (int32 I = 0; I <= FMath::CeilToInt(Steps * V.Remaining); ++I)
+    {
+        const float Angle = 2 * PI * FMath::Min(float(I) / Steps, V.Remaining);
+        const int32 Edge = Ink.Add(Center + (X * FMath::Sin(Angle) + Y * FMath::Cos(Angle)) * 3.5, Sand);
+        if (I > 0)
+            Ink.Face(Hub, Edge - 1, Edge);
+    }
 }
 
 // BattleView.launchHolyBolt / burstHolyBolt, in logical sprite pixels.
@@ -721,12 +1013,91 @@ void DrawShatter(FSurface& Ink, FSurface& Mask, FSurface& Glow, const FUnitPictu
     }
 }
 
+// Work in units of the visible building width. Keep the last atlas frame through
+// the ownership change so the roof can fall behind the fire and dust.
+void DrawCollapse(const FTileVisual& V, TArray<FSurface>& Echo, FSurface& Light, FSurface& Shadow,
+                  const FAtlasRect& Stone, const FAtlasRect& Smoke, FVector Foot, FVector Up,
+                  float Width, float Age, int32 Cell, bool Mobile)
+{
+    const FVector X = Right * Width, Y = Up * Width;
+    auto At = [&](float U, float H) { return Foot + X * U + Y * H; };
+    const float Flash = 1 - FMath::SmoothStep(.035f, .23f, Age);
+    const float Fade = 1 - FMath::SmoothStep(.48f, 1.15f, Age);
+    Shadow.Disc(Foot, X * .51, FVector::ForwardVector * Width * .41,
+                FLinearColor(.035,.012,.008,.86f * Fade), FLinearColor::Transparent);
+    if (Age < .32f)
+    {
+        const float Drop = FMath::Square(Age / .32f);
+        const float Size = Width * V.CanvasRatio;
+        // Sink the facade through its foundation, clipping the buried courses.
+        const auto& R = V.Facade;
+        const auto Top = R.Part(0, 0, R.Size.X, R.Size.Y * (1 - Drop));
+        // A tower destroyed during construction has only its finished lower rows.
+        const float H = Size * (1 - Drop) * R.Size.Y / R.Size.X;
+        Stamp(Echo[R.Page], Top, Foot + Up * (H * .5 - Size / 32), Up, {Size,H},
+              (V.Mirror ? -.16f : .16f) * Drop, {1,.78f-.48f*Drop,.64f-.45f*Drop,1-Drop}, V.Mirror);
+    }
+    if (Flash > 0)
+        Light.Disc(At(0,.36), X * .67, Y * .54, {1,.69,.26,.79f*Flash}, {.12,.025,0,0});
+
+    FRandomStream Stream(7919 + Cell * 173);
+    // Staggered fire pockets cool to soot, with the low pair rolling out along the ground.
+    static const FVector2f Plume[] = {
+        {-.09f,.46f}, {.21f,.26f}, {-.34f,.18f}, {.055f,.055f},
+        {-.18f,.10f}, {.38f,.09f}, {.075f,.32f}, {-.48f,0}, {.49f,0}
+    };
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Plume); ++I)
+    {
+        const float Side = Plume[I].X < 0 ? -1 : 1;
+        const float T = Age - I * .014f;
+        if (T < 0) break;
+        const bool Low = I >= 7;
+        const float Spread = 1 - FMath::Square(1 - FMath::Min(1.f,T * 3));
+        const float U = Plume[I].X * Spread;
+        const float H = Low ? .075f : .18f + (.24f + .1f*(I % 3)) * T + Plume[I].Y * Spread;
+        const FVector C = At(U,H);
+        const float D = (.12f + (.22f + .055f*(I % 3)) * Spread + .18f * T) * Width;
+        const float Heat = 1 - FMath::SmoothStep(.065f,.39f,T);
+        const float Grey = Low ? .24f : .072f + .038f * (I % 3);
+        Stamp(Echo[Smoke.Page], Smoke, C, Up, {D,Low ? D*.48 : D}, Low ? Side*.09f : Side * (.7f*T + I),
+              {Grey + (.99f-Grey)*Heat,Grey*.89f,Grey*.9f,.94f*Fade});
+        if (!Low && Heat > 0)
+        {
+            Light.Disc(C, Right * D*.67, Up * D*.62, {1,.19,.012,.86f*Heat}, {.38,.025,0,0}, 10);
+            Light.Disc(C - Y*.05, Right * D*.36, Up * D*.4, {1,.81,.23,Heat}, {.46,.09,.01,0}, 9);
+        }
+    }
+    for (int32 I = 0; I < (Mobile ? 21 : 36); ++I)
+    {
+        const float Sign = I % 2 ? -1 : 1;
+        const float VX = Sign * Stream.FRandRange(.24f,1.09f);
+        const float VY = Stream.FRandRange(.45f,2.42f);
+        const float H = Stream.FRandRange(.14f,.52f);
+        const float D = Width * Stream.FRandRange(.055f,.145f);
+        const float T = Age - (I % 5)*.021f;
+        if (T < 0) continue;
+        const float Land = (VY + FMath::Sqrt(VY*VY + 15*H)) / 7.5f;
+        const float A = FMath::Min(T,Land);
+        const FVector C = At(VX*(A+.09f), H + A*(VY-3.75f*A));
+        if (I % 3 == 0)
+            Stamp(Echo[Stone.Page], Stone, C, Up, {D,D}, VX*A*12, {.59,.49,.44,Fade});
+        else if (T < Land)
+        {
+            const FVector Tail = (X*VX + Y*(VY-7.5f*A)) * .028;
+            const float Power = 1 - FMath::Square(T/Land);
+            Light.Disc(C, Tail, (X*(VY-7.5f*A)-Y*VX).GetSafeNormal()*Width*.013,
+                       {1,.77,.22,Power}, {1,.11,0,0}, 6);
+        }
+    }
+}
+
 void DrawBuildingHit(TArray<FSurface>& Echo, const FAtlasRect& Stone, const FAtlasRect& Smoke,
-                     FVector Foot, FVector Up, float Scale, const FHitVisual& Hit, float ArtOpacity)
+                     FVector Foot, FVector Up, float Scale, const FHitVisual& Hit, float ArtOpacity,
+                     const FVector2D* Wall)
 {
     FRandomStream Stream(uint32(Hit.Event->To) + uint32(Hit.Event->Tick) * 7919u);
-    const float X = (Stream.FRand() < .5f ? -1 : 1) * Stream.FRandRange(35, 58);
-    const float Height = Stream.FRandRange(72, 112);
+    const float X = Wall ? Wall->X / Scale : (Stream.FRand() < .5f ? -1 : 1) * Stream.FRandRange(35, 58);
+    const float Height = Wall ? Wall->Y / Scale : Stream.FRandRange(72, 112);
     static const FColor Colors[] = {{190, 186, 208}, {144, 138, 166}, {104, 96, 130}, {174, 168, 194}};
     for (int32 I = 0; I < 7; ++I)
     {
@@ -734,7 +1105,7 @@ void DrawBuildingHit(TArray<FSurface>& Echo, const FAtlasRect& Stone, const FAtl
         const float Delay = Dust ? (I - 5) * .025f : Stream.FRandRange(0, .025f);
         const float Life = Dust ? Stream.FRandRange(.45f, .58f) : Stream.FRandRange(.54f, .62f);
         const float X0 = X + Stream.FRandRange(-20, 20);
-        const float Y0 = Height + Stream.FRandRange(-18, 18) - (Dust ? 18 : 0);
+        const float Y0 = FMath::Max(1.f, Height + Stream.FRandRange(-18, 18) - (Dust ? 18 : 0));
         const float VX = Dust ? Stream.FRandRange(-14, 14) : (I % 2 ? -1 : 1) * Stream.FRandRange(145, 235);
         const float VY = Dust ? Stream.FRandRange(14, 30) : Stream.FRandRange(42, 110);
         const float Width = Dust ? Stream.FRandRange(48, 65) : Stream.FRandRange(20, 29);
@@ -756,7 +1127,7 @@ void DrawBuildingHit(TArray<FSurface>& Echo, const FAtlasRect& Stone, const FAtl
 
 // All dimensions on the standee are in the 256px mine artwork. The wave alone follows the ground.
 void DrawMineUpgrade(FSurface& Light, FSurface& Ink, FSurface& Wave, const FArtRegion& Ring, float Age,
-                     FVector Ground, FVector Top, FVector Eye, FVector Up, FVector Look, float Width, float ArtOpacity)
+                     FVector Ground, FVector Top, FVector Eye, FVector Up, FVector Look, float Width, float ArtOpacity, bool Mirror)
 {
     const auto Unit = [](float T) { return FMath::Clamp(T, 0.f, 1.f); };
     const auto Gold = [ArtOpacity](float A) { return FLinearColor(1.f, .44f, .035f, A * ArtOpacity); };
@@ -767,7 +1138,7 @@ void DrawMineUpgrade(FSurface& Light, FSurface& Ink, FSurface& Wave, const FArtR
     Top = FMath::Lerp(Eye, Top, OverlayScale);
     Width *= OverlayScale;
     const double Scale = Width / 256.;
-    const auto Point = [&](double X, double Y) { return Top + (Right * (X - 128) - Up * Y) * Scale; };
+    const auto Point = [&](double X, double Y) { return Top + (Right * (Mirror ? 128 - X : X - 128) - Up * Y) * Scale; };
     const FVector Core = Point(128, 154);
 
     // A single low ripple and a short fan of tapered rays across the mine.
@@ -812,11 +1183,11 @@ void DrawMineUpgrade(FSurface& Light, FSurface& Ink, FSurface& Wave, const FArtR
         Band(Edge - .30f, Edge, Shine(.64f));
         Band(Edge - .49f, Edge - .41f, Shine(.39f));
     };
-    Polish(.01f, Point(54, 183), Point(75, 163), Point(86, 191), Point(105, 172));
-    Polish(.09f, Point(62, 154), Point(143, 176), Point(55, 70), Point(125, 110));
-    Polish(.18f, Point(135, 109), Point(176, 87), Point(147, 151), Point(195, 140));
-    Polish(.26f, Point(178, 163), Point(208, 159), Point(199, 183), Point(231, 176));
-    Polish(.36f, Point(62, 64), Point(129, 103), Point(91, 51), Point(174, 81));
+    Polish(.01f, Point(39, 183), Point(63, 158), Point(62, 188), Point(88, 169));
+    Polish(.09f, Point(66, 142), Point(122, 172), Point(47, 72), Point(117, 108));
+    Polish(.18f, Point(123, 109), Point(190, 75), Point(128, 157), Point(171, 134));
+    Polish(.26f, Point(165, 169), Point(195, 154), Point(192, 185), Point(224, 169));
+    Polish(.36f, Point(46, 66), Point(119, 92), Point(94, 18), Point(188, 52));
 
     // Gold chips tumble on short arcs either side of the income number. No emitters or battle RNG.
     struct FChip { float X, Height, Delay, Size; };
@@ -861,9 +1232,9 @@ void DrawMineUpgrade(FSurface& Light, FSurface& Ink, FSurface& Wave, const FArtR
             Light.Quad(Center + Axis, Center + Wing, Center - Axis, Center - Wing, Shine(Pulse), Shine(Pulse));
         }
     };
-    Glint(.24f, .34f, 76, 162, 34);
-    Glint(.40f, .36f, 205, 157, 30);
-    Glint(.52f, FTileVisual::MineUpgradeDuration - .52f, 129, 106, 55);
+    Glint(.24f, .34f, 66, 158, 30);
+    Glint(.40f, .36f, 207, 161, 30);
+    Glint(.52f, FTileVisual::MineUpgradeDuration - .52f, 120, 99, 47);
 }
 
 FString Key(const FUnitSpec& Card, int32 Action, int32 Frame)
@@ -917,9 +1288,13 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
     auto Core = LoadObject<UMaterialInterface>(nullptr, Mobile ? TEXT("/Game/B/materials/M_MobileUnit.M_MobileUnit")
                                                                : TEXT("/Game/B/materials/M_PaintedUnit.M_PaintedUnit"));
     auto Coverage = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/B/materials/M_UnitEdge.M_UnitEdge"));
+    GateMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/B/materials/M_SpaceGate.M_SpaceGate"));
+    auto* WakeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/B/materials/M_LaserWake.M_LaserWake"));
     // Fresh editor shader maps can otherwise draw the whole sprite quad with
     // the default checker material. Cooked builds already include these maps.
 #if WITH_EDITOR
+    if (GateMaterial) GateMaterial->EnsureIsComplete();
+    if (WakeMaterial) WakeMaterial->EnsureIsComplete();
     if (Core && Coverage)
     {
         Core->EnsureIsComplete();
@@ -936,7 +1311,14 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
         return false;
     TSet<FString> Names;
     if (!GMOnly)
-        Names = {WoodArrow, IronArrow, PoisonBubble, MarshSkull, SunkenSkull, BurnFlameA, BurnFlameB,
+        Names = {WoodArrow, IronArrow, PoisonBubble, UnitGrave, MarshSkull, SunkenSkull, BurnFlameA, BurnFlameB,
+                 TEXT("battleunits/vampire/effect/aura/aura"),
+                 TEXT("battleunits/vampire/effect/bat_swarm/back"),
+                 TEXT("battleunits/vampire/effect/bat_swarm/front"),
+                 TEXT("battleunits/vampire/effect/skill_cast/back"),
+                 TEXT("battleunits/vampire/effect/skill_cast/front"),
+                 TEXT("battleunits/vampire_v2/effect/revive/back"),
+                 TEXT("battleunits/vampire_v2/effect/revive/front"),
                  TEXT("battleunits/archmage_v2/effect/meteor"), TEXT("textures/mage_fx/teleport_vortex"),
                  TEXT("textures/mage_fx/arcane_aura_ring_source"),
                  TEXT("textures/temp/fx/fx_capture"), TEXT("textures/unit_hit/unit_hit_atlas"),
@@ -945,13 +1327,27 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
                  TEXT("buildings/fx/spark"), TEXT("buildings/angel_cloud/upgrade_column")};
     const FString Root = FPaths::ProjectContentDir() / TEXT("B");
     if (!GMOnly)
+    {
         FAngelPaint::AddArt(Names);
+        Names.Add(JudgmentSeal);
+        Names.Add(FOniPaint::FireSheet);
+        Names.Add(FDeathKnightPaint::AuraPath);
+        Names.Add(FDeathKnightPaint::SkullPath);
+        Names.Add(FDeathKnightPaint::MistPath);
+        Names.Add(FArmyBannerVisual::StandardPath);
+        Names.Add(FArmyBannerVisual::SealPath);
+        Names.Add(CloneSmoke);
+        if (const auto* Mask = G.Buffs.Find(112); Mask && !Mask->Sprite.IsEmpty())
+            Names.Add(Mask->Sprite);
+    }
     TMap<FString, FVector2D> Offsets;
     TMap<FString, FString> HighResolution;
     TMap<FString, FMotionFrame> MotionFrames;
     auto AddClips = [&](const FUnitSpec& C, const FBodyMotion* Skin = nullptr)
     {
         const auto Dir = FString(TEXT("battleunits")) / C.Dir;
+        if (C.Dir == TEXT("oni_samurai_v2"))
+            Names.Add(OniAuraSheet);
         FString Info;
         // A registered set has its own foot pivot. Never mix these frames with the
         // older tightly cropped tracks, even if just one skill frame is missing.
@@ -971,7 +1367,7 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
                 return false;
             const FVector2D Foot((*Pivot)[0]->AsNumber(), (*Pivot)[1]->AsNumber());
             TMap<FString, FMotionFrame> Frames;
-            for (int32 K = 0; K < 3 + C.SkillClips.Num(); ++K)
+            for (int32 K = 0; K < C.TrackCount(); ++K)
             {
                 const FString Action = C.Action(K);
                 const FRow* Track = nullptr;
@@ -1054,13 +1450,13 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
         TSharedPtr<FJsonObject> Clip;
         if (FFileHelper::LoadFileToString(Info, *(Root / Dir / TEXT("animation.json"))))
             FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Info), Clip);
-        for (int32 K = 0; K < 3 + C.SkillClips.Num(); ++K)
+        for (int32 K = 0; K < C.TrackCount(); ++K)
         {
             const FString Action = C.Action(K);
             const int32 Count = C.Ends(K).Num();
             const TArray<TSharedPtr<FJsonValue>>*Boxes = nullptr, *OriginPx = nullptr;
             FRow Spec;
-            if (K >= 3)
+            if (C.IsSkillTrack(K))
             {
                 FRow Sidecar;
                 if (FFileHelper::LoadFileToString(Info, *(Root / Dir / Action / TEXT("animation.json"))) &&
@@ -1100,22 +1496,27 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
                     const auto& Box = (*Boxes)[F]->AsArray();
                     const double OX = OriginPx ? (*OriginPx)[0]->AsNumber() : 0;
                     const double OY = OriginPx ? (*OriginPx)[1]->AsNumber() : 0;
+                    const double BodyCenter = C.Id == 2007 ? 52. : 38.;
                     Offsets.Emplace(Name, FVector2D(OX + (Box[0]->AsNumber() + Box[2]->AsNumber()) * .5 - 38,
-                                                    38 - OY - (Box[1]->AsNumber() + Box[3]->AsNumber()) * .5));
+                                                    76 - BodyCenter - OY - (Box[1]->AsNumber() + Box[3]->AsNumber()) * .5));
                 }
             }
         }
     };
-    for (const auto& C : G.Cards)
+    for (int32 I = 0; I < G.DeployCount(); ++I)
     {
+        const auto& C = G.DeployUnit(I);
         if (GMOnly)
         {
             if (C.AdvancedSpec.Dir != C.Dir)
                 AddClips(C.AdvancedSpec);
             continue;
         }
-        Names.Add(AbbeyCamp(C.Id));
-        Names.Add(AbbeyCamp(C.Id, 2));
+        if (G.IsPlayerCard(I) || C.Id == 2011 || C.Judgment.Enabled())
+        {
+            Names.Add(AbbeyCamp(C.Id));
+            Names.Add(AbbeyCamp(C.Id, 2));
+        }
         AddClips(C);
         if (C.AdvancedMotion)
         {
@@ -1131,6 +1532,7 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
         return true;
     if (!GMOnly)
     {
+        Names.Add(GuardTowerArt);
         for (const auto& Tower : G.Towers)
             Names.Add(AbbeyTower(Tower));
         for (const TCHAR* Key : {TEXT("keep"), TEXT("citadel"), TEXT("mine"), TEXT("mine_lv2")})
@@ -1143,6 +1545,7 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
         int32 Width, Height, Page;
         FIntPoint Position;
         const FMotionFrame* Pose = nullptr;
+        bool Statue = false;
     };
     // Sort the compressed PNGs by IHDR height. Only one sprite needs a decoded CPU buffer at a time.
     TArray<FSource> Sources;
@@ -1179,6 +1582,26 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
                 return false;
             Src.Width = Src.Pose->Box.Width();
             Src.Height = Src.Pose->Box.Height();
+        }
+        if (Path == FSniperPose::TowerPath)
+        {
+            if (W != 256 || H != 256)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Sniper tower requires a 256px registered sprite"));
+                return false;
+            }
+            // Reuse the guide sprite. Only the cropped moving layer needs additional atlas space.
+            FSource Gunner = Src;
+            Gunner.Name = FSniperPose::GunnerKey;
+            Gunner.Width = FSniperPose::Width;
+            Gunner.Height = FSniperPose::Height;
+            Sources.Add(MoveTemp(Gunner));
+        }
+        else if (Path == TEXT("battleunits/gargoyle/idle/1") || Path == TEXT("battleunits/gargoyle_v2/idle/1"))
+        {
+            FSource Statue = Src;
+            Statue.Statue = true;
+            Sources.Add(MoveTemp(Statue));
         }
     }
     // Fill gaps on earlier pages before allocating another 2048² texture. In descending height
@@ -1247,7 +1670,8 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
         if (Pixels.IsEmpty())
             Pixels.SetNumZeroed(AtlasSize * NextY[S.Page] * 4);
         FImage Img;
-        const FIntPoint Crop = S.Pose ? S.Pose->Box.Min : FIntPoint::ZeroValue;
+        const bool Gunner = S.Name == FSniperPose::GunnerKey;
+        const FIntPoint Crop = Gunner ? FIntPoint(FSniperPose::Left, 0) : S.Pose ? S.Pose->Box.Min : FIntPoint::ZeroValue;
         if (!FImageUtils::DecompressImage(S.Encoded.GetData(), S.Encoded.Num(), Img) ||
             Img.SizeX < Crop.X + S.Width || Img.SizeY < Crop.Y + S.Height)
         {
@@ -1262,7 +1686,7 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
         S.Encoded.Empty();
         Img.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
         const int32 X = S.Position.X, Y = S.Position.Y;
-        auto& Region = Regions.Add(S.Name, FArtRegion{{S.Page + FirstPage, FVector2D(X, Y), FVector2D(S.Width, S.Height),
+        auto& Region = Regions.Add(S.Statue ? S.Name + TEXT("_stone") : S.Name, FArtRegion{{S.Page + FirstPage, FVector2D(X, Y), FVector2D(S.Width, S.Height),
                                                        FVector2D(1. / AtlasSize, 1. / NextY[S.Page])}, {}, 1, {}});
         // Keep one bit per sprite pixel. The atlas otherwise lives only on the GPU after loading.
         if (S.Name.StartsWith(TEXT("battleunits/")))
@@ -1276,14 +1700,19 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
                 Region.Density = S.Pose->Density;
                 Region.EffectScale = S.Pose->EffectScale;
                 const auto Pivot = S.Pose->Pivot - FVector2D(Crop.X, Crop.Y);
-                const double BodyCenter = S.Name.StartsWith(TEXT("battleunits/death_knight/")) ? 52. : 38.;
+                const bool DeathKnight = S.Name.StartsWith(TEXT("battleunits/death_knight/")) ||
+                                         S.Name.StartsWith(TEXT("battleunits/death_knight_v2/"));
+                const double BodyCenter = DeathKnight ? 52. : 38.;
                 Region.Offset = FVector2D((S.Width * .5 - Pivot.X) / Region.Density,
                                           (Pivot.Y - S.Height * .5) / Region.Density - BodyCenter);
             }
             Region.Opaque.SetNumUninitialized(S.Width * S.Height);
         }
         else if (S.Name.StartsWith(TEXT("buildings/abbey/")))
+        {
             Region.BuildingBodyFraction = AbbeyBodyFraction(Img.AsBGRA8().GetData(), Img.SizeX, Img.SizeY);
+            Region.WallEdges.SetNumUninitialized(S.Height);
+        }
         for (int32 Line = 0; Line < S.Height; ++Line)
         {
             const uint8* Row = Img.RawData.GetData() + ((Line + Crop.Y) * Img.SizeX + Crop.X) * 4;
@@ -1291,7 +1720,20 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
             if (Region.Opaque.Num())
                 for (int32 I = 0; I < S.Width; ++I)
                     Region.Opaque[Line * S.Width + I] = Row[I * 4 + 3] >= 64;
+            if (!Region.WallEdges.IsEmpty())
+            {
+                int32 L = 0, R = S.Width - 1;
+                while (L <= R && Row[4 * L + 3] < 64) ++L;
+                while (R >= L && Row[4 * R + 3] < 64) --R;
+                Region.WallEdges[Line] = FIntPoint(L, R);
+            }
         }
+        // Keep the original footprint and picking silhouette before separating the guard.
+        if (Gunner || S.Name == FSniperPose::TowerPath)
+            FSniperPose::Split(reinterpret_cast<FColor*>(Pixels.GetData()) + Y * AtlasSize + X, AtlasSize, Gunner);
+        if (S.Statue)
+            FGargoylePaint::Carve(reinterpret_cast<FColor*>(Pixels.GetData()) + Y * AtlasSize + X,
+                AtlasSize, S.Width, S.Height, S.Name.Contains(TEXT("gargoyle_v2/")));
     }
     Flush();
     // Use the already decoded pick masks once per run clip. Include the individual crop and anchor
@@ -1318,17 +1760,32 @@ bool AZTable::LoadArt(const FBattle& G, bool GMOnly)
             }
             if (!Count)
                 break;
-            const double Top = 38 + R.Offset.Get(C.Offset[1]).Y + R.Size.Y * .5 / R.Density;
+            const double Top = (C.Id == 2007 ? 52 : 38) + R.Offset.Get(C.Offset[1]).Y + R.Size.Y * .5 / R.Density;
             Heights.Emplace(Top - Sum / Count / R.Density, Top - Bottom / R.Density);
         }
         if (Heights.Num() == C.Frames[1].Num())
             RunHeights.FindOrAdd(C.Dir).Measure(Heights);
     }
     Art.Append(MoveTemp(Regions));
+    // The effect component owns the material. Loading more atlas pages moves the last section.
+    Effects->SetMaterial(Paint.Num() * 2 + 4, WakeMaterial);
     UE_LOG(LogTemp, Display, TEXT("%s: %d sprites in %d pages, %d native HD frames, %.2f MiB"),
            GMOnly ? TEXT("GM") : TEXT("Board"), Sources.Num(), NextY.Num(),
            HighResolution.Num() + MotionFrames.Num(), AtlasBytes / 1048576.);
     return true;
+}
+
+void AZTable::LoadAdvancedArt(const FBattle& Game)
+{
+    GMArtReady = LoadArt(Game, true);
+    if (GMArtReady.GetValue())
+    {
+        // Adding atlas pages changes effect section indices on a reused board.
+        bGroundDirty = true;
+        Effects->ClearAllMeshSections();
+    }
+    else
+        UE_LOG(LogTemp, Warning, TEXT("GM art unavailable, using base sprites"));
 }
 
 bool AZTable::Setup(const FBattle& Game, bool Compact)
@@ -1344,8 +1801,17 @@ bool AZTable::Setup(const FBattle& Game, bool Compact)
         Art.Reset();
         return false;
     }
+    // Decode promoted units during mobile board setup, before the first spawn can stall a frame.
+    if (Mobile && !GMArtReady.IsSet() && (Game.HandMode || Game.Deck[0].ContainsByPredicate([&Game](int32 Card)
+        {
+            return Game.Cards.IsValidIndex(Card) &&
+                   Game.Cards[Card].BattleForm(0, EUnitForm::Standard) == EUnitForm::Advanced;
+        })))
+        LoadAdvancedArt(Game);
     if (!LoadCourtyard(Game.MapId == SunkenPassId))
         return false;
+    UE_LOG(LogTemp, Display, TEXT("Battle FX map=%d particles=%s bloom=%.2f mobile=%d"),
+           Game.MapId, UseReducedEffects() ? TEXT("reduced") : TEXT("full"), BattleBloom(), int32(Mobile));
     Sun->SetVisibility(!Mobile);
     Sun->SetIntensity(2.65f);
     Sun->SetLightColor(bSunkenPass ? FLinearColor(1, .96, .90) : FLinearColor(.82, .89, 1));
@@ -1353,11 +1819,21 @@ bool AZTable::Setup(const FBattle& Game, bool Compact)
     Cols = Game.Cols;
     Rows = Game.Rows;
     bLegacy = !Game.Horizontal;
-    Centers.Reset();
     March.Reset();
+    UnitAudio.Load(Game);
     Pictures.Reset();
     IceShatters.Reset();
     TileVisuals.Init(FTileVisual{}, Game.Tiles.Num());
+    UpdateTerrainCenters(Game);
+    MaxPan = Span() * .5;
+    ResetView();
+    Landscape(Game);
+    return true;
+}
+
+void AZTable::UpdateTerrainCenters(const FBattle& Game)
+{
+    Centers.Reset();
     bGroundDirty = true;
     TMap<int32, FVector> LightPos;
     TMap<int32, int32> Count;
@@ -1365,6 +1841,7 @@ bool AZTable::Setup(const FBattle& Game, bool Compact)
     {
         int32 R = I / Cols, C = I % Cols;
         const auto& Tile = Game.Tiles[I];
+        TileVisuals[I].TerrainId = Tile.Terrain;
         // Keep the risers low enough for the camera to see the row behind them.
         const double Z = Tile.Terrain == 104 ? IceHeight : Tile.Terrain == 102 ? WaterHeight : Tile.Terrain ? -.6 :
                          .65 * FMath::Sin(C * 1.13 + R * .52) + .45 * FMath::Cos(R * 1.58 - C * .46);
@@ -1390,10 +1867,6 @@ bool AZTable::Setup(const FBattle& Game, bool Compact)
         Light->SetLightColor(Tints[I]);
         Light->SetIntensity(I == 2 ? 5.5 : 1.8);
     }
-    MaxPan = Span() * .5;
-    ResetView();
-    Landscape(Game);
-    return true;
 }
 
 void AZTable::Layout(FVector2D Screen, FVector2D Center, FVector2D Area, float PixelsPerUnit, bool Overview)
@@ -1442,7 +1915,7 @@ void AZTable::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
     Post.bOverride_AutoExposureBias = true;
     Post.AutoExposureBias = Mobile ? .14f : .26f;
     Post.bOverride_BloomIntensity = true;
-    Post.BloomIntensity = Mobile ? 0 : .68f;
+    Post.BloomIntensity = BattleBloom();
     Post.bOverride_DepthOfFieldFstop = true;
     Post.DepthOfFieldFstop = 0;
     Post.bOverride_VignetteIntensity = true;
@@ -1585,7 +2058,21 @@ FVector AZTable::ImpactPoint(const FImpact& Event) const
 {
     if (const auto* Picture = Pictures.Find(Event.Target))
         return Picture->Foot + Up * Picture->BodyHeight;
+    if (Event.Target == INDEX_NONE)
+        for (const auto& Site : Buildings)
+            if (Site.Id == Event.To && Site.BuiltFraction < 1)
+                return Site.HitPoint();
     return Centers[Event.To] + Up * 38;
+}
+
+bool AZTable::LifeLinkPoint(int32 Serial, int32 Tick, FVector& Out) const
+{
+    const auto* Picture = Pictures.Find(Serial);
+    if (!Picture || Picture->LastTick != Tick) return false;
+    // Anchor just below the impact point so flying height and movement carry the knot with the body.
+    const float Height = FMath::Max(10.f * Picture->Size, Picture->BodyHeight - 14.f * Picture->Size);
+    Out = Picture->Foot + Up * Height;
+    return true;
 }
 
 void AZTable::DrawCellOutline(FSurface& Layer, const FCellOutline& Outline) const
@@ -1735,30 +2222,106 @@ void AZTable::DrawCaptureMark(FSurface& Layer, FSurface& Sparks, int32 Cell, con
     }
 }
 
-void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArrayView<FCellOutline> CellOutlines)
+// One radial flash per cast, clipped to the actual changed tiles. The light stays on
+// the floor in both camera views. Neighboring patches sample the same moving front.
+static void DrawTerrainFlash(FSurface& Light, const AZTable& Table, const FBattle& Game, int32 Cell,
+                             float Age, bool Reduced)
 {
-    // Defer the GM-only atlas until it is needed. Page count determines effect section indices.
+    const auto& Tile = Game.Tiles[Cell];
+    if (Age < 0 || Age >= .46f || !Table.Centers.IsValidIndex(Tile.TerrainCastCenter)) return;
+    const FVector Origin = Table.Centers[Tile.TerrainCastCenter];
+    const FVector Center = Table.Centers[Cell] + FVector::UpVector * 1.15;
+    const FLinearColor Hue = Tile.Terrain == 104 ? FLinearColor(.21f, .82f, 1.f) :
+                             Tile.Terrain == 103 ? FLinearColor(1.f, .38f, .045f) :
+                                                   FLinearColor(.47f, 1.f, .12f);
+    const float Radius = 182.f * (1.f - FMath::Square(1.f - FMath::Min(Age / .35f, 1.f)));
+    const float Fade = 1.f - FMath::SmoothStep(.17f, .46f, Age);
+    const int32 Steps = Reduced ? 4 : 7;
+    // Only feather the outside of the patch, including gaps around protected buildings.
+    bool Shared[6] = {};
+    for (int32 K = 0; K < 6; ++K)
+    {
+        const FVector Across = Center + Table.Corner(K) + Table.Corner((K + 1) % 6);
+        Shared[K] = Tile.Adjacent.ContainsByPredicate([&](int32 N)
+        {
+            const auto& Other = Game.Tiles[N];
+            return Other.TerrainCastTick == Tile.TerrainCastTick && Other.TerrainCastCenter == Tile.TerrainCastCenter &&
+                   Other.Terrain == Tile.Terrain && (Table.Centers[N] - Across).SizeSquared2D() < 1.;
+        });
+    }
+    for (int32 K = 0; K < 6; ++K)
+    {
+        const FVector A = Table.Corner(K), B = Table.Corner((K + 1) % 6);
+        for (int32 Row = 0; Row <= Steps; ++Row)
+        {
+            for (int32 J = 0; J <= Row; ++J)
+            {
+                const FVector P = Center + (A * (Row - J) + B * J) / Steps;
+                const float D = FVector::Dist2D(P, Origin);
+                const float Front = 1.f - FMath::SmoothStep(2.f, 23.f, FMath::Abs(Radius - D));
+                const float Wash = 1.f - FMath::SmoothStep(Radius - 18.f, Radius + 35.f, D);
+                const float Rim = 1.f - FMath::SmoothStep(133.f, 174.f, D);
+                float Edge = Shared[K] ? float(Steps) : float(Steps - Row);
+                if (!Shared[(K + 5) % 6]) Edge = FMath::Min(Edge, Steps - Row + .5f * J);
+                if (!Shared[(K + 1) % 6]) Edge = FMath::Min(Edge, Steps - Row + .5f * (Row - J));
+                const float Alpha = Fade * Rim * FMath::SmoothStep(0.f, Steps * .34f, Edge) * (.36f * Wash + .67f * Front);
+                const auto Color = FMath::Lerp(Hue, FLinearColor::White, .54f * Front);
+                const int32 V = Light.Add(P, Color.CopyWithNewOpacity(Alpha));
+                if (J > 0) Light.Face(V - Row - 1, V - 1, V);
+                if (J > 0 && J < Row) Light.Face(V - Row - 1, V, V - Row);
+            }
+        }
+    }
+    // Brief, flat four-point glints linger after the wave. No upright sprites or combat RNG.
+    const float Local = Age - (Cell == Tile.TerrainCastCenter ? 0.f : .12f);
+    for (int32 I = 0; I < (Reduced ? 1 : 3); ++I)
+    {
+        const float Life = (Local - .036f * I) / .24f;
+        if (Life <= 0 || Life >= 1) continue;
+        const float Pulse = FMath::Square(FMath::Sin(PI * Life));
+        const float Angle = Cell * 2.4f + I * 2.1f;
+        const auto P = Center + FVector(FMath::Sin(Angle), FMath::Cos(Angle), 0) * (I ? 32. : 14.);
+        const auto White = FLinearColor::White.CopyWithNewOpacity(Pulse);
+        const auto Clear = Hue.CopyWithNewOpacity(0);
+        Light.Disc(P, Right * (23 * Pulse), FVector::ForwardVector * 3, White, Clear, 8);
+        Light.Disc(P, Right * 4, FVector::ForwardVector * (21 * Pulse), White, Clear, 8);
+    }
+}
+
+void AZTable::ResetReplayView(const FBattle& G)
+{
+    // Preserve the camera but drop poses, voices and building transitions from the previous time.
+    UnitAudio.Stop();
+    March.Reset();
+    Pictures.Reset();
+    IceShatters.Reset();
+    TileVisuals.Init(FTileVisual{}, G.Tiles.Num());
+    bGroundDirty = true;
+}
+
+void AZTable::AdvanceMarch(const FBattle& G)
+{
+    March.Advance(G, Centers, {&Art, UnitPercent / 100.f, bLegacy ? StepY() : StepX(), float(Up.X)});
+}
+
+void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArrayView<FCellOutline> CellOutlines,
+                    float AudioRate, FVector2D FieldY)
+{
+    // Desktop, GM overrides and replay units can still request this atlas on demand.
     if (!GMArtReady.IsSet() && (G.GMUsed || G.Army.ContainsByPredicate(
         [](const FSoldier& U) { return U.Form == EUnitForm::Advanced; }) || G.TerminalAttacks.ContainsByPredicate(
         [](const FTerminalAttack& E) { return E.Unit.Form == EUnitForm::Advanced; })))
     {
-        GMArtReady = LoadArt(G, true);
-        if (GMArtReady.GetValue())
-        {
-            bGroundDirty = true;
-            Effects->ClearAllMeshSections();
-        }
-        else
-            UE_LOG(LogTemp, Warning, TEXT("GM art unavailable, using base sprites"));
+        LoadAdvancedArt(G);
     }
     const bool UseGMArt = GMArtReady.Get(false);
-    March.Advance(G, Centers);
-    const float AlphaStep = FMath::Clamp(Fraction * 10.f, 0.f, 1.f);
+    const float AlphaStep = FMath::Clamp(Fraction * BattleTime::Hz, 0.f, 1.f);
     // GM placement can change a tile while the simulation clock is stopped.
     const double Now = GetWorld()->GetTimeSeconds();
-    const float Time = (G.Tick + 30) * .1f + Fraction;
+    const float Time = (G.Tick + BattleTime::Countdown) * BattleTime::Seconds + Fraction;
     Ground(G, Now, Time);
-    const int32 NowMs = G.Tick * 100 + FMath::RoundToInt(Fraction * 1000);
+    AdvanceMarch(G);
+    const int32 NowMs = G.Tick * BattleTime::Ms + FMath::RoundToInt(Fraction * 1000);
     TMap<int32, FHitVisual> UnitHits, SiteHits;
     for (const auto& E : G.Impacts)
     {
@@ -1767,8 +2330,51 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         else if (E.Tick >= G.Tiles[E.To].BuiltTick)
             SiteHits.FindOrAdd(E.To).Observe(E, NowMs);
     }
-    FSurface Shadow, Sparks, Accents;
-    // Draw ownership first so the interactive gold outlines stay readable.
+    FSurface Shadow, Sparks, Accents, BladeInk, BladeGlow, Gates, LaserWake, TerrainFlash;
+    TArray<FSurface> Planes, Echo, Outlines, Troops;
+    Troops.SetNum(Paint.Num());
+    Outlines.SetNum(Rim.Num());
+    Planes.SetNum(Paint.Num());
+    Echo.SetNum(Paint.Num());
+    const bool bReducedFX = UseReducedEffects();
+    if (!G.ScaleTrials.IsEmpty())
+    {
+        const auto& Seal = Art.FindChecked(JudgmentSeal);
+        for (const auto& Field : JudgmentFields(G, NowMs))
+            DrawJudgmentField(Echo[Seal.Page], Shadow, Sparks, Seal, *this, G, Field, NowMs);
+    }
+    if (!G.ArmyBanners.IsEmpty())
+    {
+        const auto& Banner = Art.FindChecked(FArmyBannerVisual::StandardPath);
+        const auto& Seal = Art.FindChecked(FArmyBannerVisual::SealPath);
+        const auto Rules = G.ArmyBannerRules();
+        FVector Corners[6];
+        for (int32 K = 0; K < 6; ++K) Corners[K] = Corner(K);
+        // Newest first. Two casts on the same tile must not double the opacity of the ground print.
+        TArray<int32, TInlineAllocator<4>> Printed;
+        for (int32 I = G.ArmyBanners.Num() - 1; I >= 0; --I)
+        {
+            const auto& Flag = G.ArmyBanners[I];
+            const int32 Left = Flag.End * BattleTime::Ms - NowMs;
+            const FArmyBannerVisual FX(Rules.Seconds * 1000 - Left, Left);
+            const int32 Cell = Flag.Owner.Cell;
+            const FVector Center = Centers[Cell];
+            const FVector Floor(Center.X, Center.Y, IceHeight + .5);
+            // Keep the spinning rune tips inside the indentations between the outer hexes.
+            const auto Circle = FX.Circle(Seal, Floor, 2 * Rules.Radius * StepX());
+            if (Circle.Alpha > 0 && !Printed.Contains(Cell))
+            {
+                Printed.Add(Cell);
+                for (int32 Tile = 0; Tile < Centers.Num(); ++Tile)
+                    if (G.Distance(Cell, Tile) <= Rules.Radius)
+                        Circle.Draw(Echo[Seal.Page], Centers[Tile], Corners);
+            }
+            FX.Standard(Echo[Banner.Page], Sparks, Banner, Center + FVector::UpVector * 2, Up,
+                        Flag.Owner.Side != 0, bReducedFX);
+        }
+    }
+    // Draw ownership before the interactive gold outlines so they stay readable.
+    DrawTerritoryDivider(Shadow, *this, G, FieldY, Up);
     for (int32 I = 0; I < TileVisuals.Num(); ++I)
     {
         if (G.Tiles[I].Terrain)
@@ -1778,11 +2384,6 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     }
     for (const auto& Outline : CellOutlines)
         DrawCellOutline(Shadow, Outline);
-    TArray<FSurface> Planes, Echo, Outlines, Troops;
-    Troops.SetNum(Paint.Num());
-    Outlines.SetNum(Rim.Num());
-    Planes.SetNum(Paint.Num());
-    Echo.SetNum(Paint.Num());
     const FVector Eye = Aim - Look * Range;
     // A large sprite can reach across a terrace. Pull its plane up the view
     // rays so an adjacent tile cannot slice the hand off. Matching the size
@@ -1791,13 +2392,21 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     {
         return Floor <= Point.Z || Floor >= Eye.Z ? 1. : (Eye.Z - Floor) / (Eye.Z - Point.Z);
     };
-    const int32 SubMs = NowMs - G.Tick * 100;
+    // Bring a sweeping weapon in front of the near rank without shifting its projected origin.
+    auto SweepDepth = [&](FVector Foot, int32 Cell, double MaxScale)
+    {
+        const double Front = (Centers[Cell] - Eye).Dot(Look) - 60;
+        const double Depth = FMath::Max(1., (Foot - Eye).Dot(Look));
+        return FMath::Clamp(Front / Depth, .1, MaxScale);
+    };
+    const int32 SubMs = NowMs - G.Tick * BattleTime::Ms;
     auto LiftOf = [&](const FSoldier& U, bool Flying)
     {
         return Flying ? 18 + 4 * FMath::Sin(U.MotionMs(G.Tick, SubMs) * .003f + U.Serial * 2.4f) : 0.f;
     };
     auto Cast = [&](FVector Foot, float W, float H, const FArtRegion& Rect, FLinearColor Color, bool Flip,
-                    FVector2D Offset, double Floor = -1.e6, float Flash = 0.f, bool Building = false)
+                    FVector2D Offset, double Floor = -1.e6, float Flash = 0.f, bool Building = false,
+                    float HoofShift = 0.f)
     {
         auto Base = Foot + Up * Offset.Y + Right * Offset.X;
         const bool Opaque = Color.A >= 1;
@@ -1809,10 +2418,15 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         const auto Lower = (Color * (Building ? .54f : .85f)).CopyWithNewOpacity(Color.A);
         const bool Unit = Opaque && !Building && UnitCore[Rect.Page];
         auto& Layer = Unit ? Troops : (Opaque ? Planes : Echo);
-        Layer[Rect.Page].Plate(VisibleBase, Right * W * Scale, Up * H * Scale, Rect, Color, Flip, Lower);
+        const double DrawScale = HoofShift ? H * Rect.Density * Scale / Rect.Size.Y : 0.;
+        DrawGroundedPlate(Layer[Rect.Page], Rect, VisibleBase, Up, W * Scale, H * Scale,
+                          Color, Lower, Flip, HoofShift, DrawScale);
         if (Flash > 0)
-            Outlines[Rect.Page].Plate(VisibleBase - Look, Right * W * Scale, Up * H * Scale, Rect,
-                                      FLinearColor(1, .94, .82, Flash), Flip);
+        {
+            const FLinearColor Tint(1, .94, .82, Flash);
+            DrawGroundedPlate(Outlines[Rect.Page], Rect, VisibleBase - Look, Up, W * Scale, H * Scale,
+                              Tint, Tint, Flip, HoofShift, DrawScale);
+        }
         if (Building && !Mobile && Opaque)
         {
             const FLinearColor Tint = Foot.Y < 0 ? FLinearColor(.63, .78, 1, .17) : FLinearColor(1, .55, .33, .16);
@@ -1834,27 +2448,86 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     };
     Units.Reset();
     Buildings.Reset();
+    // Stable serial -> platform position and size. The regular soldier pass also draws the guard's skills.
+    struct FGuardPose { FVector Foot; float Scale; };
+    TMap<int32, FGuardPose> GuardPoses;
+    const auto& HitSheet = Art.FindChecked(TEXT("textures/unit_hit/unit_hit_atlas"));
     // Only a successful spawn has a live arrival pose. Full and blocked camps stay idle.
     TMap<int32, int32, TInlineSetAllocator<4>> CampArrivals;
+    TMap<int32, FRiderExit, TInlineSetAllocator<4>> RiderGates;
+    TMap<int32, FCampGate, TInlineSetAllocator<4>> Doors;
+    TMap<int32, FGraveExit, TInlineSetAllocator<4>> Graves;
+    TMap<int32, FPagodaExit, TInlineSetAllocator<4>> Wells;
+    const float ColumnStep = (bLegacy ? StepY() : StepX()) * FMath::Lerp(1.f, .64f, BuildAmount());
+    const auto OpenGate = [&](int32 Cell, int32 Id, bool Advanced, bool Red, int32 Age, FVector Head,
+                              float Size, const FArtRegion& Rect, FLinearColor Hue)
+    {
+        auto& Layer = Hue.A >= 1 ? Planes[Rect.Page] : Echo[Rect.Page];
+        if (FCampGate::Supports(Id))
+        {
+            const auto Door = FCampGate::At(Head, Up, Size, Red, Id, Advanced);
+            Doors.Add(Cell, Door);
+            DrawCampDoors(Layer, Accents, Sparks, Rect, Door, Up, Look, Red, Advanced, Age, Hue, bReducedFX);
+        }
+        else if (FRiderExit::Mounted(Id))
+        {
+            const auto Gate = FRiderExit::At(Head, Up, Size, Red, Id);
+            RiderGates.Add(Cell, Gate);
+            DrawRiderGate(Layer, Accents, Rect, Gate, Up, Look, Red, Advanced, Age, Hue);
+        }
+    };
     for (int32 I = 0; I < G.Army.Num(); ++I)
     {
-        const int32 Age = March[I].SpawnAgeMs(NowMs);
-        if (Age < 0 || Age >= FMarchPose::SpawnDurationMs)
+        const int32 Age = March[I].CampEdge ? NowMs - G.Army[I].AI.Born * BattleTime::Ms : March[I].SpawnAgeMs(NowMs);
+        if (Age < 0 || Age == MAX_int32)
             continue;
         const auto& U = G.Army[I];
-        if (U.HP <= 0 || !G.Tiles.IsValidIndex(U.Home))
+        if (U.HP <= 0)
+            continue;
+        const int32 Id = G.Cards[U.Card].Id;
+        const int32 Cue = CampArrivalDuration(Id);
+        if (!March[I].CampEdge && Age >= Cue)
+            continue;
+        // Keep the final recruit's exit path while DrawCollapse owns the expired facade.
+        const int32 OriginCell = March[I].From;
+        if (March[I].CampEdge && (U.Home == INDEX_NONE || Age >= Cue || G.Tiles[OriginCell].Ruin ||
+            G.Tiles[OriginCell].Side != U.Side || G.Tiles[OriginCell].Site != ESite::Camp))
+        {
+            const bool Advanced = U.Form == EUnitForm::Advanced;
+            const bool Red = U.Side != 0;
+            const auto& Rect = Art.FindChecked(AbbeyCamp(Id, Advanced ? 2 : 1));
+            const float Size = AbbeyLayout(G.Tiles[OriginCell], ColumnStep, Rect.BuildingBodyFraction).Canvas;
+            const FVector Head = Centers[OriginCell] + FVector(-32, 0, 1) + Up * (Size * (248. / 256.));
+            if (FCampGate::Supports(Id))
+                Doors.Add(OriginCell, FCampGate::At(Head, Up, Size, Red, Id, Advanced));
+            else if (FGraveExit::Supports(Id))
+                Graves.Add(OriginCell, FGraveExit::At(Head, Up, Size, Red, Id, Advanced));
+            else if (FRiderExit::Mounted(Id))
+                RiderGates.Add(OriginCell, FRiderExit::At(Head, Up, Size, Red, Id));
+            else if (Id == 2010)
+                Wells.Add(OriginCell, FPagodaExit::At(Head, Up, Size, Red, Advanced));
+            continue;
+        }
+        if (!G.Tiles.IsValidIndex(U.Home))
             continue;
         const auto& Home = G.Tiles[U.Home];
-        if (Home.Site == ESite::Camp && Home.Side == U.Side && Home.Card == U.Card)
-            CampArrivals.Add(U.Home, Age);
+        // The player owns the altar, but a recruit from its summon card is neutral.
+        const bool NeutralRecruit = U.Side == NeutralSide && U.SpawnCamp == U.Home && Home.TemporaryCamp();
+        if (Home.Site != ESite::Camp || Home.HP <= 0 || Home.Card != U.Card ||
+            (Home.Side != U.Side && !NeutralRecruit))
+            continue;
+        CampArrivals.Add(U.Home, Age);
     }
     DrawBraziers(Sparks, Time);
+    DrawIceGlints(Sparks, Time);
     const auto& Skull = Art.FindChecked(MarshSkull);
     const auto& Sunken = Art.FindChecked(SunkenSkull);
     for (int32 I = 0; I < Centers.Num(); ++I)
     {
         auto& T = G.Tiles[I];
         FVector P = Centers[I];
+        if (T.TerrainCastTick != INDEX_NONE)
+            DrawTerrainFlash(TerrainFlash, *this, G, I, (G.Tick - T.TerrainCastTick) * BattleTime::Seconds + Fraction, bReducedFX);
         if (T.Terrain == 101)
             DrawMarshSkulls(Echo, Shadow, Skull, Sunken, P, Up, I);
         if (T.Terrain || I == Selected)
@@ -1866,7 +2539,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             const float Pulse = (T.Terrain == 103 ? .085f : .023f) + .038f * FMath::Sin(Time * 3 + I);
             Sparks.Disc(P + FVector(0, 0, 6), Right * 99, FVector::ForwardVector * 100,
                         FLinearColor(Tint.R, Tint.G, Tint.B, Pulse), FLinearColor(0, 0, 0, 0));
-            if (!Mobile && T.Terrain)
+            if (!bReducedFX && T.Terrain)
             {
                 // Reflected light spills onto the neighbouring stone.
                 const float Spill = (T.Terrain == 103 ? .055f : .012f) * (1 + .21f * FMath::Sin(Time * 2 + I));
@@ -1875,7 +2548,26 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             }
             if (T.Terrain == 104)
             {
-                for (int32 J = 0; J < (Mobile ? 5 : 12); ++J)
+                // Keep the reflection flat against the sheet, including bare ice tiles.
+                // The wave travels across neighbouring cells, broken up by the frost.
+                const float Sheen = FMath::Frac(Time / 4.8f - P.Y * .00185 + P.X * .0008) / .35f;
+                if (Sheen < 1)
+                {
+                    const float Power = FMath::Square(FMath::Sin(PI * Sheen));
+                    const FVector Along = Right * .94 + FVector::ForwardVector * .34;
+                    const FVector Across = FVector::ForwardVector * .94 - Right * .34;
+                    const auto Spot = P + FVector::UpVector * .6 + Right * (Sheen * 30 - 15) +
+                                      Across * (9 * FMath::Sin(I * 2.37) + Sheen * 14 - 7);
+                    const auto Streak = Along * (21 + Power * 12);
+                    Sparks.Disc(Spot, Streak, Across * 11, FLinearColor(.48, .84, 1, .18f * Power),
+                                FLinearColor::Transparent, 10);
+                    Sparks.Disc(Spot, Streak * .93, Across * 2.7, FLinearColor(.84, .98, 1, .50f * Power),
+                                FLinearColor::Transparent, 8);
+                    if (!bReducedFX)
+                        Sparks.Disc(Spot + Along * 9 - Across * 6, Streak * .45, Across * 1.8,
+                                    FLinearColor(.67, .93, 1, .36f * Power), FLinearColor::Transparent, 6);
+                }
+                for (int32 J = 0; J < (bReducedFX ? 2 : 5); ++J)
                 {
                     float Phase = Time * (1.3f + J * .17f) + I * 64 + J * 37;
                     float Alpha = FMath::Pow(FMath::Max(0.f, FMath::Sin(Phase)), 2.f);
@@ -1885,7 +2577,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                                 6);
                 }
             }
-            if (!Mobile && (T.Terrain == 103 || T.Terrain == 101))
+            if (!bReducedFX && (T.Terrain == 103 || T.Terrain == 101))
             {
                 const bool Lava = T.Terrain == 103;
                 for (int32 J = 0; J < (Lava ? 9 : 4); ++J)
@@ -1902,19 +2594,30 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                 }
             }
         }
-        const float UpgradeAge = TileVisuals[I].UpgradeAge(T, Now, Time);
-        if (T.Site == ESite::Empty)
+        auto& Visual = TileVisuals[I];
+        const float UpgradeAge = Visual.UpgradeAge(T, Now, Time);
+        // A castle defeat stops simulation ticks immediately.
+        const float Fall = Visual.CollapseAge(T, G.Winner == -2 ? Time : Now);
+        if (Fall >= 0)
+            DrawCollapse(Visual, Echo, Sparks, Shadow, Art.FindChecked(TEXT("buildings/fx/debris")),
+                         Art.FindChecked(TEXT("buildings/fx/smoke")), P + FVector(-32,0,1), Up,
+                         ColumnStep * AbbeyRestFraction(Visual.FacadeSite), Fall, I, bReducedFX);
+        if (T.Site == ESite::Empty || T.HP <= 0)
             continue;
         const FString SiteArt = AbbeySite(G, T);
         const auto& Rect = Art.FindChecked(SiteArt);
-        // Cocos BuildingVisual: base anchored, fade in, cubic overshoot, quadratic settle.
-        const float Age = T.BuiltTick < 0 ? 10.f : (G.Tick - T.BuiltTick) * .1f + Fraction;
+        // Timed builds reveal the wall at full scale, then use the existing ground burst on completion.
+        const int32 BuildTicks = G.TowerBuildDuration(T);
+        const bool Building = G.TowerBuilding(T);
+        const float SincePlacement = T.BuiltTick < 0 || T.TowerState.GMPlaced ? 10.f :
+                                     (G.Tick - T.BuiltTick) * BattleTime::Seconds + Fraction;
+        const float Age = FMath::Max(0.f, SincePlacement - BuildTicks * BattleTime::Seconds);
         const bool Legendary = T.Site == ESite::Camp && G.Cards[T.Card].Rank == 4;
         const float Phase = FMath::Clamp(Age / .48f, 0.f, 1.f);
-        const float Grow = Phase < .65f ? 1.12f - .5f * FMath::Pow(1 - Phase / .65f, 3.f)
+        const float Grow = BuildTicks ? 1.f : Phase < .65f ? 1.12f - .5f * FMath::Pow(1 - Phase / .65f, 3.f)
                                         : 1.f + .12f * FMath::Square((1 - Phase) / .35f);
-        const float Alpha = FTileVisual::BuildingOpacity(T, G.Army, Phase);
-        if (Age < (Legendary ? 1.28f : .48f))
+        const float Alpha = FTileVisual::BuildingOpacity(T, G.Army, BuildTicks ? 1.f : Phase);
+        if (!Building && Age < (Legendary ? 1.28f : .48f))
         {
             const FVector Base = P + FVector(0, 0, 3);
             const auto& Flash = Art.FindChecked(TEXT("textures/temp/fx/fx_capture"));
@@ -1973,8 +2676,11 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         const bool Impact = UpgradeAge >= 0 && T.Site != ESite::Mine && !AngelColumn;
         const auto Upgrade = Impact ? FBuildingImpact::Sample(UpgradeAge) : FBuildingImpact{};
         // Keep the anchor and building proportions while exposing the row behind.
-        const float ColumnStep = (bLegacy ? StepY() : StepX()) * FMath::Lerp(1.f, .64f, BuildAmount());
         const auto Layout = AbbeyLayout(T, ColumnStep, Rect.BuildingBodyFraction, Grow * Upgrade.Pulse);
+        Visual.Facade = Rect;
+        Visual.FacadeSite = T.Site;
+        Visual.CanvasRatio = Layout.Canvas / Layout.Width;
+        Visual.Mirror = T.Side != 0;
         const float W = Layout.Canvas, H = Layout.Canvas;
         constexpr float FootRatio = 248.f / 256;
         // The authored foot is the front of the foundation, not its centre.
@@ -1987,24 +2693,76 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         // M_Rim adds 1.5x emissive light. Leave the roof and masonry visible under the flash.
         const float Flash = Upgrade.Surface * Alpha / 1.5f;
         const auto Hue = T.Side ? FLinearColor(1, .78, .74, Alpha) : FLinearColor(.92, .96, 1, Alpha);
-        auto Head = Cast(Foot, W, H, Rect, Hue, T.Side != 0,
-                         {Hit.BuildingShake() * Layout.Width / 256, H * (FootRatio - 1)}, -1.e6, Flash, /*Building=*/true);
+        if (T.Garrisoned())
+        {
+            const FVector Platform = Foot + Up * (H * GuardDeck) - Look * 3 +
+                                     Right * (Hit.BuildingShake() * Layout.Width / 256);
+            GuardPoses.Add(T.TowerState.GuardSerial, FGuardPose{Platform, H / 124.f});
+        }
+        FSniperPose SniperPose;
+        if (SiteArt == FSniperPose::TowerPath)
+        {
+            SniperPose = FSniperPose::Sample(G.TowerCues, I, T, NowMs);
+            const auto& Gunner = Art.FindChecked(FSniperPose::GunnerKey);
+            auto& Layer = Alpha >= 1 ? Planes[Gunner.Page] : Echo[Gunner.Page];
+            const FVector Peak = Foot + Up * (H * FootRatio) + Right * (Hit.BuildingShake() * Layout.Width / 256);
+            FTowerPaint{Accents, Sparks, Right, Up, bReducedFX}.Sniper(
+                SniperPose, Layer, Gunner, Peak, Look, H, T.Side != 0, Hue);
+        }
+        const FVector2D Offset(Hit.BuildingShake() * Layout.Width / 256, H * (FootRatio - 1));
+        FVector Head;
+        float BuiltFraction = 1.f;
+        if (Building)
+        {
+            const auto Base = Foot + Right * Offset.X + Up * Offset.Y;
+            Head = Base + Up * H;
+            auto& Layer = Alpha >= 1 ? Planes[Rect.Page] : Echo[Rect.Page];
+            const auto& Smoke = Art.FindChecked(TEXT("buildings/fx/smoke"));
+            const auto Tint = FMath::Lerp(Hue, FLinearColor(1.f, .22f, .12f, Alpha), 2.f * Hit.Flash());
+            Visual.Facade = FTowerPaint{Accents, Sparks, Right, Up, bReducedFX}.Construction(
+                Layer, Rect, Echo[Smoke.Page], Smoke, Base, Look, H, Layout.Width, T.Side != 0, Tint,
+                G.TowerBuildProgress(T, Fraction), SincePlacement);
+            BuiltFraction = 1.f - (Rect.Size.Y - Visual.Facade.Size.Y) / ((Rect.Size.Y - 1) * FootRatio);
+        }
+        else
+            Head = Cast(Foot, W, H, Rect, Hue, T.Side != 0, Offset, -1.e6, Flash, /*Building=*/true);
         // Keep labels and health bars stationary during the short scale bounce.
         const float BaseHeight = AbbeyLayout(T, ColumnStep, Rect.BuildingBodyFraction, Grow).Canvas;
-        Buildings.Add({Foot, Foot + Up * (BaseHeight * FootRatio), I, Hit.Pending});
+        Buildings.Add({{Foot, Foot + Up * (BaseHeight * FootRatio), I, Hit.Pending}, BuiltFraction});
+        if (T.Site == ESite::Tower && T.Level == 4 && !T.Garrisoned())
+        {
+            // Attach to the actual plate, including its hit shake and upgrade bounce.
+            const int32 Id = G.Towers[T.Tower]->GetIntegerField(TEXT("id"));
+            const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.22f, .52f, UpgradeAge);
+            float Power = 0.f;
+            if (Id == 242)
+            {
+                const auto LaserPhase = G.LaserPhase(I);
+                if (LaserPhase == ETowerPhase::Charging) Power = G.LaserProgress(I, AlphaStep);
+                if (LaserPhase == ETowerPhase::Firing) Power = 1.f;
+            }
+            const double Pixel = H / 256.;
+            FTowerPaint{Accents, Sparks, Right * (T.Side ? -Pixel : Pixel), Up * Pixel, bReducedFX}.Ambient(
+                Id, Head - Look * 2, I, Time, Alpha * Fade, SniperPose, Power);
+        }
+        if (T.Site == ESite::Camp)
+        {
+            if (const int32* AgeMs = CampArrivals.Find(I))
+                OpenGate(I, G.Cards[T.Card].Id, T.Level >= 2, T.Side != 0, *AgeMs, Head, H, Rect, Hue);
+        }
         if (T.Site == ESite::Mine)
         {
             // Let the existing upgrade burst play alone. Ease the glints back in during its tail.
             const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.87f, FTileVisual::MineUpgradeDuration, UpgradeAge);
             if (T.HP > 0 && Fade > 0)
                 DrawGoldOreLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, T.Level >= 2,
-                                 I, Time, Alpha * Fade * FMath::SmoothStep(.36f,.65f,Age), Mobile);
+                                 I, Time, Alpha * Fade * FMath::SmoothStep(.36f,.65f,Age), bReducedFX);
         }
         else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 1003 && T.HP > 0)
         {
             const int32* Arrival = CampArrivals.Find(I);
             DrawArcheryLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, Time, I,
-                             Alpha, Arrival ? *Arrival : INDEX_NONE, Mobile, T.Level >= 2);
+                             Alpha, Arrival ? *Arrival : INDEX_NONE, bReducedFX, T.Level >= 2);
         }
         else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 1005)
         {
@@ -2014,42 +2772,125 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             if (T.HP > 0)
                 DrawFoundryLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, T.Level >= 2, I,
                                  Time, Alpha * Fade * FMath::SmoothStep(.25f, .48f, Age),
-                                 Arrival ? *Arrival : INDEX_NONE, Mobile);
+                                 Arrival ? *Arrival : INDEX_NONE, bReducedFX);
         }
         else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 1006 && T.HP > 0)
         {
             if (const int32* Arrival = CampArrivals.Find(I))
-                DrawCavalryLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, Alpha, *Arrival, Mobile, T.Level >= 2);
+                DrawCavalryLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, Alpha, *Arrival, bReducedFX, T.Level >= 2);
         }
         else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 1007 && T.Level >= 2 && T.HP > 0)
         {
             const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.22f, .56f, UpgradeAge);
             const int32* Arrival = CampArrivals.Find(I);
             DrawObservatoryLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, I, Time, Alpha * Fade,
-                                 Arrival ? *Arrival : INDEX_NONE, Mobile);
+                                 Arrival ? *Arrival : INDEX_NONE, bReducedFX);
         }
         else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 1004)
         {
-            // Leave the first flash of an upgrade clear of the ambient window light.
+            // Fade in the book and belfry after the upgrade flash.
             const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.20f, .55f, UpgradeAge);
             if (T.HP > 0)
                 DrawSanctumLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, T.Level >= 2,
-                                  I, Time, Alpha * Fade * FMath::SmoothStep(.25f, .48f, Age), Mobile);
+                                  I, Time, Alpha * Fade * FMath::SmoothStep(.25f, .48f, Age), bReducedFX);
+        }
+        else if (T.Site == ESite::Camp && (G.Cards[T.Card].Id == 2001 || G.Cards[T.Card].Id == 2002 ||
+                                          G.Cards[T.Card].Id == 2003))
+        {
+            if (T.HP > 0)
+            {
+                const auto& Smoke = Art.FindChecked(TEXT("buildings/fx/smoke"));
+                const int32* Arrival = CampArrivals.Find(I);
+                if (Arrival && FGraveExit::Supports(G.Cards[T.Card].Id))
+                    Graves.Add(I, FGraveExit::At(Head, Up, H, T.Side != 0, G.Cards[T.Card].Id, T.Level >= 2));
+                const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.20f, .52f, UpgradeAge);
+                const auto Draw = G.Cards[T.Card].Id == 2003 ? DrawGraveyardLight :
+                                  G.Cards[T.Card].Id == 2002 ? DrawOssuaryMist : DrawCryptLight;
+                Draw(Sparks, Echo[Smoke.Page], Smoke, Head - Look * 1.5, Up, H, T.Side != 0,
+                     T.Level >= 2, I, Time, Alpha * Fade * FMath::SmoothStep(.25f, .48f, Age),
+                     Arrival ? *Arrival : INDEX_NONE, bReducedFX);
+            }
+        }
+        else if (T.Site == ESite::Camp && (G.Cards[T.Card].Id == 2004 || G.Cards[T.Card].Id == 2006 ||
+                                          G.Cards[T.Card].Id == 2007 || G.Cards[T.Card].Id == 2010))
+        {
+            if (T.HP > 0)
+            {
+                const int32* Arrival = CampArrivals.Find(I);
+                const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.20f, .52f, UpgradeAge);
+                if (Arrival && G.Cards[T.Card].Id == 2010)
+                    Wells.Add(I, FPagodaExit::At(Head, Up, H, T.Side != 0, T.Level >= 2));
+                const auto Draw = G.Cards[T.Card].Id == 2006 ? DrawGrimoireLight :
+                                  G.Cards[T.Card].Id == 2007 ? DrawNighthallLight :
+                                  G.Cards[T.Card].Id == 2010 ? DrawPagodaLight : DrawRoostLight;
+                Draw(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, T.Level >= 2,
+                     I, Time, Alpha * Fade * FMath::SmoothStep(.25f, .48f, Age),
+                     Arrival ? *Arrival : INDEX_NONE, bReducedFX);
+            }
+        }
+        else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 2011 && T.HP > 0)
+        {
+            DrawReaperLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, I, Time,
+                            Alpha * FMath::SmoothStep(.25f, .48f, Age), bReducedFX);
+        }
+        else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 2012)
+        {
+            const int32* Arrival = CampArrivals.Find(I);
+            DrawArbiterLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, I, Time,
+                             Alpha * FMath::SmoothStep(.25f, .48f, Age), Arrival ? *Arrival : INDEX_NONE, bReducedFX);
+        }
+        else if (T.Site == ESite::Camp && G.Cards[T.Card].Id == 2005)
+        {
+            if (T.HP > 0)
+            {
+                const int32* Arrival = CampArrivals.Find(I);
+                const float Fade = UpgradeAge < 0 ? 1.f : FMath::SmoothStep(.20f, .52f, UpgradeAge);
+                DrawManorLight(Sparks, Accents, Head - Look * 1.5, Up, H, T.Side != 0, T.Level >= 2,
+                               I, Time, Alpha * Fade * FMath::SmoothStep(.25f, .48f, Age),
+                               Arrival ? *Arrival : INDEX_NONE, bReducedFX);
+            }
         }
         else if (SiteArt == Barracks || SiteArt == HeavyBarracks)
-            DrawBarracksLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, I, Time, Alpha, Mobile);
-        else
+            DrawBarracksLight(Sparks, Head - Look * 1.5, Up, H, T.Side != 0, I, Time, Alpha, bReducedFX);
+        else if (T.Site == ESite::Castle && SiteArt == TEXT("buildings/abbey/citadel"))
+        {
+            // The red portal and sockets follow the skull, including hit shake and bounce.
+            const FVector X = Right * ((T.Side ? -H : H) / 256.f), Y = Up * (H / 256.f);
+            const FVector CitadelAxis = Head - Look * 2 - X * 9;
+            const float Pulse = .5f + .5f * FMath::Sin(Time * 3.1f + I);
+            const FLinearColor Crimson(1, .022f, .013f, Alpha * (.18f + .18f * Pulse));
+            Sparks.Disc(CitadelAxis - X * 4 - Y * 206, X * 23, Y * 25, Crimson, FLinearColor::Transparent, 12);
+            for (int32 Sign : {-1, 1})
+                Sparks.Disc(CitadelAxis - Y * 146 + X * (Sign * 16), X * 9, Y * 5, Crimson, FLinearColor::Transparent, 8);
+        }
+        else if (T.Site != ESite::Tower)
             DrawBuildingLight(Sparks, Foot, H, Time, Alpha);
         if (Hit.AgeMs < 650 && T.HP > 0)
+        {
+            const auto* Source = Hit.Event->Melee ? March.Find(Hit.Event->Source) : nullptr;
+            const auto* Wall = Source && Source->Melee.StrikeTick == Hit.Event->Tick &&
+                Source->Melee.Target == INDEX_NONE ? &Source->Melee.Wall : nullptr;
+            FVector2D ConstructionHit;
+            if (Building)
+            {
+                const double Height = H * FootRatio * BuiltFraction;
+                ConstructionHit = Wall ? FVector2D(Wall->X, FMath::Min(Wall->Y, Height * .85)) :
+                                         FVector2D(0, Height * .49);
+                Wall = &ConstructionHit;
+            }
             DrawBuildingHit(Echo, Art.FindChecked(TEXT("buildings/fx/debris")), Art.FindChecked(TEXT("buildings/fx/smoke")),
-                            Foot - Look * 4, Up, W / 256, Hit, Alpha);
+                            Foot - Look * 4, Up, W / 256, Hit, Alpha, Wall);
+            if (Wall && Hit.AgeMs < FHitVisual::DurationMs)
+                DrawImpact(Echo[HitSheet.Page], Accents, HitSheet, Foot + Right * Wall->X + Up * Wall->Y - Look * 6,
+                           Up, Hit, Wall->X < 0 ? 1.f : -1.f, .8f);
+        }
         if (AngelColumn)
         {
             const auto& Atlas = Art.FindChecked(TEXT("buildings/angel_cloud/upgrade_column"));
             DrawAngelColumn(Echo[Atlas.Page], Atlas, Time, Head, Up, Look, W, T.Side != 0, Alpha);
             const int32* Arrival = CampArrivals.Find(I);
             DrawSeraphLight(Sparks, Head - Look * 2.5, Up, H, T.Side != 0, I, Time, Alpha, UpgradeAge,
-                            Arrival ? *Arrival : INDEX_NONE, Mobile);
+                            Arrival ? *Arrival : INDEX_NONE, bReducedFX);
         }
         else if (Impact)
         {
@@ -2065,26 +2906,74 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         else if (T.Site == ESite::Mine && UpgradeAge >= 0)
         {
             const auto& Ring = Art.FindChecked(TEXT("buildings/fx/spawn_ring"));
-            DrawMineUpgrade(Sparks, Shadow, Echo[Ring.Page], Ring, UpgradeAge, P, Head, Eye, Up, Look, W, Alpha);
+            DrawMineUpgrade(Sparks, Shadow, Echo[Ring.Page], Ring, UpgradeAge, P, Head, Eye, Up, Look, W, Alpha, T.Side != 0);
         }
     }
-    const auto& HitSheet = Art.FindChecked(TEXT("textures/unit_hit/unit_hit_atlas"));
+    const FGargoylePaint Gargoyles{Accents, Sparks, Right, Up, NowMs};
+    const FGhostPaint Spirits{Accents, Sparks, Right, Up, NowMs, bReducedFX};
     const FAngelPaint Angels{Accents, Sparks, Echo, Art, Right, Up, Look, NowMs};
     for (const auto& F : G.HolyFields)
-        Angels.Field(Centers[F.Cell] + FVector(0, 0, 2), NowMs - F.Start * 100, F.End * 100 - NowMs);
+        Angels.Field(Centers[F.Cell] + FVector(0, 0, 2), NowMs - F.Start * BattleTime::Ms, F.End * BattleTime::Ms - NowMs);
     auto RevivePoint = [&](int32 Cell, int32 Side)
     {
         return Centers[Cell] + FVector(-6, Side ? 27 : -27, 3);
     };
     for (const auto& L : G.Revivals)
-        Angels.Revive(RevivePoint(L.Cell, L.Side), NowMs - L.Tick * 100);
-    const FBlizzardPaint BlizzardPaint{Accents, Sparks, Right, Up, Mobile};
+        Angels.Revive(RevivePoint(L.Cell, L.Side), NowMs - L.Tick * BattleTime::Ms);
+    const FBlizzardPaint BlizzardPaint{Accents, Sparks, Right, Up, bReducedFX};
     const FMagePaint Magic{Accents, Sparks, Echo, Art.FindChecked(TEXT("battleunits/archmage_v2/effect/meteor")),
         Art.FindChecked(TEXT("textures/mage_fx/teleport_vortex")), Art.FindChecked(TEXT("textures/mage_fx/arcane_aura_ring_source")),
-        Right, Up, Mobile};
+        Right, Up, bReducedFX};
+    const auto* DarkAura = Art.Find(FDeathKnightPaint::AuraPath);
+    const auto* KnightMist = Art.Find(FDeathKnightPaint::MistPath);
+    const auto* FearSkull = Art.Find(FDeathKnightPaint::SkullPath);
     int32 Bursts = 0;
     const float UnitFactor = UnitPercent / 100.f;
-    const FArtRegion* CavalryIdle[2] = {};
+    auto GateCenter = [&](const FTeleport& Event, bool AtHome)
+    {
+        return Centers[AtHome ? Event.GateHome : Event.Gate] + Up * (AtHome ? 75 : 34);
+    };
+    auto GateDepth = [&](FVector At, int32 Cell)
+    {
+        // Include the outer dust, not just the core, when clearing the terrace below.
+        return Clearance(At - Up * 230, Centers[Cell].Z + 6);
+    };
+    // The tower uses the same entry trajectory as a home gate, with no exit or landing.
+    auto PullIntoGate = [&](const FAtlasRect& Rect, FVector From, FVector Mouth, FVector2D Dimensions,
+                            float Size, bool Flip, int32 Serial, int32 GateAge, bool White, double Floor)
+    {
+        const FLinearColor Light = White ? FLinearColor(.64f, .86f, 1) : FLinearColor(.42f, .47f, 1);
+        const float T = FMath::Clamp(GateAge / 350.f, 0.f, 1.f);
+        const FVector Radial = From - Mouth;
+        const FVector Tangent = Up * Radial.Dot(Right) - Right * Radial.Dot(Up);
+        auto Path = [&](float F)
+        {
+            const float Angle = (White ? -1.42f : 1.42f) * F * F;
+            const float Distance = 1.f - F * (.57f + .43f * F);
+            return Mouth + (Radial * FMath::Cos(Angle) + Tangent * FMath::Sin(Angle)) * Distance +
+                Up * (12 * FMath::Sin(PI * F));
+        };
+        const FVector Ghost = Path(T);
+        const float Body = 1 - FMath::SmoothStep(.49f, 1.f, T);
+        const double K = Clearance(Ghost - Up * (Dimensions.Y * .5 * Body), Floor + 10);
+        const FLinearColor Tint = FMath::Lerp(FLinearColor::White, White ? Light :
+            FLinearColor(.075f, .10f, .16f), T).CopyWithNewOpacity(1 - T * T * T);
+        Stamp(Echo[Rect.Page], Rect, Ghost + (Eye - Ghost) * (1 - K) - Look * 3, Up,
+              Dimensions * (K * Body), 0.f, Tint, Flip);
+        for (int32 J = 0; J < (bReducedFX ? 3 : 7); ++J)
+        {
+            const float F = T - J * .028f;
+            if (F <= 0) break;
+            const FVector Particle = Path(F);
+            const FVector Tail = Particle - Path(F * .86f);
+            const FVector Across = (Up * Tail.Dot(Right) - Right * Tail.Dot(Up)).GetSafeNormal();
+            const FVector At = Particle + Across * (FMath::Sin(J * 2.4f + Serial) * Body * Size * 12);
+            Sparks.Disc(At - Tail * .5, Tail * .55, Across * (.9 * Size),
+                        Light.CopyWithNewOpacity(.52f * FMath::Sin(PI * T)), FLinearColor::Transparent, 8);
+        }
+    };
+    // Each cavalry family and form has its own resting crop and hoof alignment.
+    const FArtRegion* CavalryIdle[2][2] = {};
     for (int32 I = 0; I < G.Army.Num(); ++I)
     {
         auto& U = G.Army[I];
@@ -2095,36 +2984,182 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         const auto& Pose = March[I];
         // Hovering along camera-up leaves the wings coplanar with the opposite front rank.
         // Separate their depth passes without changing slots, reach or the simulated foot.
-        const auto P = Pose.Foot(Centers, U, AlphaStep, Card.Flying) - Look * (Card.Angel.Enabled() ? .7 : 0.);
+        const auto* Platform = U.OnTower() ? GuardPoses.Find(U.Serial) : nullptr;
+        auto P = Platform ? Platform->Foot : Pose.Foot(Centers, U, AlphaStep, Card.Flying) - Look * (Card.Angel.Enabled() ? .7 : 0.);
+        const auto* Gate = U.TeleportedAt < 0 ? nullptr : G.Teleports.FindByPredicate([&](const FTeleport& Event)
+            { return Event.Gate >= 0 && Event.Target == U.Serial && Event.Tick == U.TeleportedAt; });
+        // A small deterministic stagger lets a group funnel in instead of blinking out at once.
+        const int32 GateAge = Gate ? HomeGate::SoldierAge(NowMs - Gate->Tick * BattleTime::Ms, U.Serial) : INDEX_NONE;
+        const float Jump = Gate ? FMath::Clamp(float(GateAge - HomeGate::JumpStart) / HomeGate::FlightMs, 0.f, 1.f) : 1.f;
+        const bool Jumping = Jump > 0 && Jump < 1;
+        const FVector GroundFoot = P;
+        const int32 SplitAge = U.Oni.SplitAt < 0 ? INDEX_NONE : NowMs - U.Oni.SplitAt * BattleTime::Ms;
+        const bool Splitting = SplitAge >= 0 && SplitAge < 540;
+        float TwinSide = 1.f;
+        if (Splitting && U.Oni.Clone())
+        {
+            // Place appends both clones after their caster. Fan out from the rendered body,
+            // then settle on the reserved feet without changing the logical cells.
+            if (const auto* Parent = Pictures.Find(U.Oni.Owner); Parent && Parent->LastTick == G.Tick)
+            {
+                TwinSide = P.Y < Parent->Foot.Y ? -1.f : 1.f;
+                const float T = SplitAge / 540.f;
+                const auto Fan = (Right * (TwinSide * 22.) + Up * 6) * (FMath::Sin(PI * T) * Pose.Size() * UnitFactor);
+                P = FMath::Lerp(Parent->Foot, P, FMath::SmoothStep(0.f, .6f, T)) + Fan;
+            }
+        }
         const auto* Motion = G.Cards[U.Card].Motion(U.Side, U.Form);
         const auto Hit = UnitHits.FindRef(U.Serial);
         const bool Frozen = U.Frost.Frozen(G.Tick);
         // A hit pause must not rewind a new stride into the action that just finished.
         const int32 Hold = Frozen ? 0 : Pose.Moving() ? FMath::Min(Hit.HoldMs(), SubMs) : Hit.HoldMs();
-        const int32 AgeMs = U.Bomber.BlastAt != INDEX_NONE
-            ? FMath::Clamp(Card.ImpactMs + NowMs - U.Bomber.BlastAt * 100, 0, FMath::Max(0, Card.ImpactMs - 1))
-            : FMath::Max(0, FMath::RoundToInt((U.AttackAge + (Frozen ? .1f : Fraction)) * 1000) - Hold);
-        const float Phase = Pose.RunPhase(FMath::Max(0.f, AlphaStep - Hold * .01f));
+        int32 AgeMs = U.Bomber.BlastAt != INDEX_NONE
+            ? FMath::Clamp(Card.ImpactMs + NowMs - U.Bomber.BlastAt * BattleTime::Ms, 0, FMath::Max(0, Card.ImpactMs - 1))
+            : FMath::Max(0, FMath::RoundToInt((U.AttackAge + (Frozen ? BattleTime::Seconds : Fraction)) * 1000) - Hold);
+        // Preserve the visible contact and fit an extended recovery into the fixed attack window.
+        // Shorter clips already end before the unit can resume travel.
+        const auto& Attack = Motion ? Motion->Ends[2] : Card.Frames[2];
+        const int32 Window = Card.RecoveryTicks(U.Form) * BattleTime::Ms;
+        if (U.Bomber.BlastAt == INDEX_NONE && Window > 0 && !Attack.IsEmpty() && Attack.Last() > Window)
+        {
+            const int32 Contact = FMath::Clamp(Motion ? Motion->ImpactMs : Card.ImpactMs, 0, Window - 1);
+            if (AgeMs >= Contact)
+                AgeMs = AgeMs >= Window ? FMath::Max(AgeMs, Attack.Last()) :
+                    Contact + int32(int64(AgeMs - Contact) * (Attack.Last() - Contact) / (Window - Contact));
+        }
+        const int32 SpawnAge = Pose.CampEdge ? NowMs - U.AI.Born * BattleTime::Ms : Pose.SpawnAgeMs(NowMs);
+        const auto* Exit = Pose.CampEdge && FRiderExit::Mounted(Card.Id) ? RiderGates.Find(Pose.From) : nullptr;
+        const auto* Grave = Pose.CampEdge && FGraveExit::Supports(Card.Id) ? Graves.Find(Pose.From) : nullptr;
+        const auto* Door = Pose.CampEdge && FCampGate::Supports(Card.Id) ? Doors.Find(Pose.From) : nullptr;
+        const auto* Well = Pose.CampEdge && Card.Id == 2010 ? Wells.Find(Pose.From) : nullptr;
+        const bool Leaping = Jumping && !Card.Flying && !Frozen;
+        const float Phase = Leaping ? .06f + .53f * Jump :
+            Pose.RunPhase(FMath::Max(0.f, AlphaStep - float(Hold) / BattleTime::Ms));
+        const bool Walking = Leaping || Pose.Moving();
         const int32 ClockMs = U.MotionMs(G.Tick, SubMs) - Hold;
-        auto Frame = Card.Sample(U, Pose.Moving(), Phase, ClockMs, AgeMs);
+        auto Frame = Card.Sample(U, Walking, Phase, ClockMs, AgeMs);
+        const float Stone = Gargoyles.Ground(U);
+        if (U.Petrified(G.Tick))
+            Frame = {0, 0, false};
         // Hold the recovered sword pose only in place of idle. No second hit, movement lock or cast interruption.
         if (Frame.Track == 0 && !Pose.Moving() && Pose.Angel.Ready(ClockMs))
             Frame = {2, Card.Frames[2].Num() - 1, false};
+        if (!Frozen && !U.Petrified(G.Tick) && !Motion && G.Winner == -2)
+            UnitAudio.Sync(*this, Card, U, Pose, Frame.Track, ClockMs, AgeMs, Phase, AudioRate);
         const bool Strike = Motion ? Motion->Attacking(AgeMs) : Frame.Strike;
         const bool Flip = Strike ? Pose.AttackMirrored : Pose.Mirrored;
         const float Direction = Flip ? -1.f : 1.f;
-        const auto& Rect = Art.FindChecked(Motion ? Motion->Sample(Pose.Moving(), AgeMs,
-            Pose.Moving() ? int32(Phase * Motion->Ends[1].Last()) : ClockMs).Key : Key(Card, Frame.Track, Frame.Index));
-        // Body size depends only on the form and the GM setting. EffectScale converts old canvas coordinates.
-        const float ArtScale = Pose.Size() * UnitFactor;
-        const float Size = ArtScale * Rect.EffectScale;
-        const int32 SpawnAge = Pose.SpawnAgeMs(NowMs);
-        if (SpawnAge >= 0 && SpawnAge < FMarchPose::SpawnDurationMs &&
-            G.Tiles.IsValidIndex(U.Home) && G.Tiles[U.Home].Site == ESite::Camp)
+        // Tables already open during hot reload may still have the previous atlas.
+        const auto* Statue = U.Petrified(G.Tick) ? Art.Find(Key(Card, 0, 0) + TEXT("_stone")) : nullptr;
+        const auto& Rect = Statue ? *Statue : Art.FindChecked(Motion ? Motion->Sample(Walking, AgeMs,
+            Walking ? int32(Phase * Motion->Ends[1].Last()) : ClockMs).Key : Key(Card, Frame.Track, Frame.Index));
+        const auto Summon = FPagodaSummon::Sample(Well ? SpawnAge : INDEX_NONE);
+        const float Rise = Grave ? Grave->Rise(SpawnAge) : Summon.Rise;
+        float Projection = 1.f;
+        const float BodyScale = Pose.Size() * UnitFactor * (Platform ? Platform->Scale : 1.f);
+        const bool Departing = Exit || Grave || Door || Well;
+        float DepartureScale = BodyScale;
+        int32 RingAge = SpawnAge;
+        FVector Landing = Pose.SpawnPoint;
+        float GroundFade = Platform ? 0.f : 1.f;
+        if (Departing)
         {
-            const FVector Gate = Centers[U.Home] + FVector(-32, 0, 1) + Up * 20 - Look * 3;
-            DrawCampSpawn(Sparks, Echo, Art.FindChecked(TEXT("buildings/fx/spawn_ring")), Gate, Pose.SpawnPoint,
-                          Up, U.Side, SpawnAge, FMath::Clamp(Size, .7f, 1.12f), Mobile);
+            FVector Sill;
+            const float Progress = Pose.LegProgress(AlphaStep);
+            const FVector Destination = Centers[Pose.To] + FMarchPose::StandingOffset(U.Side, Pose.Destination);
+            if (Well)
+            {
+                Sill = Well->Surface;
+                Landing = Well->Threshold;
+                P = Well->Foot(Up, Destination, Progress, Summon.Descent);
+                DepartureScale *= FMath::Lerp(.66f, 1.f, Summon.Descent);
+                GroundFade = FMath::SmoothStep(.55f, 1.f, Summon.Descent);
+                RingAge = SpawnAge - FPagodaSummon::LandMs;
+            }
+            else if (Door)
+            {
+                Sill = Door->Sill;
+                Landing = Door->Threshold;
+                P = Door->Foot(Up, Destination, Progress, SpawnAge);
+                DepartureScale = Door->Scale(BodyScale, SpawnAge);
+                GroundFade = Door->Ground(SpawnAge);
+                RingAge = Door->WaveAge(SpawnAge);
+            }
+            else if (Grave)
+            {
+                Sill = Grave->Mouth;
+                Landing = Grave->Threshold;
+                P = Grave->Foot(Destination, Progress, SpawnAge);
+                DepartureScale = Grave->Scale(BodyScale, SpawnAge);
+                GroundFade = Grave->Ground(SpawnAge);
+                RingAge = Grave->WaveAge(SpawnAge);
+            }
+            else
+            {
+                Sill = Exit->Sill;
+                Landing = Exit->Contact();
+                P = Exit->Foot(Up, Destination, Progress, SpawnAge);
+                DepartureScale = Exit->Scale(BodyScale, SpawnAge);
+                GroundFade = FMath::SmoothStep(140.f, float(FRiderExit::ContactMs), float(SpawnAge));
+                RingAge = FRiderExit::WaveAge(SpawnAge);
+            }
+            // Keep the recruit in front of its own wall until it has crossed
+            // the facade. This changes depth only, never progress on the leg.
+            const double Depth = FMath::Max(1., (P - Eye).Dot(Look));
+            const double Front = (Sill - Eye).Dot(Look) - 6;
+            const float Release = FMath::SmoothStep(.72f, 1.f, Progress);
+            Projection = FMath::Lerp(float(FMath::Clamp(Front / Depth, .1, 1.)), 1.f,
+                                     Release);
+            P = Eye + (P - Eye) * Projection;
+        }
+        const float Pivot = Card.Id == 2007 ? 52.f : 38.f;
+        if (Jumping)
+        {
+            // Arc from the shared sphere to this soldier's live formation foot.
+            const FVector Start = GateCenter(*Gate, true);
+            const float Grow = FMath::SmoothStep(0.f, .47f, Jump);
+            const float Height = 4 * Jump * (1 - Jump) * (Card.Flying ? 35.f : 52.f);
+            const FVector Chest = P + Up * (Pivot * BodyScale * Rect.EffectScale);
+            DepartureScale *= .09f + .91f * Grow;
+            P = FMath::Lerp(Start, Chest, Jump) + Up * (Height - Pivot * DepartureScale * Rect.EffectScale);
+            // Keep the masked sprite in front of the sphere until it clears the rim.
+            const double Front = (Start - Eye).Dot(Look) * GateDepth(Start, Gate->GateHome) - 12;
+            const double Depth = FMath::Max(1., (P - Eye).Dot(Look));
+            Projection = FMath::Lerp(float(FMath::Clamp(Front / Depth, .1, 1.)), 1.f, FMath::SmoothStep(.67f, 1.f, Jump));
+            P = Eye + (P - Eye) * Projection;
+        }
+        const float ArtScale = DepartureScale * Projection;
+        const float Size = ArtScale * Rect.EffectScale;
+        const bool FromCamp = G.Tiles.IsValidIndex(U.Home) && G.Tiles[U.Home].Site == ESite::Camp;
+        if (!Platform && !U.Raised() && RingAge >= 0 && RingAge < FMarchPose::SpawnDurationMs && (FromCamp || U.HandStars >= 0))
+        {
+            const FVector CampOrigin = FromCamp ? Centers[U.Home] + FVector(-32, 0, 1) + Up * 20 - Look * 3
+                                          : Pose.SpawnPoint + Up * 16;
+            const float SpawnScale = FMath::Clamp(Departing ? BodyScale * Rect.EffectScale : Size, .7f, 1.12f);
+            TOptional<FLinearColor> Soul;
+            if (Door)
+                Soul = CampGateColor(Card.Id, U.Form == EUnitForm::Advanced);
+            else if (Grave)
+                Soul = Grave->Tint();
+            else if (G.Cards[U.Card].Id == 2003)
+                Soul = GraveyardTint(U.Form == EUnitForm::Advanced);
+            else if (G.Cards[U.Card].Id == 2005)
+                Soul = ManorTint(U.Form == EUnitForm::Advanced);
+            else if (FromCamp && G.Cards[U.Card].Id == 2006)
+                Soul = GrimoireTint(U.Form == EUnitForm::Advanced);
+            else if (FromCamp && Card.Id == 2012)
+                Soul = ArbiterTint();
+            else if (Exit && Exit->Nighthall)
+            {
+                Soul = NighthallTint(U.Form == EUnitForm::Advanced);
+                DrawNighthallImpact(Sparks, Landing, Up, SpawnScale, Soul.GetValue(), RingAge, bReducedFX);
+            }
+            else if (Well)
+                Soul = PagodaTint(U.Form == EUnitForm::Advanced);
+            const int32 RingClock = Well ? RingAge * FMarchPose::SpawnDurationMs /
+                (FPagodaSummon::DurationMs - FPagodaSummon::LandMs) : RingAge;
+            DrawCampSpawn(Sparks, Echo, Art.FindChecked(TEXT("buildings/fx/spawn_ring")), CampOrigin,
+                          Landing, Up, U.Side, RingClock, SpawnScale, bReducedFX, Soul);
         }
         const float PixelScale = ArtScale / Rect.Density;
         float W = Rect.Size.X * PixelScale, H = Rect.Size.Y * PixelScale;
@@ -2132,9 +3167,6 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         if (Frame.Track == 1 && !Card.Flying && !Motion)
             if (const auto* Heights = RunHeights.Find(Card.Dir))
                 Offset.Y += Heights->Offset(Phase, Frame.Index, Card.Frames[1]);
-        // The death knight currently has only a mounted idle. Give it a small canter above its ground shadow.
-        if (Pose.Moving() && !Card.Flying && Frame.Track == 0 && !Motion)
-            Offset.Y += 1.5f * FMath::Square(FMath::Sin(PI * Phase));
         // Low-angle views can hide feet and wide attack frames behind the next terrace.
         // Cast moves the plane along the view ray without changing its projected position.
         double Floor = Centers[U.Cell].Z + 2;
@@ -2152,29 +3184,125 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             if (!FMath::IsNearlyEqual(From, P.Y))
                 Away = From < P.Y ? 1.f : -1.f;
         }
-        const float Airborne = Card.Flying ? 1.f - Pose.Angel.GroundFraction(ClockMs) : 0.f;
-        const float Lift = LiftOf(U, Card.Flying) * Airborne;
-        const float Pivot = Card.Id == 2007 ? 52.f : 38.f;
+        const float Airborne = Card.Flying && !Platform ? (1.f - Pose.Angel.GroundFraction(ClockMs)) * (1 - Stone) : 0.f;
+        const float Lift = LiftOf(U, Card.Flying) * Airborne * (Door ? Door->Flight(SpawnAge) : 1.f);
         const float BodyHeight = Pivot * Size + Lift;
-        if (G.ArcaneAura(U) > 0)
-            Magic.Aura(P + Up * 3 + Look * 2, Size, Time, U.Serial, Card.Id == 1007);
-        const float Recoil = Frozen ? 0.f : Away * Hit.Recoil();
-        const FVector2D Center(Direction * Offset.X * ArtScale + Recoil * Size, (Pivot + Offset.Y) * ArtScale + Lift);
+        const float Recoil = Frozen || U.Petrified(G.Tick) ? 0.f : Away * Hit.Recoil();
+        const FVector2D Center(Direction * Offset.X * ArtScale + Recoil * Size,
+            FMath::Lerp(float((Pivot + Offset.Y) * ArtScale), H * .5f, Stone) + Lift);
+        const auto Auras = G.Auras(U);
+        if (Auras.MagicAttack > 0 || Auras.Defense > 0 || Auras.Gravity > 0)
+        {
+            // Follow the rendered foot, including airborne units and tower guards. The ring
+            // lies parallel to the tile, while the crystals and shields face the camera.
+            const auto Anchor = P + Up * Lift;
+            const double K = Clearance(Anchor, Floor + 2);
+            const double Scale = Size * K;
+            const auto Depth = FVector::ForwardVector * (Scale / FMath::Max(.35, Up.X));
+            FTowerPaint{Accents, Sparks, Right * Scale, Up * Scale, bReducedFX}.UnitAuras(
+                Anchor + (Eye - Anchor) * (1 - K), Depth, Auras, U.Serial, NowMs);
+        }
+        const auto& Debuffs = U.TowerDebuffs;
+        const bool MortarBurn = U.SpellBurns.ContainsByPredicate([](const FSpellBurn& B) { return B.Owner.Card == INDEX_NONE; });
+        if (MortarBurn || Debuffs.Frog(G.Tick) || Debuffs.Rooted(G.Tick) ||
+            Debuffs.Slow(G.Tick) < 1.f || Debuffs.Aged(G.Tick) || Debuffs.SealFxUntil > G.Tick)
+        {
+            const double K = Clearance(P, Floor + 2);
+            const auto Foot = P + (Eye - P) * (1 - K) - Look * 5 + Up * (Lift * K);
+            const FTowerPaint FX{Accents, Sparks, Right * (Size * K), Up * (Size * K), bReducedFX};
+            FX.Conditions(Foot, U, G.Tick, NowMs, MortarBurn);
+            if (Debuffs.Frog(G.Tick))
+            {
+                // Keep the unit's identity and picking region. Its temporary body is drawn above.
+                const auto Top = P + Up * (Lift + 26 * Size);
+                const FVector2f FrogSize(38 * Size, 24 * Size);
+                DrawShadow(P + PadOffset, FrogSize, Airborne);
+                Units.Add({{P, P + Up * (Center.Y + H * .5f) + Right * Center.X, I, Hit.Pending},
+                           &Rect, PixelScale, Flip, Top, FrogSize});
+                Pictures.Add(U.Serial, FUnitPicture{Rect, P, Center, Floor, Lift + 12 * Size, Size, PixelScale, Flip, G.Tick});
+                continue;
+            }
+        }
+        if (Auras.Blood > 0)
+        {
+            const bool Source = Card.Vampire.GivesAura(U.Stars(G.Cards[U.Card]));
+            const auto& Ring = Art.FindChecked(TEXT("battleunits/vampire/effect/aura/aura"));
+            const int32 Index = (FMath::Max(NowMs, 0) / 100 + U.Serial) % 16;
+            const float Width = Source ? 84.f : 72.f;
+            // Lay the ring on the ground so its lower arc cannot sink through the terrace.
+            const auto Tile = Ring.Part(Index % 4 * 128, (Index / 4 + (Source ? 0 : 4)) * 56, 128, 56);
+            const FVector Depth = FVector::ForwardVector * (Width * Size * .4375f / FMath::Max(.35, Up.X));
+            Echo[Ring.Page].Plate(P + FVector::UpVector - Depth * .5, Right * (Width * Size), Depth, Tile,
+                  FLinearColor(1, 1, 1, (Source ? .92f : .84f) + .075f * FMath::Sin(PI * Time)));
+        }
+        auto BloodLayer = [&](const TCHAR* Path, int32 Index, int32 Width, int32 Height, int32 X, int32 Y, bool Front)
+        {
+            const auto& Sheet = Art.FindChecked(Path);
+            const auto Tile = Sheet.Part(Index % 4 * Width, Index / 4 * Height, Width, Height);
+            const FVector PivotPoint = P + Up * Lift + Right * ((Width * .5f - X) * Direction * Size);
+            // Only lift pixels below the feet over the floor. The rear column must stay behind the body.
+            auto Strip = [&](int32 Top, int32 Bottom, bool Behind)
+            {
+                const auto Anchor = PivotPoint + Up * ((Y - (Top + Bottom) * .5f) * Size);
+                const double K = Clearance(PivotPoint + Up * ((Y - Bottom) * Size), Behind ? Floor : Floor + 3);
+                Stamp(Echo[Sheet.Page], Tile.Part(0, Top, Width, Bottom - Top),
+                      Anchor + (Eye - Anchor) * (1 - K) + Look * (Behind ? 4 : -4),
+                      Up, FVector2D(Width, Bottom - Top) * (Size * K), 0, FLinearColor::White, Flip);
+            };
+            if (Front)
+                Strip(0, Height, false);
+            else
+            {
+                Strip(0, Y, true);
+                Strip(Y, Height, false);
+            }
+        };
+        if (U.Bats.Active(G.Tick))
+        {
+            const int32 Index = (NowMs - U.Bats.Start * BattleTime::Ms) / 70 % 16;
+            BloodLayer(TEXT("battleunits/vampire/effect/bat_swarm/back"), Index, 103, 89, 51, 76, false);
+            BloodLayer(TEXT("battleunits/vampire/effect/bat_swarm/front"), Index, 103, 74, 52, 70, true);
+        }
+        if (Card.Vampire.Slot && Frame.Track >= 3 && U.SkillSlot == Card.Vampire.Slot && Frame.Index < 12)
+        {
+            BloodLayer(TEXT("battleunits/vampire/effect/skill_cast/back"), Frame.Index, 136, 110, 68, 93, false);
+            BloodLayer(TEXT("battleunits/vampire/effect/skill_cast/front"), Frame.Index, 136, 99, 68, 96, true);
+        }
+        const int32 ReviveAge = NowMs - U.RevivedMs;
+        if (U.RevivedMs >= 0 && ReviveAge >= 0 && ReviveAge < 960)
+        {
+            BloodLayer(TEXT("battleunits/vampire_v2/effect/revive/back"), ReviveAge / 60, 130, 128, 68, 108, false);
+            BloodLayer(TEXT("battleunits/vampire_v2/effect/revive/front"), ReviveAge / 60, 136, 106, 68, 105, true);
+        }
+        if (Card.Ghost.ImmunePhysical)
+            Spirits.Veil(P + Up * BodyHeight - Look * 4, Size, U.Form == EUnitForm::Advanced, U.Serial);
+        if (Auras.Arcane > 0)
+            Magic.Aura(P + Up * 3 + Look * 2, Size, Time, U.Serial,
+                Card.Mage.AuraSlot && U.Stars(G.Cards[U.Card]) >= Card.Mage.AuraSlot);
+        const int32 RaiseAge = U.Raised() ? NowMs - U.RaisedAt * BattleTime::Ms : INDEX_NONE;
+        const int32 FadeMs = U.ExpiresAt >= 0 ? U.ExpiresAt * BattleTime::Ms - NowMs : MAX_int32;
+        if (Auras.Dark > 0 && DarkAura)
+        {
+            const bool Source = Card.Knight.Enabled() && U.Stars(G.Cards[U.Card]) >= Card.Knight.Aura;
+            const FVector Depth = FVector::ForwardVector / FMath::Max(.35, Up.X);
+            FDeathKnightPaint{Accents, Sparks, Right * Size, Depth * Size, bReducedFX}
+                .Aura(P + FVector::UpVector * 2, NowMs, Source, Echo[DarkAura->Page], *DarkAura);
+        }
         const auto Frost = FFrostVisual::Sample(U.Frost, G.Tick, SubMs);
         if (U.Mage.Slot && !Frozen && Frame.Track >= 3 && Card.Fireball.Staff.IsValidIndex(Frame.Index))
         {
             const FVector2D Socket = Card.Fireball.Staff[Frame.Index];
             const FVector Tip = P + (Right * (Socket.X * Direction + Recoil) + Up * Socket.Y) * Size - Look * 6;
-            const float PhaseAtStaff = float(NowMs - U.Mage.Start * 100) / (Card.Fireball.ReleaseTicks * 100);
+            const float PhaseAtStaff = float(NowMs - U.Mage.Start * BattleTime::Ms) / (Card.Fireball.ReleaseTicks * BattleTime::Ms);
             Magic.Cast(Tip, Size, PhaseAtStaff, U.Mage.Slot == FMageRules::Meteor);
         }
         if (U.BlizzardCell != INDEX_NONE && Frame.Track >= 3 && Card.Fireball.Staff.IsValidIndex(Frame.Index))
         {
             const FVector2D Socket = Card.Fireball.Staff[Frame.Index];
             const auto Tip = P + (Right * (Socket.X * Direction + Recoil) + Up * Socket.Y) * Size - Look * 4;
-            BlizzardPaint.Staff(Tip, Size, ClockMs - U.SkillStartMs, Card.Blizzard.ReleaseTicks * 100);
+            BlizzardPaint.Staff(Tip, Size, ClockMs - U.SkillStartMs, Card.Blizzard.ReleaseTicks * BattleTime::Ms);
         }
-        if (Pose.Moving() && Card.Bomber.Charging(G.Cards[U.Card].BattleStars(U.Side, U.Form), U.Bomber.RunTicks))
+        if (Pose.Moving() && Card.Bomber.Charging(U.Stars(G.Cards[U.Card]), U.Bomber.RunTicks))
         {
             const auto Backward = (Centers[Pose.From] - Centers[Pose.To]).GetSafeNormal();
             for (int32 J = 0; J < 3; ++J)
@@ -2185,21 +3313,65 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                             FLinearColor(1, .54, .09, .85f * (1 - T)), FLinearColor::Transparent, 8);
             }
         }
-        const bool Burning = U.Burn.Active(G.Tick) || !U.SpellBurns.IsEmpty(), Poisoned = U.Poison.Active(G.Tick);
+        const bool Burning = U.Burn.Active(G.Tick) || !U.SpellBurns.IsEmpty(), Poisoned = U.Poisoned(G.Tick);
+        const auto Infection = FInfectionVisual::Sample(U.Infection, NowMs);
         auto BodyTint = Frost.BodyTint();
+        if (U.TeleportedAt >= 0 && G.Teleports.ContainsByPredicate([&](const FTeleport& Warp)
+            { return Warp.Formation && Warp.Target == U.Serial && Warp.Tick == U.TeleportedAt; }))
+        {
+            const float Reveal = FMath::SmoothStep(0.f, 210.f, float(NowMs - U.TeleportedAt * BattleTime::Ms));
+            BodyTint *= FMath::Lerp(FLinearColor(1.6f, 1.25f, 2.f, .22f), FLinearColor::White, Reveal);
+        }
+        if (U.Raised())
+            BodyTint *= FDeathKnightPaint::RaisedTint(RaiseAge, FadeMs);
+        if (Door)
+        {
+            const auto Tint = CampGateColor(Card.Id, U.Form == EUnitForm::Advanced);
+            const auto Inside = FMath::Lerp(FLinearColor(.13f, .10f, .16f), Tint, .24f);
+            BodyTint = FMath::Lerp(Inside, BodyTint, FMath::SmoothStep(82.f, 285.f, float(SpawnAge)));
+            BodyTint.A *= FMath::SmoothStep(57.f, Door->Opening.Portal ? 203.f : 133.f, float(SpawnAge));
+        }
+        else if (Exit)
+        {
+            const float Light = FMath::SmoothStep(45.f, 213.f, float(SpawnAge));
+            BodyTint = FMath::Lerp(FLinearColor(.21f, .19f, .30f, 1.f), BodyTint, Light);
+            BodyTint.A *= FMath::SmoothStep(38.f, 95.f, float(SpawnAge));
+        }
         if (Burning || Poisoned)
         {
             const FLinearColor Tint = Burning ? FLinearColor(1.f, .49f, .20f) : FLinearColor(.48f, .92f, .36f);
             BodyTint = FMath::Lerp(BodyTint, Tint, Frozen ? .25f : .85f);
+        }
+        if (Infection.Strength > 0)
+            BodyTint = Infection.Tint(BodyTint, Frozen);
+        const int32 FireStacks = U.VisibleMarks(G.Tick, NowMs).Stacks;
+        const int32 FireAge = FireStacks > 0 ? NowMs - U.Yomi.FirstContactMs : INDEX_NONE;
+        // Warm the lower body, with one brief pulse per second instead of a solid purple overlay.
+        const float FireFlash = FireAge < 0 ? 0.f : FMath::Pow(.5f + .5f * FMath::Cos(FireAge * .0062831853f), 4.f);
+        if (FireAge >= 0)
+            BodyTint = FMath::Lerp(BodyTint, FLinearColor(.54f, .08f, .94f), (.24f + .44f * FireFlash) * (Frozen ? .5f : 1.f));
+        if (U.Oni.Clone())
+        {
+            BodyTint.A *= .75f;
+            if (Splitting)
+                BodyTint = FMath::Lerp(FLinearColor(.47, .09, .96, .16), BodyTint, FMath::SmoothStep(0.f, 415.f, float(SplitAge)));
+        }
+        const float SoulFlash = U.PossessedAt >= 0 ? Spirits.PossessionFlash(U.Serial, G.SpiritLinks) : 0.f;
+        if (SoulFlash > 0)
+            BodyTint = FMath::Lerp(BodyTint, FLinearColor(.51f, .18f, 1.f), SoulFlash);
+        if (Stone > 0)
+        {
+            const double K = Clearance(P - Up * (10 * Size), Floor);
+            Gargoyles.Stone(P + (Eye - P) * (1 - K) - Look * 4, Size * K, U);
         }
         // The swing and charge trail extend far outside the mount. Keep the actual crop for
         // drawing and picking, but measure both shadows and the status bar from the resting body.
         FVector2f Footprint(Motion ? Size * 81.f : FMath::Min(W, 1.2f * H), H);
         FVector Pad = P + PadOffset, ShadowAxis = Right;
         float RiderTop = 0.f;
-        if (Card.Id == 1006)
+        if (Card.Id == 1006 || Card.Id == 2007)
         {
-            auto*& Idle = CavalryIdle[UseGMArt && U.Form == EUnitForm::Advanced ? 1 : 0];
+            auto*& Idle = CavalryIdle[Card.Id == 2007][UseGMArt && U.Form == EUnitForm::Advanced];
             if (!Idle)
                 Idle = &Art.FindChecked(Key(Card, 0, 0));
             Footprint = FVector2f(Idle->Size) * (ArtScale / Idle->Density);
@@ -2215,20 +3387,372 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                 ShadowAxis = (ProjectToTile(Front, Eye, Pad.Z) - Pad) / (12. * Direction * ArtScale);
             }
         }
-        DrawShadow(Pad, Footprint, Airborne, ShadowAxis);
+        if (G.Cards[U.Card].Spec(U.Form).Zombie.AuraTicks > 0 && GroundFade > 0)
+        {
+            const double K = Clearance(P, Floor);
+            FPlagueVisual::Draw(Shadow, Sparks, P + (Eye - P) * (1 - K), Eye, Right, Up,
+                                Size * K * GroundFade, NowMs, U.Serial, bReducedFX);
+        }
+        // Clamp only the drawn portion. The full sprite remains the picking and HUD reference.
+        const auto* Turn = U.ConvertedAt < 0 || U.Serial < 0 ? nullptr : G.Deaths.FindByPredicate(
+            [&](const FUnitDeath& D) { return D.ConvertedSerial == U.Serial; });
+        const int32 TurnAge = Turn ? NowMs - Turn->ContactMs : FUnitDeath::ConversionMs;
+        const int32 SummonAge = U.SummonedAt < 0 ? INDEX_NONE : NowMs - U.SummonedAt * BattleTime::Ms;
+        const float Reveal = SummonAge >= 0 ? FMath::SmoothStep(0.f, 350.f, float(SummonAge)) : FZombieTurn::Reveal(TurnAge);
+        const int32 BlinkAge = Pose.BlinkTick == INDEX_NONE ? INDEX_NONE : NowMs - Pose.BlinkTick * BattleTime::Ms;
+        const float Visibility = Jump > 0 ? FOniPaint::BlinkVisibility(BlinkAge) : 0.f;
+        if (Jumping)
+        {
+            Pad = FMath::Lerp(Centers[Gate->GateHome], GroundFoot, Jump) + PadOffset;
+            GroundFade *= FMath::SmoothStep(.34f, 1.f, Jump);
+        }
+        if (Reveal > 0 && Visibility > 0 && GroundFade > 0)
+            DrawShadow(Pad, Footprint * FMath::Sqrt(Reveal * Visibility * GroundFade), Airborne, ShadowAxis);
         const FVector2D BaseOffset = Center - FVector2D(0, H * .5);
+        const bool Gallop = Card.Id == 2007 && Frame.Track == 1 && Walking;
+        const float HoofShift = Gallop ? Pose.HoofOffset(Phase, Frame.Index, Card.Frames[1]) * GroundFade : 0.f;
         // The rear hooves sit higher in the painted pose than the front pair. Keep their
         // contact tied to the silhouette, fade it on airborne strides and skip charge trails.
-        if ((Card.Id == 1005 || Card.Id == 1006) && Frame.Track < 3 && !Card.Flying)
+        const bool GroundContact = Card.Id == 2007 || ((Card.Id == 1005 || Card.Id == 1006) && Frame.Track < 3);
+        if (!Platform && GroundContact && Jump >= 1 && !Card.Flying && (!Departing || GroundFade > 0) &&
+            !(Gallop && Frame.Index == FMarchPose::GatheredPose))
         {
             const FVector Base = P + Up * BaseOffset.Y + Right * BaseOffset.X;
             const float Contact = 1.f - FMath::SmoothStep(0.f, 2.f * ArtScale, float(BaseOffset.Y));
             DrawSpriteContact(Echo[Rect.Page], Rect, Base, Eye, Up, Pad.Z, W, H,
-                              FMath::Min(H, 9.f * ArtScale), Footprint.X, Contact, Flip);
+                              FMath::Min(H, 9.f * ArtScale), Footprint.X, Contact * GroundFade, Flip, HoofShift, ArtScale);
         }
-        const auto Head = Cast(P, W, H, Rect, BodyTint, Flip, BaseOffset, Floor, Hit.Flash());
-        const auto StatusHead = RiderTop > 0 ? P + Up * (RiderTop + Lift) : Head;
+        const FVector BodyBase = P + Up * BaseOffset.Y + Right * BaseOffset.X;
+        const FVector Head = BodyBase + Up * H;
+        if (Gate)
+        {
+            const FLinearColor Light = Gate->White ? FLinearColor(.64f, .86f, 1) : FLinearColor(.42f, .47f, 1);
+            if (GateAge < 350)
+            {
+                // The silhouette accelerates toward the center along a shallow arc. Keep the
+                // body upright and taper the trailing light into a few fine strands.
+                const auto Start = Gate->Next < 0 ? Centers[Gate->From] :
+                    FMath::Lerp(Centers[Gate->From], Centers[Gate->Next], float(Gate->Progress));
+                const auto From = Start + FMarchPose::StandingOffset(U.Side, Gate->FromSlot) +
+                    Right * Center.X + Up * Center.Y;
+                PullIntoGate(Rect, From, GateCenter(*Gate, false), FVector2D(W, H), Size, Flip, U.Serial,
+                             GateAge, Gate->White, FMath::Max(Start.Z, Centers[Gate->Gate].Z));
+            }
+            if (Jumping)
+                BodyTint = FMath::Lerp(Light, BodyTint, FMath::SmoothStep(0.f, .54f, Jump));
+            const int32 LandAge = GateAge - HomeGate::JumpStart - HomeGate::FlightMs;
+            if (LandAge >= 0 && LandAge < HomeGate::LandingMs && !Card.Flying)
+            {
+                const float T = float(LandAge) / HomeGate::LandingMs;
+                for (int32 J = 0; J < (bReducedFX ? 5 : 10); ++J)
+                {
+                    const float Angle = J * 2.4f + U.Serial;
+                    const FVector Ray = Right * FMath::Cos(Angle) + Up * (.26 * FMath::Sin(Angle));
+                    const FVector At = GroundFoot + (Ray * (10 + 24 * T) + Up * (16 * T * (1 - T))) * Size;
+                    Sparks.Disc(At - Look * 4, Ray * (5 * Size), Up * (1.8 * Size),
+                                Light.CopyWithNewOpacity(.76f * (1 - T)), FLinearColor::Transparent, 8);
+                }
+            }
+        }
+        if (BlinkAge >= 0 && BlinkAge < FOniPaint::EndMs)
+        {
+            const auto& From = Pose.BlinkFrom;
+            const float Sign = FMath::IsNearlyEqual(P.Y, From.Y) ? Direction : P.Y > From.Y ? 1.f : -1.f;
+            if (BlinkAge < FOniPaint::TakeoffMs)
+            {
+                const double K = Clearance(From, From.Z + 13);
+                const auto Start = From + (Eye - From) * (1 - K) - Look * 2;
+                const auto Scale = ArtScale * K;
+                // Echo the original guard at the departure point until it dissolves into fire.
+                const float Ghost = 1 - FMath::SmoothStep(0.f, 130.f, float(BlinkAge));
+                if (Ghost > 0)
+                {
+                    const auto& Rest = Art.FindChecked(Key(Card, 0, 0));
+                    const auto Shift = Rest.Offset.Get(Card.Origin(0));
+                    const auto Height = Up * (Rest.Size.Y * Scale / Rest.Density);
+                    const auto Base = Start + (Right * (Sign * Shift.X) + Up * (Pivot + Shift.Y)) * Scale - Height * .5;
+                    Echo[Rest.Page].Plate(Base, Right * (Rest.Size.X * Scale / Rest.Density), Height, Rest,
+                        FLinearColor(.74, .32, 1, Ghost), Sign < 0, FLinearColor(.28, .04, .6, Ghost));
+                }
+                FOniPaint{BladeInk, BladeGlow, Right * (Sign * Scale), Up * Scale, bReducedFX}
+                    .Depart(Start - Look, BlinkAge);
+            }
+            if (BlinkAge >= FOniPaint::ArrivalMs)
+            {
+                const double K = Clearance(BodyBase, Floor + 8);
+                FOniPaint{BladeInk, BladeGlow, Right * (Sign * ArtScale * K), Up * (ArtScale * K), bReducedFX}
+                    .Arrive(P + (Eye - P) * (1 - K) - Look * 3, BlinkAge);
+            }
+            BodyTint = FMath::Lerp(FLinearColor(.43, .08, 1, 0), BodyTint, Visibility);
+        }
+        if ((Well || Grave) && Rise < 1.f)
+        {
+            // Reveal original sprite rows above the rim without squashing the body.
+            if (Rise > 0 && Visibility > 0)
+            {
+                const auto Crop = Rect.Part(0, 0, Rect.Size.X, FMath::Max(1., Rect.Size.Y * Rise));
+                const auto ExitTint = Grave ? Grave->Tint() : FLinearColor(.67f, .18f, 1.f, .74f);
+                const auto RiseTint = FMath::Lerp(ExitTint, BodyTint, Grave ? .68f + .32f * Rise : Rise);
+                const FVector Base = P + Right * BaseOffset.X + Up * (BaseOffset.Y * Rise);
+                const auto Lower = Grave ? FMath::Lerp(ExitTint, BodyTint * .85f, Rise).CopyWithNewOpacity(1.f)
+                                         : FMath::Lerp(FLinearColor(.59f, .075f, 1.f, .15f), BodyTint, Rise);
+                // Depth-test the emerging body in front of the flames and fog just like the walking pose.
+                auto& Layer = Grave ? (UnitCore[Rect.Page] ? Troops : Planes) : Echo;
+                Layer[Rect.Page].Plate(Base, Right * W, Up * (H * Rise), Crop, RiseTint, Flip, Lower);
+                if (Grave)
+                {
+                    const float Pulse = FMath::Sin(PI * Rise);
+                    Sparks.Disc(P - Look * 3, Right * (46 * Grave->Pixel), Up * (8 * Grave->Pixel),
+                                ExitTint.CopyWithNewOpacity(.48f * Pulse), ExitTint.CopyWithNewOpacity(0), 12);
+                }
+            }
+        }
+        else if (U.Raised() && RaiseAge < FDeathKnightPaint::RiseMs)
+        {
+            // Reveal from the helmet down at the seal. Keep pixel density and any weapon motion intact.
+            const float FractionUp = FMath::SmoothStep(0.f, float(FDeathKnightPaint::RiseMs), float(RaiseAge));
+            if (FractionUp > 0)
+            {
+                const auto Visible = Rect.Part(0, 0, Rect.Size.X, FMath::Max(1., Rect.Size.Y * FractionUp));
+                const auto Base = P + Right * BaseOffset.X + Up * (BaseOffset.Y * FractionUp);
+                const double K = Clearance(Base, Floor);
+                auto& Layer = BodyTint.A < 1 ? Echo : UnitCore[Rect.Page] ? Troops : Planes;
+                Layer[Rect.Page].Plate(Base + (Eye - Base) * (1 - K), Right * (W * K), Up * (H * FractionUp * K),
+                    Visible, BodyTint, Flip, (BodyTint * .85f).CopyWithNewOpacity(BodyTint.A));
+            }
+        }
+        else if (Reveal >= 1 && Visibility > 0)
+        {
+            // A thrust overlaps the opposite slot at identical depth. Separate the masked
+            // planes, including two facing pikes, so transparent pixels don't black out a shield.
+            const double ThrustDepth = Card.Id == 1002 && Strike ? (Flip ? .9 : .6) : 0.;
+            Cast(P - Look * ThrustDepth, W, H, Rect, BodyTint, Flip, BaseOffset, Floor,
+                 Hit.Flash() * (1 - SoulFlash), false, HoofShift);
+        }
+        else if (Reveal > 0 && Visibility > 0)
+        {
+            const double K = Clearance(BodyBase, Floor);
+            FZombieTurn::Emerge(Echo[Rect.Page], Outlines[Rect.Page], Rect,
+                BodyBase + (Eye - BodyBase) * (1 - K) - Look, Right * (W * K), Up * (H * K), Flip, BodyTint, Reveal);
+        }
+        const auto StatusHead = Grave ? P + (Head - P) * Rise : RiderTop > 0 ? P + Up * (RiderTop + Lift) : Head;
         Units.Add({{P, Head, I, Hit.Pending}, &Rect, PixelScale, Flip, StatusHead, Footprint});
+        const bool SteelSwing = Frame.Strike && Card.Dir == TEXT("oni_samurai");
+        const bool Enchanted = Frame.Strike && Card.SteelOffset.IsSet() ? U.Oni.EnchantedSwing : U.Oni.BladeActive(G.Tick);
+        if ((Enchanted || SteelSwing) && Reveal >= 1 && Rise >= 1 && Visibility > .5f)
+        {
+            const double K = Clearance(BodyBase, Floor);
+            const auto Corner = Head - Right * (Direction * W * .5);
+            const auto BladeCorner = Corner + (Eye - Corner) * (1 - K) - Look * 2;
+            const FOniPaint Flames{BladeInk, BladeGlow, Right * (Direction * ArtScale * K), Up * (ArtScale * K), bReducedFX};
+            Flames.Blade(BladeCorner, Rect.Density, Card, Frame, U, Enchanted, ClockMs, AgeMs);
+            if (Frame.Strike && U.Oni.Cleaved)
+            {
+                const FVector Foot = P + Right * (Recoil * Size);
+                const double SweepScale = SweepDepth(Foot, U.Cell, K);
+                const double Radius = ArtScale * SweepScale;
+                FOniPaint{BladeInk, BladeGlow, Right * (Direction * Radius), Up * Radius, bReducedFX}
+                    .Cleave(Foot + (Eye - Foot) * (1 - SweepScale) - Look * 3, AgeMs - Card.ImpactMs);
+            }
+        }
+        if (Splitting || U.Oni.Stacks(G.Tick) || FireAge >= 0)
+        {
+            const double K = Clearance(BodyBase, Floor + 9);
+            const FVector Anchor = P + Up * Lift;
+            const FVector Feet = Anchor + (Eye - Anchor) * (1 - K) - Look * 4;
+            const double S = K * ArtScale;
+            const FOniPaint FX{BladeInk, BladeGlow, Right * (S * TwinSide), Up * S, bReducedFX};
+            if (Splitting)
+                FX.Split(Feet, SplitAge, U.Oni.Clone());
+            if (FireAge >= 0)
+            {
+                if (const auto* Fire = Art.Find(FOniPaint::FireSheet))
+                    FX.Fire(Feet, FireAge, FireStacks, U.Serial, Echo[Fire->Page], *Fire);
+                const float A = (Frozen ? .48f : 1.f) * (.08f + .28f * FireFlash);
+                Outlines[Rect.Page].Plate(BodyBase + (Eye - BodyBase) * (1 - K) - Look * 1.5,
+                    Right * (W * K), Up * (H * K), Rect, FLinearColor(.42, .018, .9, A * .57), Flip,
+                    FLinearColor(.62, .028, 1, A * 1.24));
+            }
+            if (U.Oni.Stacks(G.Tick))
+            {
+                const int32 Left = U.Oni.MaskUntil * BattleTime::Ms - NowMs;
+                const int32 Age = Card.Oni.MaskDuration * BattleTime::Ms - Left;
+                // The large flame envelope belongs behind the masked body. Sparks and the
+                // brief manifestation stay in front, below the small persistent status badge.
+                const double Rear = Clearance(BodyBase, Floor);
+                const double Radius = ArtScale * Rear;
+                const auto Back = Anchor + (Eye - Anchor) * (1 - Rear) + Look * 3;
+                FOniPaint{BladeInk, BladeGlow, Right * Radius, Up * Radius, bReducedFX}.Aura(Back, Age, Left);
+                // Tools/oni_aura.cjs bakes 36 consecutive samples of advected gas. Keep the
+                // foot fixed while the column ignites and cools, including during movement.
+                if (const auto* Gas = Art.Find(OniAuraSheet))
+                {
+                    const int32 Index = FMath::Max(0, Age) % FOniPaint::AuraPeriodMs * 36 / FOniPaint::AuraPeriodMs;
+                    const auto Plume = Gas->Part(Index % 9 * 224, Index / 9 * 256, 224, 256);
+                    const float Start = FMath::SmoothStep(0.f, 325.f, float(Age));
+                    const float Alpha = Start * FMath::SmoothStep(0.f, 285.f, float(Left));
+                    const auto Height = Up * (Radius * (60 + Start * 37));
+                    Echo[Gas->Page].Plate(Back - Up * (Radius * 7), Right * (Radius * 105), Height,
+                                          Plume, FLinearColor(1,1,1,Alpha), Flip);
+                }
+                // Use the current sprite's alpha for both a luminous outline and a rising
+                // highlight. The rear copies are depth-tested out by the opaque armor.
+                auto& Light = Outlines[Rect.Page];
+                const FVector Base = BodyBase + (Eye - BodyBase) * (1 - Rear);
+                const FVector Wide = Right * (W * Rear), Tall = Up * (H * Rear);
+                const float T = (Age % FOniPaint::AuraPeriodMs) / float(FOniPaint::AuraPeriodMs);
+                const float Flux = .5f + .5f * FMath::Cos(4 * PI * T);
+                const float Shine = FMath::SmoothStep(0.f, 280.f, float(Age)) *
+                                    FMath::SmoothStep(0.f, 230.f, float(Left));
+                const int32 Edges = bReducedFX ? 4 : 8;
+                for (int32 J = 0; J < Edges; ++J)
+                {
+                    const float Angle = J * 2 * PI / Edges;
+                    const auto OffsetRay = Right * FMath::Cos(Angle) + Up * FMath::Sin(Angle);
+                    Light.Plate(Base + Look * 1.4 + OffsetRay * (Radius * (.75 + Flux * .45)), Wide, Tall, Rect,
+                                FLinearColor(.83, .21, 1, Shine * .245f), Flip);
+                }
+                Light.Plate(Base - Look * 1.6, Wide, Tall, Rect,
+                            FLinearColor(.42, .045, 1, Shine * (.085f + .085f * Flux)), Flip,
+                            FLinearColor(.61, .055, 1, Shine * (.11f + .105f * Flux)));
+                // Clip the band in texture space, preserving the blade, face and empty pixels.
+                const float Band = T * 1.6f - .3f;
+                for (int32 J : {-1, 1})
+                {
+                    const double Low = FMath::Clamp(Band + FMath::Min(J, 0) * .3, 0., 1.);
+                    const double High = FMath::Clamp(Band + FMath::Max(J, 0) * .3, 0., 1.);
+                    if ((High - Low) * Rect.Size.Y < 1)
+                        continue;
+                    const auto Part = Rect.Part(0, (1 - High) * Rect.Size.Y, Rect.Size.X, (High - Low) * Rect.Size.Y);
+                    auto Tint = [&](double V) { return FLinearColor(.85, .24, 1,
+                        Shine * .17f * FMath::Max(0., 1 - FMath::Abs(V - Band) / .3)); };
+                    Light.Plate(Base + Tall * Low - Look * 1.8, Wide, Tall * (High - Low), Part, Tint(High), Flip, Tint(Low));
+                }
+                Units.Last().StatusHead += Up * (22 * S * FMath::SmoothStep(230.f, 620.f, float(Age)) *
+                                                FMath::SmoothStep(0.f, 280.f, float(Left)));
+                if (const auto* Badge = G.Buffs.Find(112))
+                    if (const auto* Face = Art.Find(Badge->Sprite))
+                        FX.Mask(Feet, Age, Left, Echo[Face->Page], *Face);
+            }
+        }
+        const bool DeathWard = U.Invincible(G.Tick) && G.Tick < U.DeathWardUntil;
+        const auto Fear = Auras.FearOn(U, G.Tick);
+        if (Fear.Active(G.Tick) || U.Raised() ||
+            (Card.Knight.Enabled() && (Frame.Track >= 3 || !U.Knight.Pacts.IsEmpty())))
+        {
+            const double K = Clearance(P - Up * (Size * 16), Floor);
+            const FVector Base = P + (Eye - P) * (1 - K) - Look * 6;
+            const FDeathKnightPaint FX{Accents, Sparks, Right * (Size * K), Up * (Size * K), bReducedFX};
+            if (U.Raised())
+            {
+                const double Rear = Clearance(BodyBase, Floor);
+                const auto Anchor = P + Up * Lift + Right * (Recoil * Size);
+                const auto Front = Anchor + (Eye - Anchor) * (1 - K) - Look * 5;
+                const auto Behind = Anchor + (Eye - Anchor) * (1 - Rear) + Look * 3;
+                const auto Ground = BodyBase + (Eye - BodyBase) * (1 - Rear) + Look * 1.4;
+                // Trace the real, mirrored silhouette, keeping the centre of the pose opaque.
+                const float Power = FMath::SmoothStep(360.f, 540.f, float(RaiseAge)) *
+                    (.39f + .13f * FMath::Cos(RaiseAge * .007f));
+                // Additive silhouette copies require an opaque body in front of them.
+                const int32 Edges = BodyTint.A >= 1 && RaiseAge >= FDeathKnightPaint::RiseMs ? 4 : 0;
+                for (int32 J = 0; J < Edges; ++J)
+                {
+                    const float Angle = J * HALF_PI;
+                    const FVector OffsetRay = Right * FMath::Cos(Angle) + Up * FMath::Sin(Angle);
+                    Outlines[Rect.Page].Plate(Ground + OffsetRay * (1.65 * Size * Rear),
+                        Right * (W * Rear), Up * (H * Rear), Rect, FLinearColor(.97f,.004f,.008f,Power), Flip);
+                }
+                if (KnightMist)
+                    FX.Shroud(Front, Behind, RaiseAge, FadeMs, U.Serial,
+                        DeathWard ? U.DeathWardUntil * BattleTime::Ms - NowMs : 0, Echo[KnightMist->Page], *KnightMist);
+                FX.Rise(Base, FadeMs <= 650 ? 950 - FadeMs : RaiseAge, FadeMs <= 650);
+                if (DeathWard)
+                    Units.Last().StatusHead += Up * FMath::Max(0., 88. * Size + Lift - (StatusHead - P).Dot(Up));
+            }
+            if (Card.Knight.Enabled() && Frame.Track >= 3 && U.CastingUntil > 0 && !Frozen)
+            {
+                const int32 Release = U.CastingUntil - Card.Knight.CastTicks + Card.Knight.ReleaseTicks;
+                FX.Blade(Base + (Right * Center.X + Up * Center.Y) * K, Right * (Direction * W * K),
+                    Up * (H * K), Card.Dir == TEXT("death_knight_v2"), Frame.Index, U.SkillSlot == Card.Knight.Pact,
+                    Release * BattleTime::Ms - NowMs);
+            }
+            if (!U.Knight.Pacts.IsEmpty())
+                FX.Pact(Base, NowMs, U.Knight.Pacts.Num());
+            if (Fear.Active(G.Tick))
+            {
+                const int32 Age = NowMs - Fear.StartMs;
+                const int32 MissAge = Fear.MissedAt < 0 ? INDEX_NONE : NowMs - Fear.MissedAt * BattleTime::Ms;
+                if (KnightMist && FearSkull && Fear.StartMs >= 0 && Age < FFearBurst::LifetimeMs)
+                {
+                    // The foot already includes marching and melee approach. Use the body pivot,
+                    // not the top of an attack frame, so a long weapon cannot pull the skull away.
+                    const FVector Body = Base + (Right * (Recoil * Size) + Up * (BodyHeight + 6 * Size)) * K;
+                    FX.FearMask(Body, Age, MissAge, Echo[KnightMist->Page], *KnightMist, Echo[FearSkull->Page], *FearSkull);
+                }
+                else
+                    FX.Fear(Base + (StatusHead - P) * K, NowMs, Fear.FromAura() ? MAX_int32 : Fear.Until * BattleTime::Ms - NowMs, MissAge);
+                Units.Last().StatusHead += Up * (24 * Size);
+            }
+        }
+        if (Card.Necromancer.Enabled() || (SummonAge >= 0 && SummonAge < 900) || U.Curse.Active(G.Tick))
+        {
+            const double K = Clearance(P - Up * (Size * 15), Floor);
+            const auto Anchor = P + (Eye - P) * (1 - K) - Look * 5;
+            const FNecromancerPaint Souls{Accents, Sparks, Right * (Size * K), Up * (Size * K), bReducedFX};
+            if (Card.Necromancer.Enabled())
+            {
+                Souls.Passives(Anchor, U.Stars(G.Cards[U.Card]), NowMs - U.AI.Born * BattleTime::Ms);
+                const int32 CellIndex = U.Necromancer.Cell;
+                const bool Lord = Card.Necromancer.Promoted && Frame.Track >= 3;
+                const auto CastOrigin = Anchor + Souls.X * Recoil;
+                const int32 CastAge = NowMs - (U.CastingUntil - FNecromancerRules::CastTicks) * BattleTime::Ms;
+                TOptional<FVector> SpellDestination;
+                if (CellIndex >= 0 && !Frozen)
+                {
+                    FVector Target = Centers[CellIndex] + Up * 18;
+                    if (U.SkillSlot == FNecromancerRules::Raise)
+                    {
+                        for (const auto& F : G.Fallen)
+                            if (F.ReservedBy == U.Serial)
+                            {
+                                const auto* Remains = Pictures.Find(F.Serial);
+                                Target = (Remains ? Remains->Foot : Centers[CellIndex] + FMarchPose::StandingOffset(F.Side, F.Slot)) + Up * 14;
+                                break;
+                            }
+                    }
+                    else if (U.SkillSlot == FNecromancerRules::Curse)
+                        Target += FVector(0, U.Side ? -27 : 27, 12);
+                    SpellDestination = Target - Look * 5;
+                }
+                if (Lord && U.CastingUntil && !Frozen)
+                    Souls.LordCast(CastOrigin, Flip, Frame.Index, U.SkillSlot, CastAge, SpellDestination);
+                else if (SpellDestination.IsSet())
+                {
+                    // Follow the skull during the lift, then hold it above the hood through release.
+                    static const FVector2D Staff[] = {{-25,51}, {-25,51}, {-22,51}, {-21,54},
+                        {-18,58}, {-16,62}, {-15,65}, {-14,67}};
+                    const auto Tip = Frame.Track >= 3 ? Staff[FMath::Clamp(Frame.Index, 0, 7)] : FVector2D(-20,52);
+                    const auto SkullTip = CastOrigin + Souls.Y * Tip.Y + Souls.X * (Direction * Tip.X);
+                    const auto Palm = Frame.Track >= 3 ? CastOrigin + Souls.Y * 38 + Souls.X * (Direction * 22) : SkullTip;
+                    Souls.Channel(SkullTip, Palm, SpellDestination.GetValue(), U.SkillSlot, CastAge);
+                }
+            }
+            if (SummonAge >= 0)
+                Souls.Summon(Anchor, SummonAge, Card.Id == 2002);
+            if (U.Curse.Active(G.Tick))
+                Souls.Curse(Anchor + Up * BodyHeight - Right * (Direction * 23 * Size),
+                            NowMs - U.Curse.Start * BattleTime::Ms, U.Curse.Until * BattleTime::Ms - NowMs);
+        }
+        if (Infection.Strength > 0)
+        {
+            const FVector Base = Head - Up * H;
+            const double K = Clearance(Base, Floor);
+            const FVector Anchor = P + Up * Lift + Right * (Recoil * Size);
+            Infection.Wash(Outlines[Rect.Page], Rect, Base + (Eye - Base) * (1 - K) - Look * 1.2,
+                           Right * (W * K), Up * (H * K), Flip, Frozen);
+            Infection.Draw(Accents, Sparks, Anchor + (Eye - Anchor) * (1 - K) - Look * 4,
+                           Right * (Size * K), Up * (Size * K), U.Serial, bReducedFX);
+        }
         if (Frost.Chill > 0)
         {
             const auto Base = Head - Up * H;
@@ -2246,7 +3770,15 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                 FFrostPaint{Accents, Right * K, Up * K}.Freeze(Front, Rear, Frost, U.Serial, Time);
             }
         }
-        if (Burning || Poisoned)
+        if (SoulFlash > 0 && Reveal >= 1)
+        {
+            // Use the current frame's alpha so the flash follows the pose and leaves the HUD untouched.
+            const double K = Clearance(BodyBase, Floor);
+            Outlines[Rect.Page].Plate(BodyBase + (Eye - BodyBase) * (1 - K) - Look * 1.4,
+                Right * (W * K), Up * (H * K), Rect, FLinearColor(.41f, .105f, 1.f, SoulFlash * .66f), Flip,
+                FLinearColor(.24f, .032f, .95f, SoulFlash * .53f));
+        }
+        if (!MortarBurn && (Burning || Poisoned))
         {
             // Burn wins the body effect when both are active. The two timers and icons stay independent.
             const double Scale = Clearance(Head - Up * H, Floor);
@@ -2256,40 +3788,48 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         }
         // Detach at the last frozen foot. A fast unit can already be in the next cell when the chips fade.
         if (const auto* Last = Pictures.Find(U.Serial); Last && Last->Frozen && !Frozen)
-            IceShatters.Add({Last->Foot, Last->Floor, Last->BodyHeight - Pivot * Last->Size, Last->Size, U.Frost.Until * 100});
-        Pictures.Add(U.Serial, FUnitPicture{Rect, P, Center, Floor, BodyHeight, Size, PixelScale, Flip, G.Tick, Frozen});
+            IceShatters.Add({Last->Foot, Last->Floor, Last->BodyHeight - Pivot * Last->Size, Last->Size, U.Frost.Until * BattleTime::Ms});
+        auto& CurrentPicture = Pictures.Add(U.Serial, FUnitPicture{Rect, P, Center, Floor, BodyHeight, Size, PixelScale, Flip, G.Tick, Frozen});
+        if (U.Oni.Clone())
+            CurrentPicture.DissolveAtMs = U.Oni.CloneUntil * BattleTime::Ms;
+        else if (U.Side == NeutralSide && U.ExpiresAt >= 0)
+        {
+            CurrentPicture.DissolveAtMs = U.ExpiresAt * BattleTime::Ms;
+            CurrentPicture.NeutralDissolve = true;
+        }
         if (U.Fireball.Cell != INDEX_NONE && Frame.Track >= 3 && Card.Fireball.Staff.IsValidIndex(Frame.Index))
         {
-            const int32 Age = NowMs - U.Fireball.Start * 100, Windup = Card.Fireball.ReleaseTicks * 100;
+            const int32 Age = NowMs - U.Fireball.Start * BattleTime::Ms, Windup = Card.Fireball.ReleaseTicks * BattleTime::Ms;
             if (Age >= 0 && Age < Windup && !Frozen)
             {
                 const auto Socket = Card.Fireball.Staff[Frame.Index];
                 const FVector Tip = P + (Right * (Direction * Socket.X + Recoil) + Up * Socket.Y) * Size;
                 const double K = Clearance(Head - Up * H, Floor);
                 const FVector Staff = Tip + (Eye - Tip) * (1 - K) - Look * 4;
-                FFireballPaint{Accents, Sparks, Right * (Size * K), Up * (Size * K), Mobile}.Charge(Staff, float(Age) / Windup);
+                FFireballPaint{Accents, Sparks, Right * (Size * K), Up * (Size * K), bReducedFX}.Charge(Staff, float(Age) / Windup);
             }
         }
-        if (U.Invincible(G.Tick) || Card.Angel.Enabled())
+        if (U.Shielded(G.Tick) || Card.Angel.Enabled())
         {
             const double K = Clearance(Head - Up * H, Floor);
             const FVector Foot = P + Up * Lift;
             const FVector Anchor = Foot + (Eye - Foot) * (1 - K) - Look * 4;
             const float Scale = Size * K;
-            if (U.Invincible(G.Tick))
+            if (U.Shielded(G.Tick) && !DeathWard)
             {
                 const float Shell = Scale * (Card.Id == 2007 ? 1.3f : 1.f);
-                Angels.Shield(Anchor, Shell, U.ShieldUntil * 100 - NowMs);
+                const FVector Ground = P + (Eye - P) * (1 - K);
+                Angels.Shield(Ground, Eye, Shell, Lift * K, U.ShieldUntil * BattleTime::Ms - NowMs);
                 Units.Last().StatusHead += Up * FMath::Max(0., 92. * Shell + Lift - (StatusHead - P).Dot(Up));
             }
-            const int32 BornAge = NowMs - U.AI.Born * 100;
-            if (Card.Angel.Enabled() && G.Cards[U.Card].BattleStars(U.Side, U.Form) >= 2 &&
+            const int32 BornAge = NowMs - U.AI.Born * BattleTime::Ms;
+            if (Card.Angel.Enabled() && U.Stars(G.Cards[U.Card]) >= 2 &&
                 U.AI.Born >= 0 && BornAge >= 0 && BornAge < 700)
                 Angels.Vitality(Anchor, Scale, BornAge / 700.f);
             if (U.Angel.Slot && !Frozen)
             {
-                const int32 Windup = Card.Angel.ReleaseTicks * 100;
-                const int32 Age = NowMs - U.Angel.Start * 100;
+                const int32 Windup = Card.Angel.ReleaseTicks * BattleTime::Ms;
+                const int32 Age = NowMs - U.Angel.Start * BattleTime::Ms;
                 if (U.Angel.Slot != FAngelSpell::Sword)
                     Angels.Charge(Anchor, Scale, float(Age) / Windup);
                 if (Age < Windup && (U.Angel.Slot == FAngelSpell::Revive || U.Angel.Slot == FAngelSpell::Mass))
@@ -2297,11 +3837,13 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             }
             if (Card.Dir == TEXT("angel_v2") &&
                 (Frame.Strike || U.Angel.Sword(G.Tick) || (!Frozen && U.Angel.Slot == FAngelSpell::Sword)))
-                Angels.Sword(Anchor + Right * (Recoil * Scale), Scale, Card, Frame, Flip, U.Angel, AgeMs);
+                Angels.Sword(Anchor + Right * (Recoil * Scale), P + Right * (Recoil * Size), Eye,
+                             Scale, Card, Frame, Flip, U.Angel, AgeMs);
         }
-        const int32 HealAge = NowMs - U.HealedAt * 100;
-        const bool Healing = U.HealedAt >= 0 && HealAge >= 0 && HealAge < FMonkPaint::HealMs;
-        const float WardFraction = U.Ward.Fraction(G.Tick);
+        const int32 HealAge = NowMs - U.HealEffectAt * BattleTime::Ms;
+        const bool StonePulse = U.StoneStart >= 0 && U.HealEffectAt >= U.StoneStart && U.HealEffectAt < U.StoneUntil;
+        const bool Healing = !StonePulse && U.HealEffectAt >= 0 && HealAge >= 0 && HealAge < FMonkPaint::HealMs;
+        const float WardFraction = float(U.WardFraction(G.Tick));
         if (WardFraction > 0 || Healing)
         {
             const double Scale = Clearance(Head - Up * H, Floor);
@@ -2317,38 +3859,32 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             if (Healing)
                 PaintFx.Heal(Anchor, float(HealAge) / FMonkPaint::HealMs);
         }
-        if (Hit.Event && !Hit.Event->Blizzard && Hit.Event->MageHit == EMageHit::None && !Hit.Event->Blast && !Hit.Event->PierceShot &&
+        if (Hit.Event && !Hit.Event->Tower && Hit.Event->Projectile != EAttackProjectile::GhostFire &&
+            Hit.Event->Projectile != EAttackProjectile::SoulBolt &&
+            !Hit.Event->Blizzard && Hit.Event->MageHit == EMageHit::None && !Hit.Event->Blast && !Hit.Event->PierceShot &&
             Hit.Event->Projectile != EAttackProjectile::HolyBolt && Hit.Event->Projectile != EAttackProjectile::MageOrb &&
             Hit.AgeMs < FHitVisual::DurationMs && Bursts < FHitVisual::Limit)
         {
             const auto Contact = P + Up * BodyHeight - Right * (Away * 5 * Size);
             const double Scale = Clearance(Head - Up * H, Floor);
             const bool Heavy = Hit.Event->Amount >= G.MaxHP(U) * .2f && !Hit.Critical;
-            DrawImpact(Echo[HitSheet.Page], Accents, HitSheet, Contact + (Eye - Contact) * (1 - Scale) - Look * 4,
-                       Up, Hit, Away, Size * Scale * (Heavy ? 1.15f : 1.f));
+            const auto HitPoint = Contact + (Eye - Contact) * (1 - Scale) - Look * 4;
+            if (Hit.Event->EnchantedBlade)
+            {
+                const double K = Size * Scale * (Hit.Critical ? 1.25 : .94);
+                FOniPaint{Accents, Sparks, Right * K, Up * K, bReducedFX}.Burst(HitPoint, Hit.AgeMs, false);
+            }
+            else
+                DrawImpact(Echo[HitSheet.Page], Accents, HitSheet, HitPoint,
+                           Up, Hit, Away, Size * Scale * (Heavy ? 1.15f : 1.f));
             ++Bursts;
         }
-        if (!Frozen && Motion && AgeMs >= Motion->ImpactMs && AgeMs < Motion->ImpactMs + 260)
+        if (Motion && Strike && !Frozen && AgeMs >= Motion->ImpactMs && AgeMs < Motion->ImpactMs + FZombieSlam::DurationMs)
         {
-            // Visual contact only. The simulation owns damage and attack cooldowns.
-            const float T = (AgeMs - Motion->ImpactMs) / 260.f;
-            const FVector GroundContact = P + Right * ((Pose.AttackMirrored ? -74.f : 74.f) * Size) + FVector(0, 0, 3);
-            const FVector Contact = GroundContact + (Eye - GroundContact) * (1. - Clearance(GroundContact, Floor + 1));
-            const float Radius = (13.f + 30.f * T) * Size;
-            const FLinearColor Sand(.94f, .57f, .22f, .8f * (1.f - T));
-            for (int32 J = 0; J < 16; ++J)
-            {
-                const float A = J * PI / 8;
-                const FVector D = Right * FMath::Cos(A) + FVector::ForwardVector * (.42f * FMath::Sin(A));
-                Sparks.Disc(Contact + D * Radius, Right * (Radius * .24), Up * (2.6f - T),
-                            Sand, FLinearColor::Transparent, 6);
-            }
-            for (int32 J = 0; J < 8; ++J)
-            {
-                const float Rise = 4 * T * (1 - T) * (9 + 3 * J);
-                const auto Spot = Contact + Right * ((J % 2 ? -1 : 1) * (9 + T * (14 + 3 * J))) + Up * Rise;
-                Sparks.Disc(Spot, Right * 2, Up * 3, Sand, FLinearColor::Transparent, 6);
-            }
+            const auto Foot = P + Right * (Recoil * Size);
+            const double K = Clearance(Foot, Floor + 4 * ArtScale);
+            FZombieSlam::Draw(Accents, Sparks, Foot + (Eye - Foot) * (1 - K),
+                              Right * (Direction * ArtScale * K), Up * (ArtScale * K), AgeMs - Motion->ImpactMs);
         }
         if (!Mobile && Cell.Terrain == 102)
         {
@@ -2356,6 +3892,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                                   FLinearColor(.36, .72, 1, .32), Flip);
         }
     }
+    UnitAudio.EndFrame();
     IceShatters.RemoveAll([NowMs](const FIceShatter& S) { return NowMs - S.StartMs >= FIceShatter::DurationMs; });
     for (const auto& S : IceShatters)
     {
@@ -2366,10 +3903,76 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         FFrostPaint{Accents, Right * K, Up * K}.Shatter(Anchor + (Eye - Anchor) * (1 - Scale) - Look * 3,
                                                        NowMs - S.StartMs, Seed);
     }
+    // Follow the actual remains. A revival or replacement removes its own marker immediately.
+    const auto& Grave = Art.FindChecked(UnitGrave);
+    for (const auto& F : G.Fallen)
+    {
+        const auto V = FGraveVisual::Sample(F, NowMs);
+        if (V.Remaining <= 0)
+            continue;
+        auto* Last = Pictures.Find(F.Serial);
+        if (Last)
+            Last->RetainTick = G.Tick;
+        if (V.Opacity <= 0)
+            continue;
+        const FVector Foot = Last ? Last->Foot : Centers[F.Cell] + FMarchPose::StandingOffset(F.Side, F.Slot);
+        const FVector2D Pixel = ProjectAt(Foot);
+        const double Margin = 42 * ScaleAt(Foot);
+        if (Pixel.X < -Margin || Pixel.Y < -Margin || Pixel.X > ScreenSize.X + Margin || Pixel.Y > ScreenSize.Y + Margin)
+            continue;
+        // Keep the stone behind troops crossing the same foot. Only lift the timer clear of the floor.
+        Echo[Grave.Page].Plate(Foot + Look * 1.5 - Up, Right * 42, Up * 42, Grave, FLinearColor(1, 1, 1, V.Opacity));
+        const FVector Dial = Foot - Up * 4;
+        const double K = Clearance(Dial, (Last ? Last->Floor : Foot.Z) + 5);
+        DrawGraveTimer(Accents, V, Dial + (Eye - Dial) * (1 - K), Right * K, Up * K);
+    }
+    // Both exits dissolve the intact last frame at its last rendered foot, even mid-stride.
+    // A kill waits for the weapon contact. A timeout never enters the combat death queue.
+    auto Dissolve = [&](const FUnitPicture& Last, int32 Age, int32 Serial)
+    {
+        if (Age >= FUnitDeath::DurationMs)
+            return;
+        const FVector Center = Last.Foot + Up * Last.Offset.Y + Right * Last.Offset.X;
+        const double K = Clearance(Last.Foot, Last.Floor + 6);
+        const bool Neutral = Last.NeutralDissolve;
+        const float Fade = FMath::SmoothStep(0.f, Neutral ? 410.f : 165.f, float(Age));
+        if (Fade < 1)
+        {
+            const auto Tint = Neutral ? FMath::Lerp(FLinearColor::White, FLinearColor(.04, .91, 1, 0), Fade)
+                : FMath::Lerp(FLinearColor(1, 1, 1, .75f), FLinearColor(.37, .06, .65, 0), Fade);
+            Stamp(Echo[Last.Frame.Page], Last.Frame, Center + (Eye - Center) * (1 - K), Up,
+                  Last.Frame.Size * (Last.PixelScale * K), 0, Tint, Last.Mirrored);
+        }
+        if (Age < 0)
+            return;
+        const auto& Sheet = Art.FindChecked(CloneSmoke);
+        const int32 Frame = Age * 20 / FUnitDeath::DurationMs;
+        const auto Puff = Sheet.Part(Frame % 5 * 192, Frame / 5 * 208, 192, 208);
+        const double S = Last.Size * K;
+        const FVector Foot = Last.Foot + (Eye - Last.Foot) * (1 - K) - Look * 2;
+        Echo[Sheet.Page].Plate(Foot - Up * (9 * S), Right * (104 * S), Up * (113 * S), Puff,
+                               FLinearColor::White, (Serial & 1) != 0);
+        if (Neutral)
+        {
+            // The scythe and cloak fade intact. Soul lights rise out of the violet smoke.
+            const float T = float(Age) / FUnitDeath::DurationMs;
+            const FVector DissolveCenter = Center + (Eye - Center) * (1 - K) - Look * 4;
+            for (int32 J = 0; J < (bReducedFX ? 4 : 9); ++J)
+            {
+                const float Phase = J * 2.4f + Serial * .37f;
+                const float A = FMath::Clamp(T * 1.28f - .13f * (J % 3), 0.f, 1.f);
+                const double Radius = S * FMath::Sin(PI * A);
+                const FVector Pos = DissolveCenter + Right * (S * (22 - 12 * A) * FMath::Sin(Phase + A * 4)) +
+                    Up * (S * (A * (40 + 19 * FMath::Cos(Phase)) - 14));
+                Sparks.Disc(Pos, Right * (4 * Radius), Up * (8 * Radius),
+                    FLinearColor(.06f, .86f, 1.f, .82f), FLinearColor::Transparent, 8);
+            }
+        }
+    };
     for (const auto& Death : G.Deaths)
     {
         const int32 Age = NowMs - Death.ContactMs;
-        if (Age >= FUnitDeath::DurationMs)
+        if (Age >= Death.LifetimeMs())
             continue;
         const auto& U = Death.Unit;
         auto* Picture = Pictures.Find(U.Serial);
@@ -2379,7 +3982,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             const auto& Card = G.Cards[U.Card].Spec(UseGMArt ? U.Form : EUnitForm::Base);
             const auto* Motion = G.Cards[U.Card].Motion(U.Side, U.Form);
             const auto& Rect = Art.FindChecked(Motion ? Motion->Poses[0][0].Key : Key(Card, 0, 0));
-            const FVector Foot = Centers[U.Cell] + FVector(-6, U.Side ? 27 : -27, 2);
+            const FVector Foot = Centers[U.Cell] + FMarchPose::StandingOffset(U.Side, U.Slot);
             const float ArtScale = UnitFactor * G.Cards[U.Card].BattleScale(U.Side, U.Form);
             const float Size = ArtScale * Rect.EffectScale;
             const float Pivot = Card.Id == 2007 ? 52.f : 38.f;
@@ -2389,11 +3992,76 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                 {U.Side ? -Offset.X : Offset.X, Pivot * ArtScale + Lift + Offset.Y},
                 Foot.Z, Pivot * Size + Lift, Size, ArtScale / Rect.Density, U.Side == 1, G.Tick});
         }
+        // Keep the skeleton animated at its reserved foot until the fatal blow lands.
+        // Sample at contact even if a slow draw skipped over it, then shatter that exact pose.
+        if (G.Cards[U.Card].Id == 2001 && Death.RecordedTick != INDEX_NONE &&
+            Death.ContactMs > Death.RecordedTick * BattleTime::Ms && !U.Frost.Frozen(Death.RecordedTick))
+        {
+            const auto& Card = G.Cards[U.Card].Spec(UseGMArt ? U.Form : EUnitForm::Base);
+            const auto* Motion = G.Cards[U.Card].Motion(U.Side, U.Form);
+            const int32 Elapsed = Death.PendingMs(NowMs);
+            const int32 Clock = U.MotionMs(Death.RecordedTick, Elapsed);
+            const int32 Attack = FMath::RoundToInt(U.AttackAge * 1000) + Elapsed;
+            const auto Frame = Card.Sample(U, false, 0.f, Clock, Attack);
+            const auto& Rect = Art.FindChecked(Motion ? Motion->Sample(false, Attack, Clock).Key
+                                                      : Key(Card, Frame.Track, Frame.Index));
+            const float ArtScale = FMarchPose::BaseSize * G.Cards[U.Card].BattleScale(U.Side, U.Form) * UnitFactor;
+            const auto Offset = Rect.Offset.Get(Card.Origin(Frame.Track)) * ArtScale;
+            Picture->Frame = Rect;
+            Picture->PixelScale = ArtScale / Rect.Density;
+            Picture->Offset = FVector2D(Picture->Mirrored ? -Offset.X : Offset.X, 38.f * ArtScale + Offset.Y);
+        }
         Picture->LastTick = G.Tick;
+        if (Death.Absorbed)
+        {
+            const int32 PullAge = HomeGate::SoldierAge(Age, U.Serial);
+            if (PullAge < 350)
+            {
+                const auto From = Picture->Foot + Up * Picture->Offset.Y + Right * Picture->Offset.X;
+                PullIntoGate(Picture->Frame, From, Centers[U.Cell] + Up * 34,
+                             Picture->Frame.Size * Picture->PixelScale, Picture->Size, Picture->Mirrored,
+                             U.Serial, PullAge, false, FMath::Max(Picture->Floor, Centers[U.Cell].Z));
+            }
+            continue;
+        }
+        if (U.Oni.Clone())
+        {
+            Picture->DissolveAtMs = INDEX_NONE;
+            Dissolve(*Picture, Age, U.Serial);
+            continue;
+        }
         const auto Center = Picture->Foot + Up * Picture->Offset.Y + Right * Picture->Offset.X;
         const auto Base = Center - Up * (Picture->Frame.Size.Y * Picture->PixelScale * .5);
         const auto Scale = Clearance(Base, Picture->Floor);
         const int32 Page = Picture->Frame.Page;
+        if (Death.ConvertedSerial >= 0)
+        {
+            const FVector From = Center + (Eye - Center) * (1 - Scale) - Look;
+            FZombieTurn::Dissolve(Echo[Page], Outlines[Page], *Picture, From, Right, Up, Scale, Age, bReducedFX);
+            if (const auto* NewBody = Pictures.Find(Death.ConvertedSerial); NewBody && NewBody->LastTick == G.Tick)
+            {
+                const auto Foot = NewBody->Foot;
+                const double K = Clearance(Foot, NewBody->Floor + 9 * NewBody->Size);
+                const double S = NewBody->Size * K;
+                FZombieTurn{Accents, Sparks, Right * S, Up * S, bReducedFX}.Draw(
+                    From - Look * 3, Foot + (Eye - Foot) * (1 - K) - Look * 4, U.Serial, Age);
+            }
+            continue;
+        }
+        if (G.Cards[U.Card].Spec(U.Form).Ghost.PossessRank && G.SpiritLinks.ContainsByPredicate(
+            [&](const FSpiritLink& L) { return L.Possession && L.Source == U.Serial; }))
+        {
+            // The departing wraith evaporates into the stream instead of scattering body fragments.
+            const float T = FMath::SmoothStep(0.f, 265.f, float(Age));
+            if (T < 1)
+            {
+                const auto P = Center + (Eye - Center) * (1 - Scale) - Look + Up * (T * 14 * Picture->Size);
+                const auto Tint = FMath::Lerp(FLinearColor::White, FLinearColor(.35f,.12f,.65f,0), T);
+                Stamp(Echo[Page], Picture->Frame, P, Up, Picture->Frame.Size * (Picture->PixelScale * Scale),
+                      0, Tint, Picture->Mirrored);
+            }
+            continue;
+        }
         DrawShatter(Echo[Page], Outlines[Page], Sparks, *Picture, Center + (Eye - Center) * (1 - Scale) - Look,
                     Up, Look, Scale, U.Serial, Age);
     }
@@ -2402,12 +4070,12 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     {
         const auto& U = Event.Unit;
         const auto& Card = G.Cards[U.Card].Spec(UseGMArt ? U.Form : EUnitForm::Base);
-        const int32 Age = Card.ImpactMs + NowMs - Event.Tick * 100;
+        const int32 Age = Card.ImpactMs + NowMs - Event.Tick * BattleTime::Ms;
         const int32 F = Card.Frames[2].IndexOfByPredicate([Age](int32 End) { return Age < End; });
         if (F == INDEX_NONE)
             continue;
         const auto& R = Art.FindChecked(Key(Card, 2, F));
-        auto* Last = Pictures.Find(U.Serial);
+        auto* Last = Event.Delivered ? nullptr : Pictures.Find(U.Serial);
         if (Last)
             Last->LastTick = G.Tick;
         const bool Flip = Last ? Last->Mirrored : U.Side == 1;
@@ -2420,14 +4088,43 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                  {(Flip ? -1 : 1) * Offset.X * Scale, (38 + Offset.Y - R.Size.Y / R.Density * .5) * Scale});
         };
         const float ArtScale = UnitFactor * G.Cards[U.Card].BattleScale(U.Side, U.Form);
-        Burst(Last ? Last->Foot : Centers[U.Cell] + FVector(-6, U.Side ? 27 : -27, 2), ArtScale);
+        Burst(Last ? Last->Foot : Centers[U.Cell] + FMarchPose::StandingOffset(U.Side, U.Slot), ArtScale);
         if (Centers.IsValidIndex(Event.SplashCell))
             Burst(Centers[Event.SplashCell] + FVector(0, 0, 2), ArtScale * .75f);
     }
+    for (const auto& Soul : G.ReapedSouls)
+    {
+        // Use the same cropped frame centre as the fatal hit, including flight and recoil.
+        // A death blast can remove a new unit before its first picture was drawn.
+        auto* Last = Pictures.Find(Soul.Serial);
+        if (Last) Last->RetainTick = G.Tick;
+        const FVector Center = Last ? Last->Foot + Up * Last->Offset.Y + Right * Last->Offset.X :
+            Centers[Soul.Cell] + FMarchPose::StandingOffset(Soul.Side, Soul.Slot) + Up * (28 * UnitFactor);
+        const float Size = Last ? Last->Size : UnitFactor;
+        const double K = Clearance(Center - Up * (Size * 16), Last ? Last->Floor : Centers[Soul.Cell].Z);
+        const FVector Contact = Center + (Eye - Center) * (1 - K) - Look * 6;
+        if (FearSkull)
+            Spirits.Execution(Contact, Size * K, Soul, Echo[FearSkull->Page], *FearSkull);
+        Spirits.ReapedSoul(Contact, Size * K, Soul);
+    }
     for (auto It = Pictures.CreateIterator(); It; ++It)
-        if (It.Value().LastTick != G.Tick)
+    {
+        const auto& Last = It.Value();
+        if (Last.LastTick == G.Tick || Last.RetainTick == G.Tick)
+            continue;
+        // A soul may leave a fallen soldier after its original pose is no longer visible.
+        if (G.TowerCues.ContainsByPredicate([&](const FTowerCue& E) { return E.Target == It.Key(); }))
+            continue;
+        // Hold the exact sacrifice origin for the three staggered streams.
+        if (G.SoulTrails.ContainsByPredicate([&](const FSoulTrail& L) { return L.Donor == It.Key(); }))
+            continue;
+        const int32 Age = NowMs - Last.DissolveAtMs;
+        if (Last.DissolveAtMs >= 0 && Age < FUnitDeath::DurationMs)
+            Dissolve(Last, Age, It.Key());
+        else
             It.RemoveCurrent();
-    if (!Mobile && !bSunkenPass)
+    }
+    if (!bReducedFX && !bSunkenPass)
     {
         const double FarRow = Span().Y * .5;
         for (int32 I = 0; I < 104; ++I)
@@ -2444,39 +4141,126 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
     }
     BlizzardPaint.Draw(G, Centers, NowMs);
     // Snapshot the departure point at release, while the charge and arrival follow the rendered feet.
-    auto Portal = [&](FVector Base, int32 Age, int32 Duration, int32 First, int32 Count)
+    auto Portal = [&](FVector Base, int32 Age, int32 Duration, int32 First, int32 Count, bool Formation = false)
     {
         const double K = Clearance(Base, Base.Z + 28);
-        Magic.Vortex(Base + Look * 2, Base + (Eye - Base) * (1 - K) - Look * 3,
-                     .77f * UnitFactor, .77f * UnitFactor * K, Age, Duration, First, Count);
+        const auto Front = Base + (Eye - Base) * (1 - K) - Look * 3;
+        const float Scale = Formation ? 1.12f : .77f * UnitFactor;
+        Magic.Vortex(Base + Look * 2, Front, Scale, Scale * K, Age, Duration, First, Count);
+        if (Formation && First) Magic.FormationBurst(Front, K, Age, First == 24);
     };
+    // Both circles are fixed to the chosen hexes while the armies keep moving.
+    if (!G.LegacyRuleTargets())
+        for (const auto& R : G.RuleEffects)
+        {
+            if (R.Effect != ESpecialEffect::FormationSwap) continue;
+            const int32 Duration = R.Value * BattleTime::Ms;
+            const int32 Age = NowMs - R.End * BattleTime::Ms + Duration;
+            for (int32 Cell : {R.First, R.Second})
+                Portal(Centers[Cell], Age, Duration, 0, 18, true);
+        }
+    // The windup and the explosion share the locked hex, independent of soldier formation and GM scale.
+    const auto& PoisonSmoke = Art.FindChecked(TEXT("buildings/fx/smoke"));
+    auto PoisonCloud = [&](int32 Cell, int32 Age)
+    {
+        const auto Foot = Centers[Cell] + FVector(0, 0, 3);
+        const auto Screen = ProjectAt(Foot);
+        const double Margin = ScaleAt(Foot) * StepX() * 1.65;
+        if (Screen.X < -Margin || Screen.X > ScreenSize.X + Margin || Screen.Y < -Margin || Screen.Y > ScreenSize.Y + Margin)
+            return;
+        const double K = Clearance(Foot, Foot.Z + 65);
+        const double Scale = K * StepX() / 112.;
+        FNecromancerPaint{Accents, Sparks, Right * Scale, Up * Scale, bReducedFX}
+            .PoisonBlast(Foot + (Eye - Foot) * (1 - K) - Look * 4, Age, FMath::Abs(Look.Z),
+                         Echo[PoisonSmoke.Page], PoisonSmoke);
+    };
+    for (const auto& Burst : G.PoisonBursts)
+        PoisonCloud(Burst.Cell, NowMs - Burst.StartMs);
+    for (const auto& Burst : G.FearBursts)
+    {
+        const auto Foot = Centers[Burst.Cell] + FVector(0, 0, 3);
+        const double Scale = StepX() / 112.;
+        FDeathKnightPaint{Accents, Sparks, Right * Scale, Up * Scale, bReducedFX}.Field(Foot, NowMs - Burst.StartMs);
+    }
     for (const auto& Caster : G.Army)
     {
+        if (Caster.Necromancer.Cell >= 0 && Caster.SkillSlot == FNecromancerRules::Blast && !Caster.Frost.Frozen(G.Tick))
+        {
+            const int32 Release = Caster.CastingUntil - FNecromancerRules::CastTicks + FNecromancerRules::ReleaseTicks;
+            PoisonCloud(Caster.Necromancer.Cell, FMath::Min(-1, NowMs - Release * BattleTime::Ms));
+        }
         if (!Caster.Mage.Slot || Caster.Mage.Slot != G.Cards[Caster.Card].Spec(Caster.Form).Mage.TeleportSlot ||
             Caster.Frost.Frozen(G.Tick))
             continue;
         const auto* Target = Pictures.Find(Caster.Mage.Target);
         if (Target && Target->LastTick == G.Tick)
-            Portal(Target->Foot, NowMs - Caster.Mage.Start * 100,
-                   G.Cards[Caster.Card].Spec(Caster.Form).Fireball.ReleaseTicks * 100, 0, 18);
+            Portal(Target->Foot, NowMs - Caster.Mage.Start * BattleTime::Ms,
+                   G.Cards[Caster.Card].Spec(Caster.Form).Fireball.ReleaseTicks * BattleTime::Ms, 0, 18);
     }
+    // One refractive entrance per cast. It outlives the victims and the source tower.
+    for (const auto& Cue : G.TowerCues)
+    {
+        if (Cue.Skill != 3071) continue;
+        const FVector At = Centers[Cue.To] + Up * 34;
+        const double K = GateDepth(At, Cue.To);
+        // The hand portal covers seven cells. Keep this horizon inside a single hex.
+        Magic.SpaceGate(Gates, At + (Eye - At) * (1 - K) - Look * 3, K * .56f, NowMs - Cue.StartMs, false, false);
+    }
+    TSet<FIntVector> DrawnGates;
+    TSet<FIntVector> DrawnTransfers;
     for (const auto& Warp : G.Teleports)
     {
-        const auto Base = Warp.Next < 0 ? Centers[Warp.From] : FMath::Lerp(Centers[Warp.From], Centers[Warp.Next], Warp.Progress);
+        if (Warp.BlinkSlot >= 0)
+            continue;
+        if (Warp.Formation)
+        {
+            // One departure flash and one arrival burst per group, even for a full 5v5.
+            bool Drawn;
+            DrawnTransfers.Add({Warp.From, Warp.To, Warp.Tick}, &Drawn);
+            if (Drawn) continue;
+            const int32 Age = NowMs - Warp.Tick * BattleTime::Ms;
+            Portal(Centers[Warp.From], Age, 190, 18, 6, true);
+            Portal(Centers[Warp.To], Age, 450, 24, 14, true);
+            continue;
+        }
+        if (Warp.Gate >= 0)
+        {
+            // One sphere at each end, even when the group lands on several tiles.
+            for (bool Arrival : {false, true})
+            {
+                const int32 Cell = Arrival ? Warp.GateHome : Warp.Gate;
+                bool Drawn;
+                DrawnGates.Add({Cell, Warp.Tick, int32(Warp.White) + 2 * int32(Arrival)}, &Drawn);
+                if (Drawn) continue;
+                const FVector At = GateCenter(Warp, Arrival);
+                const double K = GateDepth(At, Cell);
+                Magic.SpaceGate(Gates, At + (Eye - At) * (1 - K) - Look * 3, K, NowMs - Warp.Tick * BattleTime::Ms,
+                                Warp.White, Arrival);
+            }
+            continue;
+        }
+        const auto Base = Warp.Next < 0 ? Centers[Warp.From] : FMath::Lerp(Centers[Warp.From], Centers[Warp.Next], float(Warp.Progress));
         const auto* Body = Pictures.Find(Warp.Target);
-        const int32 Age = NowMs - Warp.Tick * 100;
+        const int32 Age = NowMs - Warp.Tick * BattleTime::Ms;
         Portal(Base, Age, 190, 18, 6);
         Portal(Body && Body->LastTick == G.Tick ? Body->Foot : Centers[Warp.To], Age, 450, 24, 14);
     }
     for (const auto& M : G.Meteors)
     {
-        const FVector Landing = Centers[M.Cell] + FVector(0, 0, 2);
+        if (M.Launch > G.Tick) continue;
+        FVector Landing = Centers[M.Cell] + FVector(0, 0, 2);
+        if (M.FrostSerial)
+        {
+            // A stacked freeze still strikes one cell. Spread its overlapping rocks visually.
+            const float Angle = M.FrostSerial * 2.39996f;
+            Landing += FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0) * 17;
+        }
         const auto Pixel = ProjectAt(Landing);
         const double PixelScale = ScaleAt(Landing);
         if (Pixel.X < -180 * PixelScale || Pixel.X > ScreenSize.X + 120 * PixelScale || Pixel.Y < -100 * PixelScale)
             continue;
         const double K = Clearance(Landing, Landing.Z + 48);
-        Magic.Meteor(M, FMath::Min(NowMs, G.Tick * 100 + 99), Landing + (Eye - Landing) * (1 - K) - Look * 4,
+        Magic.Meteor(M, FMath::Min(NowMs, (G.Tick + 1) * BattleTime::Ms - 1), Landing + (Eye - Landing) * (1 - K) - Look * 4,
                      Landing, K, Pixel.Y / PixelScale, (ScreenSize.X - Pixel.X) / PixelScale);
     }
     // Draw once per spell, independently of the number of victims (including an empty tile).
@@ -2500,15 +4284,102 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         const double K = Clearance(Landing, Landing.Z + 6 + 64 * FMath::Abs(Look.Z));
         const FVector Cell = Landing + (Eye - Landing) * (1 - K);
         const double Scale = K * .72 * UnitFactor;
-        const FFireballPaint FX{Accents, Sparks, Right * Scale, Up * Scale, Mobile};
-        // Rounding a fractional step to 100 ms must not start the burst before the damage tick.
-        FX.Draw(Shot, FMath::Min(NowMs, G.Tick * 100 + 99), Staff - Look * 4, Cell - Look * 4, FMath::Abs(Look.Z));
+        const FFireballPaint FX{Accents, Sparks, Right * Scale, Up * Scale, bReducedFX};
+        // Rounding to the next simulation frame must not start the burst before the damage tick.
+        FX.Draw(Shot, FMath::Min(NowMs, (G.Tick + 1) * BattleTime::Ms - 1), Staff - Look * 4, Cell - Look * 4, FMath::Abs(Look.Z));
     }
+    for (const auto& Soul : G.SoulTrails)
+    {
+        const auto* Target = Pictures.Find(Soul.Receiver);
+        if (!Target || Target->LastTick != G.Tick) continue;
+        const int32 Age = NowMs - Soul.StartMs;
+        const auto* Donor = Soul.Pact ? Pictures.Find(Soul.Donor) : nullptr;
+        const auto From = Donor ? Donor->Foot + Up * Donor->BodyHeight :
+            Centers[Soul.Cell] + FMarchPose::StandingOffset(Soul.Side, Soul.Slot) + Up * 24;
+        const auto To = Target->Foot + Up * Target->BodyHeight;
+        const FDeathKnightPaint FX{Accents, Sparks, Right * Target->Size, Up * Target->Size, bReducedFX};
+        if (Soul.Pact && KnightMist)
+        {
+            // The two soldiers often overlap. Project both endpoints onto a plane
+            // just ahead of the nearest rank without moving them in screen space.
+            const double Depth = (Centers[Soul.Cell] - Eye).Dot(Look) - 62;
+            auto InFront = [&](FVector V)
+            {
+                return Eye + (V - Eye) * FMath::Clamp(Depth / FMath::Max(1., (V - Eye).Dot(Look)), .1, 1.);
+            };
+            FX.Sacrifice(InFront(From), InFront(To), Age, Echo[KnightMist->Page], *KnightMist);
+        }
+        else
+            FX.Soul(From - Look * 6, To - Look * 6, Age);
+    }
+    for (const auto& Link : G.SpiritLinks)
+    {
+        const auto* Target = Pictures.Find(Link.Target);
+        const auto* Victim = G.Soldier(Link.Target);
+        if (!Target || !Victim || (!Link.Possession && !Victim->Sealed(G.Tick) && !Victim->Gear.Contract(G.Tick)))
+            continue;
+        const auto* Source = Pictures.Find(Link.Source);
+        const auto Start = Source ? Source->Foot + Up * Source->BodyHeight : Centers[Link.From] + Up * 48;
+        Spirits.Link(Start - Look * 6, Target->Foot + Up * Target->BodyHeight - Look * 6, Target->Size, Link);
+    }
+    FTowerPaint{Accents, Sparks, Right, Up, bReducedFX, &LaserWake}.Battlefield(G, *this, Pictures, Look, Eye, ColumnStep, NowMs);
     int32 Beams = 0, HolyBursts = 0;
     TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<4>> SmittenCells;
     for (int32 I = G.Impacts.Num() - 1; I >= 0; --I)
     {
         const auto& E = G.Impacts[I];
+        if (E.SpearSweep)
+        {
+            const int32 Age = NowMs - E.ContactMs();
+            const auto* Source = Pictures.Find(E.Source);
+            if (Source && Age >= 0 && Age < FSpearSweep::DurationMs)
+            {
+                const FVector Foot = Source->Foot;
+                const double K = SweepDepth(Foot, E.From, Clearance(Foot, Source->Floor));
+                const double Scale = Source->Size * K;
+                FSpearSweep::Draw(BladeInk, BladeGlow, Foot + (Eye - Foot) * (1 - K) - Look * 3,
+                    Right * (Source->Mirrored ? -Scale : Scale), Up * Scale, Age, bReducedFX);
+            }
+        }
+        if (E.Tower)
+        {
+            // Snipe shares the reaper's skull, without the scythe cuts or departing soul.
+            if (E.InstantDeath && FearSkull)
+            {
+                const auto* Last = Pictures.Find(E.Target);
+                const FVector Center = Last ? Last->Foot + Up * Last->Offset.Y + Right * Last->Offset.X : ImpactPoint(E);
+                const float Size = Last ? Last->Size : UnitFactor;
+                const double K = Clearance(Center - Up * (Size * 16), Last ? Last->Floor : Centers[E.To].Z);
+                Spirits.ExecutionSkull(Center + (Eye - Center) * (1 - K) - Look * 6, Size * K, E.ContactMs(),
+                                       Echo[FearSkull->Page], *FearSkull);
+            }
+            continue; // Tower projectiles are drawn once per shot.
+        }
+        if (E.MageHit == EMageHit::YomiBlast || E.MageHit == EMageHit::Awakening || E.MageHit == EMageHit::BlinkSlash)
+        {
+            const int32 Age = NowMs - E.ContactMs();
+            if (Age < 0 || Age >= 680)
+                continue;
+            const auto* Source = Pictures.Find(E.Source);
+            const float Sign = Source && Source->Mirrored ? -1.f : 1.f;
+            const FOniPaint FX{BladeInk, BladeGlow, Right * (Sign * UnitFactor), Up * UnitFactor, bReducedFX};
+            const FVector Target = ImpactPoint(E) - Look * 8;
+            if (E.MageHit == EMageHit::BlinkSlash)
+                FX.Cuts(Target, Age);
+            else if (E.MageHit == EMageHit::Awakening)
+            {
+                const FVector Heart = Source ? Source->Foot + Up * Source->BodyHeight : Centers[E.From] + Up * 36;
+                FX.Soul(Target, Heart - Look * 8, Age, E.Target);
+                FX.Burst(Target, Age, false);
+            }
+            else
+            {
+                const double K = Clearance(Target - Up * (UnitFactor * 75), Centers[E.To].Z + 2);
+                FOniPaint{BladeInk, BladeGlow, Right * (K * UnitFactor), Up * (K * UnitFactor), bReducedFX}
+                    .Burst(Target + (Eye - Target) * (1 - K), Age, true);
+            }
+            continue;
+        }
         if (E.Blizzard || E.MageHit != EMageHit::None)
             continue;
         if (E.Smite)
@@ -2519,6 +4390,44 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
                 SmittenCells.Add(E.To);
                 FMonkPaint{Accents, Sparks, Right, Up}.Smite(Centers[E.To] - Look * 5, Age);
             }
+            continue;
+        }
+        if (E.Projectile == EAttackProjectile::Sonic)
+        {
+            const auto* Source = Pictures.Find(E.Source);
+            const FVector Target = ImpactPoint(E);
+            const float Size = Source ? Source->Size : .78f * UnitFactor;
+            const FVector Body = Source ? Source->Foot + Up * Source->BodyHeight : Centers[E.From] + Up * 54;
+            const float Dir = (Source ? Source->Mirrored : Target.Y < Body.Y) ? -1.f : 1.f;
+            Gargoyles.Wave(Body + Right * (Dir * 17 * Size) - Look * 6, Target - Look * 6, E, Size);
+            continue;
+        }
+        if (E.Projectile == EAttackProjectile::GhostFire)
+        {
+            const int32 Age = NowMs - E.ContactMs();
+            if (Age >= (E.SoulDrain ? 700 : 330))
+                continue;
+            const auto* Source = Pictures.Find(E.Source);
+            const float Size = Source ? Source->Size : .78f * UnitFactor;
+            const FVector Target = ImpactPoint(E);
+            const bool Flip = Source ? Source->Mirrored : Target.Y < Centers[E.From].Y;
+            const FVector Body = Source ? Source->Foot + Up * Source->BodyHeight : Centers[E.From] + Up * 54;
+            Spirits.Shot(Body - Look * 6, Target - Look * 6, Size, Flip,
+                         G.Cards[E.SourceCard].Spec(UseGMArt ? E.SourceForm : EUnitForm::Base), E,
+                         E.SoulDrain && G.Soldier(E.Source));
+            continue;
+        }
+        if (E.Projectile == EAttackProjectile::SoulBolt)
+        {
+            if (NowMs < E.LaunchMs() - FNecromancerPaint::ChargeMs || NowMs >= E.ContactMs() + FNecromancerPaint::BurstMs)
+                continue;
+            const auto* Source = Pictures.Find(E.Source);
+            const float Size = Source ? Source->Size : .78f * UnitFactor;
+            const auto Target = ImpactPoint(E);
+            const auto Foot = Source ? Source->Foot : Centers[E.From];
+            const bool Flip = Source ? Source->Mirrored : Target.Y < Foot.Y;
+            FNecromancerPaint{Accents, Sparks, Right * Size, Up * Size, bReducedFX}.Bolt(
+                Foot - Look * 6, Target - Look * 6, Flip, E, NowMs);
             continue;
         }
         if (E.Projectile == EAttackProjectile::MageOrb)
@@ -2599,7 +4508,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             continue;
         }
         const float T = (NowMs - E.ContactMs()) * .001f;
-        if (E.Melee || E.Blast || Beams >= (Mobile ? 12 : 36) || T < 0 || T >= .19f || E.From < 0 || E.From == E.To)
+        if (E.Melee || E.Blast || Beams >= (bReducedFX ? 12 : 36) || T < 0 || T >= .19f || E.From < 0 || E.From == E.To)
             continue;
         ++Beams;
         const FVector A = ImpactPoint(E) - Look * 37;
@@ -2607,7 +4516,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         const auto* Source = Pictures.Find(E.Source);
         const FVector B = (Source ? Source->Foot + Up * Source->BodyHeight : Centers[E.From] + Up * 58) - Look * 35;
         const float Power = 1.f - T / .19f;
-        const int32 Steps = Mobile ? 5 : 12;
+        const int32 Steps = bReducedFX ? 5 : 12;
         const double Lift = FMath::Min(65., (B - A).Size() * .19);
         const FLinearColor Core(1, .93, 1, Power), Aura(Tint.R, Tint.G, Tint.B, Power * .27f);
         const auto Perp = (A - B).Cross(Look).GetSafeNormal();
@@ -2617,7 +4526,7 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
             const double U = double(J) / Steps;
             const FVector Next = FMath::Lerp(A, B, U) + Up * (4 * U * (1 - U) * Lift);
             const auto Width = Perp * (1.1 + Power * .64);
-            if (!Mobile)
+            if (!bReducedFX)
                 Sparks.Quad(Previous - Width * 4, Previous + Width * 4, Next + Width * 4, Next - Width * 4, Aura, Aura);
             Sparks.Quad(Previous - Width, Previous + Width, Next + Width, Next - Width, Core, Core);
             Previous = Next;
@@ -2641,7 +4550,17 @@ void AZTable::Frame(const FBattle& G, float Fraction, int32 Selected, TConstArra
         Echo[I].Send(Effects, I, Reflection[I], true);
         Outlines[I].SendPlates(Effects, Paint.Num() + 2 + I, Rim[I]);
     }
+    // The pale trail is part of the unit's translucent edge pass. Keep the enchantment in
+    // the same component, after all body pages, so camera sorting cannot put silver above it.
+    BladeInk.SendEffects(Figures, 3 * Planes.Num(), Shade);
+    BladeGlow.SendEffects(Figures, 3 * Planes.Num() + 1, Glow);
     Shadow.Send(Effects, Paint.Num(), Shade, true);
     Sparks.SendEffects(Effects, Paint.Num() + 1, Glow);
     Accents.SendEffects(Effects, Paint.Num() * 2 + 2, Shade);
+    if (GateMaterial) Gates.Send(Effects, Paint.Num() * 2 + 3, GateMaterial, true);
+    const int32 WakeSlot = Paint.Num() * 2 + 4;
+    // Keep the temporary tessellation out of the persistent particle stream.
+    TerrainFlash.Send(Effects, WakeSlot + 1, Glow, true);
+    if (auto* Material = Effects->GetMaterial(WakeSlot))
+        LaserWake.Send(Effects, WakeSlot, Material, true);
 }

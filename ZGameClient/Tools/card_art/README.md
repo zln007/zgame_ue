@@ -4,10 +4,13 @@
 
 ## 原稿与导出
 
-- `portraits.cjs` 读取步兵、枪兵、骑兵和死亡骑士的原始序列。使用视频的兵种按各自动作清单的采样点取帧，死灵法师单独从原片取 14 帧。每套待机共用一个取景框。
+- 死神 2011 属于 `neutralUnits`。特殊牌和 GM 面板从 `card_hd/2011` 共用六张透明待机图。按战场选帧序号从 `idle.gif` 直接导出，在本目录运行 `node portraits.cjs 2011 && node layout.cjs`。悬浮首帧高于投影采样带时，用整组最低姿势定影子，六帧保持固定窗口。
+
+- `portraits.cjs` 读取步兵、枪兵和骑兵的原始序列。死亡骑士和黑暗统领用各自 `animation_source_registered/source.json` 中的待机帧号直接从 `idle.gif` 取透明画面。重建两阶立绘时运行 `node portraits.cjs 2007 2007_v2 && node layout.cjs`。使用视频的兵种按各自动作清单的采样点取帧。每套待机共用一个取景框。
+- 死灵法师与死灵教主从各自的 `idle.mp4` 和 `animation_source_registered/source.json` 读取待机画面，分别处理绿底和白底。重抽战场待机并导表后，在本目录运行 `node portraits.cjs 2006 2006_v2 && node layout.cjs`，再运行 `npm run review`。卡牌清单帧数须与 `Landscape.json` 对应形态的待机帧数相同，否则 UE 会回退到战场小图。
 - `poses.cjs` 为高清单张原稿定义分层动作。自爆兵和死士使用 `SrcTexture/character2/<兵种>/card_hd.png`。尸王使用 `SrcTexture/character2/尸王/card_hd_decay.png`，沿用丧尸腐败的人形特征，赤手、无冠、无甲。双脚固定，躯干起伏带动头部和两条手臂错时摆动。
-- `layout.cjs` 测量各形态实际占用范围、足底和投影。重装骑兵、皇家骑兵和死亡骑士额外导出四个蹄子的接触点。天使和炽天使用两侧靴底定位脚影，避开剑尖和下翼。
-- `icons.cjs` 用矢量路径绘制卡角、属性、品质、星级、导航和货币图标。战场底栏的进阶兵徽章 `icons/troop_advanced.png` 单独采用 256 × 80 透明画布，金色双上箭占用原星级行。Slate 在载入时根据透明度生成多级纹理。
+- `layout.cjs` 测量各形态实际占用范围、足底和投影。重装骑兵、皇家骑兵、死亡骑士和黑暗统领额外导出四个蹄子的接触点。大法师和占星师从脚底向上取 6 像素，避开披风，分别为杖尖和两只靴子导出接触点。天使和炽天使用两侧靴底定位脚影，避开剑尖和下翼。
+- `icons.cjs` 用矢量路径绘制卡角、属性、品质、星级、导航和货币图标。运行 `node icons.cjs attack_siege` 从矢量路径直接绘制 256 × 256 的 `SrcTexture/ui/attack_siege.png` 和 137 × 137 的游戏图。追加 `--check` 校验。战场底栏的进阶兵徽章 `icons/troop_advanced.png` 单独采用 256 × 80 透明画布，金色双上箭占用原星级行。Slate 在载入时根据透明度生成多级纹理。
 
 在本目录执行以下命令。需要 Node.js、FFmpeg、原工程的美术素材和导出后的 `Content/B/config/Landscape.json`。若 FFmpeg 不在搜索路径，可将环境变量 `FFMPEG` 设为可执行文件的绝对路径。
 
@@ -21,9 +24,16 @@ npm run review
 
 ## 徒手尸王的战场动作
 
-`npm run zombie` 用 `SrcTexture/character2/尸王/card_hd_decay.png` 和 `decay_rig.cjs` 的骨架姿势生成战场用图。待机 6 帧，移动 8 帧，攻击 14 帧。前臂绷带跟随同一个腕部支点，攻击第 5 至 8 帧保持落拳位置。时长取自原来的 `zombie_v2/animation.json`，第 5 帧从 160 毫秒开始。扬尘由 UE 战场表现层绘制，伤害时机沿用战斗逻辑。
+`npm run zombie` 用 `card_hd_decay.png` 和 `decay_rig.cjs` 生成待机 6 帧、移动 8 帧，普攻单独从 `SrcTexture/character2/尸王/attack.mp4` 抽取。只重做普攻时，在 UE 工程目录运行以下命令。需要 Python 3、NumPy、SciPy、Pillow 和 imageio-ffmpeg，也可通过 `FFMPEG` 指定解码器。两步都可追加 `--check` 校验。
 
-透明 PNG 和时序写入 `assets/hotpatch_package/battleunit/zombie_v2/decay` 以及 `Content/B/battleunits/zombie_v2/decay`。UE 在我方丧尸完成突破后选用这组动作，保留基础丧尸和敌方的默认外观。原有动作目录和瘟疫光环继续保留。每张 256 × 256 的贴图都要配合清单里的 `pivot`、`density` 和 `box` 使用，避免按画布居中导致跳动。
+```sh
+python3 Tools/prepare_zombie_attack.py
+node Tools/export_battle_137.cjs zombie_v2/decay
+```
+
+普攻 14 帧共 840 毫秒。原片第 69 帧（零基 68）对应动作第 5 帧的 160 毫秒。第 5 至 8 帧从同一落拳姿势取干净脚底，剥离原片地面黑圈。原片结束时尚未起身，第 9、10 帧分层转动躯干，后续用起手姿势倒序收招。`ZZombieSlam.h` 在双拳下方绘制 260 毫秒的闪光、碎石、地裂和冲击波，伤害由战斗逻辑决定。
+
+原片索引、配准帧和时序存放在 `SrcTexture/character2/尸王/animation_source_registered/decay/`。UE 使用 `Content/B/battleunits/zombie_v2/decay/frames137`。同一目录上一级的 256 × 256 备用贴图从 343 × 343 高清配准帧按固定窗口无损裁取。保留基础丧尸、旧版尸王和瘟疫光环。
 
 使用 `-game -ZAutoBattle -ZCheckUI -ZCheckZombieMotion -ZCaptureUI` 在 UE 演示场景中逐帧验证，添加 `-ZMobile` 可检查移动布局。之后运行 `npm run zombie:review`，从 `Saved/Review/ZombieKing/index.html` 查看原速、慢放、落拳细节与战场取样。
 
@@ -37,9 +47,9 @@ npm run review
 
 ## 详情横幅
 
-右侧详情单独读取 `Content/B/card_hd/cardsbg/<art.backdrop>.png`。12 套场景共用原有的卡面命名，直接使用 1024 × 1024 原稿。基础和进阶形态沿用同一场景。卡组、备选列表与战场缩略图继续使用 `Content/B/cardsbg` 下的小图。
+卡牌窗口读取 `Content/B/cardsbg/<场景名>.png`，详情读取 `Content/B/card_hd/cardsbg/` 下的同名图。场景名默认取 `art.backdrop`。`card_hd/cardsbg/framing.json` 的 `forms` 可按立绘目录名指定独立场景，预览切换时随立绘变化。黑暗统领（`death_knight_v2`）使用 `card-window-bg-dark-commander-hd`，基础死亡骑士沿用地牢。
 
-`cardsbg/framing.json` 按场景名记录画面中心的纵向位置，0 对应原图顶部，1 对应底部。桌面横幅为 454 × 212，移动横幅为 309 × 132。Slate 等比裁切背景，缺少高清图时沿用小图。
+`framing.json` 按场景名记录画面中心的纵向位置，0 对应原图顶部，1 对应底部。桌面横幅为 454 × 212，移动横幅为 309 × 132。Slate 等比裁切背景，宽幅原稿按横向 70% 处对齐立绘。缺少详情图时沿用卡面图。卡面直接使用高清原稿时，场景名以 `-hd` 结尾，UE 会生成多级纹理。
 
 `ZLandscapeUI.cpp` 的 `FPaint::Detail` 将左侧 48% 留给文字、星级和升星提示，立绘占用横幅宽度的 48% 到 92% 区间。`EUnitView::Detail` 将轮廓中心与脚底中心的中点对准横幅宽度的 70% 处，偏移量受立绘区剩余空间限制。检查新立绘时，留意脚影和马蹄是否对齐，以及宽翼、盾牌是否与文字相碰。
 

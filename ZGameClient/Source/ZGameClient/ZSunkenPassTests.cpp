@@ -88,17 +88,16 @@ bool FZSunkenPassTest::RunTest(const FString&)
     for (bool Compact : {false, true})
     {
         const int32 Initial = Game.MapFor(Compact);
-        TestTrue(TEXT("Platform default retained"), Initial != Pass && !Game.CanSelectMap(Game.MapFor(!Compact), Compact));
-        TestTrue(TEXT("Pass available on this layout"), Game.CanSelectMap(Pass, Compact));
+        TestEqual(TEXT("Platform default retained"), Game.Maps[Initial]->GetIntegerField(TEXT("id")), Compact ? 102 : 101);
         TSet<int32> Seen;
         int32 Index = Initial;
         do
         {
             Seen.Add(Index);
-            Index = Game.NextMap(Index, Compact);
+            Index = Game.NextMap(Index);
         } while (!Seen.Contains(Index));
         TestTrue(TEXT("Quick switch visits every selectable map"), Index == Initial && Seen.Contains(Pass) &&
-                 Seen.Num() == Game.Maps.Num()-1);
+                 Seen.Contains(Game.MapFor(!Compact)) && Seen.Num() == Game.Maps.Num());
         const FVector2D Screen = Compact ? FVector2D(1334,750) : FVector2D(1920,1080);
         const FVector2D Area = Compact ? FVector2D(1334,580) : FVector2D(1559,840);
         for (const double Zoom : {.30, .62, 1., 1.62})

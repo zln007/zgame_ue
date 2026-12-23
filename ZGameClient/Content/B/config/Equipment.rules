@@ -1,0 +1,1506 @@
+{
+  "cards": {
+    "1": {
+      "name": "死亡法典",
+      "boundUnitIds": [
+        2002
+      ],
+      "active": "范围感染",
+      "passive": "",
+      "ranks": [
+        {
+          "active": "对目标区域及邻格造成100伤害，并附加感染，持续6秒，冷却时间10秒",
+          "passive": ""
+        },
+        {
+          "active": "对目标区域及邻格造成130伤害，并附加感染，持续6秒，冷却时间10秒",
+          "passive": ""
+        },
+        {
+          "active": "对目标区域及邻格造成160伤害，并附加感染，持续6秒，冷却时间10秒",
+          "passive": ""
+        },
+        {
+          "active": "对目标区域及邻格造成190伤害，并附加感染，持续6秒，冷却时间10秒",
+          "passive": ""
+        },
+        {
+          "active": "对目标区域及邻格造成220伤害，并附加感染，持续6秒，冷却时间10秒",
+          "passive": ""
+        }
+      ]
+    },
+    "2": {
+      "name": "死亡头冠",
+      "boundUnitIds": [
+        2002
+      ],
+      "active": "",
+      "passive": "亡灵生命+10%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "亡灵单位生命+10%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位生命+20%",
+          "passiveSummary": "亡灵生命+20%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位生命+30%",
+          "passiveSummary": "亡灵生命+30%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位生命+40%",
+          "passiveSummary": "亡灵生命+40%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位生命+50%",
+          "passiveSummary": "亡灵生命+50%"
+        }
+      ]
+    },
+    "3": {
+      "name": "死亡披风",
+      "boundUnitIds": [
+        2002
+      ],
+      "active": "",
+      "passive": "亡灵移速+1",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "亡灵单位移速+1"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位移速+1.3",
+          "passiveSummary": "亡灵移速+1.3"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位移速+1.6",
+          "passiveSummary": "亡灵移速+1.6"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位移速+1.9",
+          "passiveSummary": "亡灵移速+1.9"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位移速+2.2",
+          "passiveSummary": "亡灵移速+2.2"
+        }
+      ]
+    },
+    "4": {
+      "name": "死亡指环",
+      "boundUnitIds": [
+        2002
+      ],
+      "active": "",
+      "passive": "亡灵攻击+10%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "亡灵单位攻击+10%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位攻击+30%",
+          "passiveSummary": "亡灵攻击+30%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位攻击+50%",
+          "passiveSummary": "亡灵攻击+50%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位攻击+70%",
+          "passiveSummary": "亡灵攻击+70%"
+        },
+        {
+          "active": "",
+          "passive": "亡灵单位攻击+90%",
+          "passiveSummary": "亡灵攻击+90%"
+        }
+      ]
+    },
+    "5": {
+      "name": "增援",
+      "boundUnitIds": [],
+      "active": "补1张兵牌",
+      "passive": "兵牌-0.5秒",
+      "ranks": [
+        {
+          "active": "立即获得一张兵牌，冷却时间5秒",
+          "passive": "兵牌补充间隔-0.5秒"
+        },
+        {
+          "active": "立即获得一张兵牌，冷却时间4秒",
+          "passive": "兵牌补充间隔-1秒",
+          "passiveSummary": "兵牌-1秒"
+        },
+        {
+          "active": "立即获得一张兵牌，冷却时间3秒",
+          "passive": "兵牌补充间隔-1.5秒",
+          "passiveSummary": "兵牌-1.5秒"
+        },
+        {
+          "active": "立即获得一张兵牌，冷却时间2秒",
+          "passive": "兵牌补充间隔-2秒",
+          "passiveSummary": "兵牌-2秒"
+        },
+        {
+          "active": "立即获得一张兵牌，冷却时间1秒",
+          "passive": "兵牌补充间隔-2.5秒",
+          "passiveSummary": "兵牌-2.5秒"
+        }
+      ]
+    },
+    "6": {
+      "name": "冲锋号角",
+      "boundUnitIds": [],
+      "active": "加速6秒",
+      "passive": "",
+      "ranks": [
+        {
+          "active": "全军移速+50%，攻速+20%，持续6秒。冷却时间15秒。",
+          "passive": ""
+        },
+        {
+          "active": "全军移速+60%，攻速+25%，持续6秒。冷却时间15秒。",
+          "passive": ""
+        },
+        {
+          "active": "全军移速+70%，攻速+30%，持续6秒。冷却时间15秒。",
+          "passive": ""
+        },
+        {
+          "active": "全军移速+80%，攻速+35%，持续6秒。冷却时间15秒。",
+          "passive": ""
+        },
+        {
+          "active": "全军移速+90%，攻速+40%，持续6秒。冷却时间15秒。",
+          "passive": ""
+        }
+      ]
+    },
+    "7": {
+      "name": "征税",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "主城+1金/秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "主城每秒额外产出1金。"
+        },
+        {
+          "active": "",
+          "passive": "主城每秒额外产出2金。",
+          "passiveSummary": "主城+2金/秒"
+        },
+        {
+          "active": "",
+          "passive": "主城每秒额外产出3金。",
+          "passiveSummary": "主城+3金/秒"
+        },
+        {
+          "active": "",
+          "passive": "主城每秒额外产出4金。",
+          "passiveSummary": "主城+4金/秒"
+        },
+        {
+          "active": "",
+          "passive": "主城每秒额外产出5金。",
+          "passiveSummary": "主城+5金/秒"
+        }
+      ]
+    },
+    "8": {
+      "name": "圣光法典",
+      "boundUnitIds": [],
+      "active": "恢复35%",
+      "passive": "",
+      "ranks": [
+        {
+          "active": "为己方士兵、主城、兵营和金矿恢复35%最大生命。冷却12秒，每局可用2次。",
+          "passive": ""
+        },
+        {
+          "active": "为己方士兵、主城、兵营和金矿恢复40%最大生命。冷却11秒，每局可用2次。",
+          "passive": "",
+          "activeSummary": "恢复40%"
+        },
+        {
+          "active": "为己方士兵、主城、兵营和金矿恢复45%最大生命。冷却10秒，每局可用2次。",
+          "passive": "",
+          "activeSummary": "恢复45%"
+        },
+        {
+          "active": "为己方士兵、主城、兵营和金矿恢复50%最大生命。冷却9秒，每局可用2次。",
+          "passive": "",
+          "activeSummary": "恢复50%"
+        },
+        {
+          "active": "为己方士兵、主城、兵营和金矿恢复55%最大生命。冷却8秒，每局可用2次。",
+          "passive": "",
+          "activeSummary": "恢复55%"
+        }
+      ]
+    },
+    "9": {
+      "name": "霜晶权杖",
+      "boundUnitIds": [],
+      "active": "群伤减速",
+      "passive": "",
+      "ranks": [
+        {
+          "active": "对全体敌兵造成40点魔法伤害，移速降低50%，持续5秒。冷却12秒",
+          "passive": ""
+        },
+        {
+          "active": "对全体敌兵造成60点魔法伤害，移速降低50%，持续6秒。冷却12秒",
+          "passive": ""
+        },
+        {
+          "active": "对全体敌兵造成80点魔法伤害，移速降低50%，持续7秒。冷却12秒",
+          "passive": ""
+        },
+        {
+          "active": "对全体敌兵造成100点魔法伤害，移速降低50%，持续8秒。冷却12秒",
+          "passive": ""
+        },
+        {
+          "active": "对全体敌兵造成120点魔法伤害，移速降低50%，持续9秒。冷却12秒",
+          "passive": ""
+        }
+      ]
+    },
+    "10": {
+      "name": "守城重盾",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "主城减伤15%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "主城受到的普攻伤害降低15%。"
+        },
+        {
+          "active": "",
+          "passive": "主城受到的普攻伤害降低19%。",
+          "passiveSummary": "主城减伤19%"
+        },
+        {
+          "active": "",
+          "passive": "主城受到的普攻伤害降低23%。",
+          "passiveSummary": "主城减伤23%"
+        },
+        {
+          "active": "",
+          "passive": "主城受到的普攻伤害降低27%。",
+          "passiveSummary": "主城减伤27%"
+        },
+        {
+          "active": "",
+          "passive": "主城受到的普攻伤害降低31%。",
+          "passiveSummary": "主城减伤31%"
+        }
+      ]
+    },
+    "12": {
+      "name": "镜像",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "30%再出牌",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "成功出牌时有30%概率免费再执行一次。"
+        },
+        {
+          "active": "",
+          "passive": "成功出牌时有40%概率免费再执行一次。",
+          "passiveSummary": "40%再出牌"
+        },
+        {
+          "active": "",
+          "passive": "成功出牌时有50%概率免费再执行一次。",
+          "passiveSummary": "50%再出牌"
+        },
+        {
+          "active": "",
+          "passive": "成功出牌时有60%概率免费再执行一次。",
+          "passiveSummary": "60%再出牌"
+        },
+        {
+          "active": "",
+          "passive": "成功出牌时有70%概率免费再执行一次。",
+          "passiveSummary": "70%再出牌"
+        }
+      ]
+    },
+    "13": {
+      "name": "战地钱袋",
+      "boundUnitIds": [],
+      "active": "获得30金",
+      "passive": "开局+120金",
+      "ranks": [
+        {
+          "active": "立即获得30金，冷却15秒。",
+          "passive": "开局额外获得120金。"
+        },
+        {
+          "active": "立即获得45金，冷却15秒。",
+          "passive": "开局额外获得180金。",
+          "activeSummary": "获得45金",
+          "passiveSummary": "开局+180金"
+        },
+        {
+          "active": "立即获得60金，冷却15秒。",
+          "passive": "开局额外获得240金。",
+          "activeSummary": "获得60金",
+          "passiveSummary": "开局+240金"
+        },
+        {
+          "active": "立即获得75金，冷却15秒。",
+          "passive": "开局额外获得300金。",
+          "activeSummary": "获得75金",
+          "passiveSummary": "开局+300金"
+        },
+        {
+          "active": "立即获得90金，冷却15秒。",
+          "passive": "开局额外获得360金。",
+          "activeSummary": "获得90金",
+          "passiveSummary": "开局+360金"
+        }
+      ]
+    },
+    "14": {
+      "name": "矿工锤",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "金矿+1金/秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "每座金矿每秒额外产出1金。"
+        },
+        {
+          "active": "",
+          "passive": "每座金矿每秒额外产出2金。",
+          "passiveSummary": "金矿+2金/秒"
+        },
+        {
+          "active": "",
+          "passive": "每座金矿每秒额外产出3金。",
+          "passiveSummary": "金矿+3金/秒"
+        },
+        {
+          "active": "",
+          "passive": "每座金矿每秒额外产出4金。",
+          "passiveSummary": "金矿+4金/秒"
+        },
+        {
+          "active": "",
+          "passive": "每座金矿每秒额外产出5金。",
+          "passiveSummary": "金矿+5金/秒"
+        }
+      ]
+    },
+    "15": {
+      "name": "霜卫胸甲",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "全军生命+10%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方士兵最大生命+10%。"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵最大生命+15%。",
+          "passiveSummary": "全军生命+15%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵最大生命+20%。",
+          "passiveSummary": "全军生命+20%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵最大生命+25%。",
+          "passiveSummary": "全军生命+25%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵最大生命+30%。",
+          "passiveSummary": "全军生命+30%"
+        }
+      ]
+    },
+    "16": {
+      "name": "冰壁城徽",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "主城生命+10%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方主城最大生命+10%。"
+        },
+        {
+          "active": "",
+          "passive": "我方主城最大生命+14%。",
+          "passiveSummary": "主城生命+14%"
+        },
+        {
+          "active": "",
+          "passive": "我方主城最大生命+18%。",
+          "passiveSummary": "主城生命+18%"
+        },
+        {
+          "active": "",
+          "passive": "我方主城最大生命+22%。",
+          "passiveSummary": "主城生命+22%"
+        },
+        {
+          "active": "",
+          "passive": "我方主城最大生命+26%。",
+          "passiveSummary": "主城生命+26%"
+        }
+      ]
+    },
+    "17": {
+      "name": "破晓战刃",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "全军攻击+10%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方士兵攻击+10%。"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵攻击+20%。",
+          "passiveSummary": "全军攻击+20%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵攻击+30%。",
+          "passiveSummary": "全军攻击+30%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵攻击+40%。",
+          "passiveSummary": "全军攻击+40%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵攻击+50%。",
+          "passiveSummary": "全军攻击+50%"
+        }
+      ]
+    },
+    "18": {
+      "name": "行军长靴",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "全军移速+8%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方士兵移速+8%。"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵移速+12%。",
+          "passiveSummary": "全军移速+12%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵移速+16%。",
+          "passiveSummary": "全军移速+16%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵移速+20%。",
+          "passiveSummary": "全军移速+20%"
+        },
+        {
+          "active": "",
+          "passive": "我方士兵移速+24%。",
+          "passiveSummary": "全军移速+24%"
+        }
+      ]
+    },
+    "19": {
+      "name": "渡魂骨笛",
+      "boundUnitIds": [
+        2001,
+        2006,
+        1008
+      ],
+      "active": "",
+      "passive": "骷髅移速+18%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "骷髅出场后5秒内移速提高18%。"
+        },
+        {
+          "active": "",
+          "passive": "骷髅出场后5秒内移速提高23%。",
+          "passiveSummary": "骷髅移速+23%"
+        },
+        {
+          "active": "",
+          "passive": "骷髅出场后5秒内移速提高28%。",
+          "passiveSummary": "骷髅移速+28%"
+        },
+        {
+          "active": "",
+          "passive": "骷髅出场后5秒内移速提高33%。",
+          "passiveSummary": "骷髅移速+33%"
+        },
+        {
+          "active": "",
+          "passive": "骷髅出场后5秒内移速提高38%。",
+          "passiveSummary": "骷髅移速+38%"
+        }
+      ]
+    },
+    "20": {
+      "name": "天使之衣",
+      "boundUnitIds": [
+        2001,
+        2006,
+        1008
+      ],
+      "active": "",
+      "passive": "复活圣盾1秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "士兵复活时获得1秒圣盾。",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续1秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "士兵复活时获得2秒圣盾。",
+          "passiveSummary": "复活圣盾2秒",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续2秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "士兵复活时获得3秒圣盾。",
+          "passiveSummary": "复活圣盾3秒",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续3秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "士兵复活时获得4秒圣盾。",
+          "passiveSummary": "复活圣盾4秒",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续4秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "士兵复活时获得5秒圣盾。",
+          "passiveSummary": "复活圣盾5秒",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续5秒"
+          }
+        }
+      ]
+    },
+    "28": {
+      "name": "空心塔盾",
+      "boundUnitIds": [
+        1001,
+        1005
+      ],
+      "active": "",
+      "passive": "举盾护盾24",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "步兵举盾时获得24点护盾，收盾时消失。"
+        },
+        {
+          "active": "",
+          "passive": "步兵举盾时获得36点护盾，收盾时消失。",
+          "passiveSummary": "举盾护盾36"
+        },
+        {
+          "active": "",
+          "passive": "步兵举盾时获得48点护盾，收盾时消失。",
+          "passiveSummary": "举盾护盾48"
+        },
+        {
+          "active": "",
+          "passive": "步兵举盾时获得60点护盾，收盾时消失。",
+          "passiveSummary": "举盾护盾60"
+        },
+        {
+          "active": "",
+          "passive": "步兵举盾时获得72点护盾，收盾时消失。",
+          "passiveSummary": "举盾护盾72"
+        }
+      ]
+    },
+    "29": {
+      "name": "防潮火绳",
+      "boundUnitIds": [
+        1001,
+        1005
+      ],
+      "active": "",
+      "passive": "首发护盾20",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "自爆兵首次受到远程普攻时获得20点护盾，仅抵挡本次伤害。"
+        },
+        {
+          "active": "",
+          "passive": "自爆兵首次受到远程普攻时获得30点护盾，仅抵挡本次伤害。",
+          "passiveSummary": "首发护盾30"
+        },
+        {
+          "active": "",
+          "passive": "自爆兵首次受到远程普攻时获得40点护盾，仅抵挡本次伤害。",
+          "passiveSummary": "首发护盾40"
+        },
+        {
+          "active": "",
+          "passive": "自爆兵首次受到远程普攻时获得50点护盾，仅抵挡本次伤害。",
+          "passiveSummary": "首发护盾50"
+        },
+        {
+          "active": "",
+          "passive": "自爆兵首次受到远程普攻时获得60点护盾，仅抵挡本次伤害。",
+          "passiveSummary": "首发护盾60"
+        }
+      ]
+    },
+    "30": {
+      "name": "噤声蜡印",
+      "boundUnitIds": [
+        2003
+      ],
+      "active": "",
+      "passive": "封印减速15%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "鬼魂施加封印或缄默契约时，使目标移速降低15%，持续5秒。"
+        },
+        {
+          "active": "",
+          "passive": "鬼魂施加封印或缄默契约时，使目标移速降低20%，持续5秒。",
+          "passiveSummary": "封印减速20%"
+        },
+        {
+          "active": "",
+          "passive": "鬼魂施加封印或缄默契约时，使目标移速降低25%，持续5秒。",
+          "passiveSummary": "封印减速25%"
+        },
+        {
+          "active": "",
+          "passive": "鬼魂施加封印或缄默契约时，使目标移速降低30%，持续5秒。",
+          "passiveSummary": "封印减速30%"
+        },
+        {
+          "active": "",
+          "passive": "鬼魂施加封印或缄默契约时，使目标移速降低35%，持续5秒。",
+          "passiveSummary": "封印减速35%"
+        }
+      ]
+    },
+    "31": {
+      "name": "禁咒耳坠",
+      "boundUnitIds": [
+        2003
+      ],
+      "active": "",
+      "passive": "鬼魂封印后再封2秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "被我方鬼魂封印过的敌兵，下次施法后被封印2秒，随后该技能才开始冷却。"
+        },
+        {
+          "active": "",
+          "passive": "被我方鬼魂封印过的敌兵，下次施法后被封印2.7秒，随后该技能才开始冷却。",
+          "passiveSummary": "鬼魂封印后再封2.7秒"
+        },
+        {
+          "active": "",
+          "passive": "被我方鬼魂封印过的敌兵，下次施法后被封印3.4秒，随后该技能才开始冷却。",
+          "passiveSummary": "鬼魂封印后再封3.4秒"
+        },
+        {
+          "active": "",
+          "passive": "被我方鬼魂封印过的敌兵，下次施法后被封印4.1秒，随后该技能才开始冷却。",
+          "passiveSummary": "鬼魂封印后再封4.1秒"
+        },
+        {
+          "active": "",
+          "passive": "被我方鬼魂封印过的敌兵，下次施法后被封印4.8秒，随后该技能才开始冷却。",
+          "passiveSummary": "鬼魂封印后再封4.8秒"
+        }
+      ]
+    },
+    "43": {
+      "name": "勇气之剑",
+      "boundUnitIds": [
+        1001,
+        1003,
+        1002
+      ],
+      "active": "",
+      "passive": "步兵护盾40",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "步兵出场获得40点护盾，持续6秒。"
+        },
+        {
+          "active": "",
+          "passive": "步兵出场获得60点护盾，持续6秒。",
+          "passiveSummary": "步兵护盾60"
+        },
+        {
+          "active": "",
+          "passive": "步兵出场获得80点护盾，持续6秒。",
+          "passiveSummary": "步兵护盾80"
+        },
+        {
+          "active": "",
+          "passive": "步兵出场获得100点护盾，持续6秒。",
+          "passiveSummary": "步兵护盾100"
+        },
+        {
+          "active": "",
+          "passive": "步兵出场获得120点护盾，持续6秒。",
+          "passiveSummary": "步兵护盾120"
+        }
+      ]
+    },
+    "44": {
+      "name": "勇气之弓",
+      "boundUnitIds": [
+        1001,
+        1003,
+        1002
+      ],
+      "active": "",
+      "passive": "弓兵伤害+25%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "弓兵伤害提高25%。"
+        },
+        {
+          "active": "",
+          "passive": "弓兵伤害提高35%。",
+          "passiveSummary": "弓兵伤害+35%"
+        },
+        {
+          "active": "",
+          "passive": "弓兵伤害提高45%。",
+          "passiveSummary": "弓兵伤害+45%"
+        },
+        {
+          "active": "",
+          "passive": "弓兵伤害提高55%。",
+          "passiveSummary": "弓兵伤害+55%"
+        },
+        {
+          "active": "",
+          "passive": "弓兵伤害提高65%。",
+          "passiveSummary": "弓兵伤害+65%"
+        }
+      ]
+    },
+    "45": {
+      "name": "勇气之枪",
+      "boundUnitIds": [
+        1001,
+        1003,
+        1002
+      ],
+      "active": "",
+      "passive": "枪兵横扫100%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "枪兵每第3次普攻敌兵时，横扫同格其余敌兵，分别造成攻击力100%的物理伤害。"
+        },
+        {
+          "active": "",
+          "passive": "枪兵每第3次普攻敌兵时，横扫同格其余敌兵，分别造成攻击力120%的物理伤害。",
+          "passiveSummary": "枪兵横扫120%"
+        },
+        {
+          "active": "",
+          "passive": "枪兵每第3次普攻敌兵时，横扫同格其余敌兵，分别造成攻击力140%的物理伤害。",
+          "passiveSummary": "枪兵横扫140%"
+        },
+        {
+          "active": "",
+          "passive": "枪兵每第3次普攻敌兵时，横扫同格其余敌兵，分别造成攻击力160%的物理伤害。",
+          "passiveSummary": "枪兵横扫160%"
+        },
+        {
+          "active": "",
+          "passive": "枪兵每第3次普攻敌兵时，横扫同格其余敌兵，分别造成攻击力180%的物理伤害。",
+          "passiveSummary": "枪兵横扫180%"
+        }
+      ]
+    },
+    "46": {
+      "name": "晨祷圣杯",
+      "boundUnitIds": [
+        1008,
+        1004
+      ],
+      "active": "",
+      "passive": "治疗+12",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "僧侣、祭司的治疗额外恢复12点生命。"
+        },
+        {
+          "active": "",
+          "passive": "僧侣、祭司的治疗额外恢复17点生命。",
+          "passiveSummary": "治疗+17"
+        },
+        {
+          "active": "",
+          "passive": "僧侣、祭司的治疗额外恢复22点生命。",
+          "passiveSummary": "治疗+22"
+        },
+        {
+          "active": "",
+          "passive": "僧侣、祭司的治疗额外恢复27点生命。",
+          "passiveSummary": "治疗+27"
+        },
+        {
+          "active": "",
+          "passive": "僧侣、祭司的治疗额外恢复32点生命。",
+          "passiveSummary": "治疗+32"
+        }
+      ]
+    },
+    "47": {
+      "name": "复苏羽冠",
+      "boundUnitIds": [
+        1008,
+        1004
+      ],
+      "active": "",
+      "passive": "复活冷却-1秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "天使、炽天使的复活和高级复活冷却缩短1秒。"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的复活和高级复活冷却缩短2秒。",
+          "passiveSummary": "复活冷却-2秒"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的复活和高级复活冷却缩短3秒。",
+          "passiveSummary": "复活冷却-3秒"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的复活和高级复活冷却缩短4秒。",
+          "passiveSummary": "复活冷却-4秒"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的复活和高级复活冷却缩短5秒。",
+          "passiveSummary": "复活冷却-5秒"
+        }
+      ]
+    },
+    "48": {
+      "name": "妖刀村正",
+      "boundUnitIds": [
+        2010
+      ],
+      "active": "重置瞬斩",
+      "passive": "",
+      "ranks": [
+        {
+          "active": "立即重置我方鬼武者、黄泉将军及其分身的瞬斩冷却，攻速提高30%，持续5秒。冷却20秒。",
+          "passive": ""
+        },
+        {
+          "active": "立即重置我方鬼武者、黄泉将军及其分身的瞬斩冷却，攻速提高40%，持续5秒。冷却19秒。",
+          "passive": ""
+        },
+        {
+          "active": "立即重置我方鬼武者、黄泉将军及其分身的瞬斩冷却，攻速提高50%，持续5秒。冷却18秒。",
+          "passive": ""
+        },
+        {
+          "active": "立即重置我方鬼武者、黄泉将军及其分身的瞬斩冷却，攻速提高60%，持续5秒。冷却17秒。",
+          "passive": ""
+        },
+        {
+          "active": "立即重置我方鬼武者、黄泉将军及其分身的瞬斩冷却，攻速提高70%，持续5秒。冷却16秒。",
+          "passive": ""
+        }
+      ]
+    },
+    "49": {
+      "name": "黄泉面具",
+      "boundUnitIds": [
+        2010
+      ],
+      "active": "",
+      "passive": "鬼分身冷却-12%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军的鬼分身冷却时间缩短12%。"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军的鬼分身冷却时间缩短24%。",
+          "passiveSummary": "鬼分身冷却-24%"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军的鬼分身冷却时间缩短36%。",
+          "passiveSummary": "鬼分身冷却-36%"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军的鬼分身冷却时间缩短48%。",
+          "passiveSummary": "鬼分身冷却-48%"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军的鬼分身冷却时间缩短60%。",
+          "passiveSummary": "鬼分身冷却-60%"
+        }
+      ]
+    },
+    "50": {
+      "name": "黄泉盔甲",
+      "boundUnitIds": [
+        2010
+      ],
+      "active": "",
+      "passive": "护盾80 防御+1",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军防御+1，出场获得80点护盾，持续8秒。"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军防御+2，出场获得110点护盾，持续8秒。",
+          "passiveSummary": "护盾110 防御+2"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军防御+3，出场获得140点护盾，持续8秒。",
+          "passiveSummary": "护盾140 防御+3"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军防御+4，出场获得170点护盾，持续8秒。",
+          "passiveSummary": "护盾170 防御+4"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者和黄泉将军防御+5，出场获得200点护盾，持续8秒。",
+          "passiveSummary": "护盾200 防御+5"
+        }
+      ]
+    },
+    "51": {
+      "name": "黄泉护腕",
+      "boundUnitIds": [
+        2010
+      ],
+      "active": "",
+      "passive": "攻击力+20%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方鬼武者、黄泉将军及其分身的攻击力+20%。"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者、黄泉将军及其分身的攻击力+40%。",
+          "passiveSummary": "攻击力+40%"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者、黄泉将军及其分身的攻击力+60%。",
+          "passiveSummary": "攻击力+60%"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者、黄泉将军及其分身的攻击力+80%。",
+          "passiveSummary": "攻击力+80%"
+        },
+        {
+          "active": "",
+          "passive": "我方鬼武者、黄泉将军及其分身的攻击力+100%。",
+          "passiveSummary": "攻击力+100%"
+        }
+      ]
+    },
+    "52": {
+      "name": "重铠甲",
+      "boundUnitIds": [],
+      "active": "",
+      "passive": "全军防御+2",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "我方全军防御+2。"
+        },
+        {
+          "active": "",
+          "passive": "我方全军防御+4。",
+          "passiveSummary": "全军防御+4"
+        },
+        {
+          "active": "",
+          "passive": "我方全军防御+6。",
+          "passiveSummary": "全军防御+6"
+        },
+        {
+          "active": "",
+          "passive": "我方全军防御+8。",
+          "passiveSummary": "全军防御+8"
+        },
+        {
+          "active": "",
+          "passive": "我方全军防御+10。",
+          "passiveSummary": "全军防御+10"
+        }
+      ]
+    },
+    "53": {
+      "name": "摄魂战盔",
+      "boundUnitIds": [
+        2007
+      ],
+      "active": "",
+      "passive": "唤起攻击+30%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领唤起或转化的亡灵，前8秒攻击力+30%。"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领唤起或转化的亡灵，前8秒攻击力+40%。",
+          "passiveSummary": "唤起攻击+40%"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领唤起或转化的亡灵，前8秒攻击力+50%。",
+          "passiveSummary": "唤起攻击+50%"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领唤起或转化的亡灵，前8秒攻击力+60%。",
+          "passiveSummary": "唤起攻击+60%"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领唤起或转化的亡灵，前8秒攻击力+70%。",
+          "passiveSummary": "唤起攻击+70%"
+        }
+      ]
+    },
+    "54": {
+      "name": "饮血魔剑",
+      "boundUnitIds": [
+        2007
+      ],
+      "active": "",
+      "passive": "吸血10%·击杀转化",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领按实际伤害的10%回血。击杀的敌兵以50%生命转为我方亡灵。"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领按实际伤害的20%回血。击杀的敌兵以60%生命转为我方亡灵。",
+          "passiveSummary": "吸血20%·击杀转化"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领按实际伤害的30%回血。击杀的敌兵以70%生命转为我方亡灵。",
+          "passiveSummary": "吸血30%·击杀转化"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领按实际伤害的40%回血。击杀的敌兵以80%生命转为我方亡灵。",
+          "passiveSummary": "吸血40%·击杀转化"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领按实际伤害的50%回血。击杀的敌兵以90%生命转为我方亡灵。",
+          "passiveSummary": "吸血50%·击杀转化"
+        }
+      ]
+    },
+    "55": {
+      "name": "永夜军旗",
+      "boundUnitIds": [
+        2007
+      ],
+      "active": "",
+      "passive": "大军冷却-4秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领的亡灵大军冷却缩短4秒。"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领的亡灵大军冷却缩短5秒。",
+          "passiveSummary": "大军冷却-5秒"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领的亡灵大军冷却缩短6秒。",
+          "passiveSummary": "大军冷却-6秒"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领的亡灵大军冷却缩短7秒。",
+          "passiveSummary": "大军冷却-7秒"
+        },
+        {
+          "active": "",
+          "passive": "死亡骑士、黑暗统领的亡灵大军冷却缩短8秒。",
+          "passiveSummary": "大军冷却-8秒"
+        }
+      ]
+    },
+    "56": {
+      "name": "坠星罗盘",
+      "boundUnitIds": [
+        1007
+      ],
+      "active": "",
+      "passive": "火球陨石+20%",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "大法师、占星师的大火球和陨石对敌兵的直接伤害+20%。"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的大火球和陨石对敌兵的直接伤害+30%。",
+          "passiveSummary": "火球陨石+30%"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的大火球和陨石对敌兵的直接伤害+40%。",
+          "passiveSummary": "火球陨石+40%"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的大火球和陨石对敌兵的直接伤害+50%。",
+          "passiveSummary": "火球陨石+50%"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的大火球和陨石对敌兵的直接伤害+60%。",
+          "passiveSummary": "火球陨石+60%"
+        }
+      ]
+    },
+    "57": {
+      "name": "霜月法阵",
+      "boundUnitIds": [
+        1007
+      ],
+      "active": "",
+      "passive": "提前0.5秒冰冻",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冻结敌兵所需时间缩短0.5秒。"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冻结敌兵所需时间缩短1秒。",
+          "passiveSummary": "提前1秒冰冻"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冻结敌兵所需时间缩短1.5秒。",
+          "passiveSummary": "提前1.5秒冰冻"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冻结敌兵所需时间缩短2秒。",
+          "passiveSummary": "提前2秒冰冻"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冻结敌兵所需时间缩短2.5秒。",
+          "passiveSummary": "提前2.5秒冰冻"
+        }
+      ]
+    },
+    "58": {
+      "name": "星辰沙漏",
+      "boundUnitIds": [
+        1007
+      ],
+      "active": "",
+      "passive": "风雪冷却-1秒",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冷却缩短1秒。"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冷却缩短2秒。",
+          "passiveSummary": "风雪冷却-2秒"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冷却缩短3秒。",
+          "passiveSummary": "风雪冷却-3秒"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冷却缩短4秒。",
+          "passiveSummary": "风雪冷却-4秒"
+        },
+        {
+          "active": "",
+          "passive": "大法师、占星师的暴风雪冷却缩短5秒。",
+          "passiveSummary": "风雪冷却-5秒"
+        }
+      ]
+    },
+    "59": {
+      "name": "曙光圣铃",
+      "boundUnitIds": [
+        1008
+      ],
+      "active": "",
+      "passive": "复活护盾40",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "天使、炽天使复活的友军获得40点护盾，持续8秒。"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使复活的友军获得60点护盾，持续8秒。",
+          "passiveSummary": "复活护盾60"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使复活的友军获得80点护盾，持续8秒。",
+          "passiveSummary": "复活护盾80"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使复活的友军获得100点护盾，持续8秒。",
+          "passiveSummary": "复活护盾100"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使复活的友军获得120点护盾，持续8秒。",
+          "passiveSummary": "复活护盾120"
+        }
+      ]
+    },
+    "60": {
+      "name": "白羽圣盾",
+      "boundUnitIds": [
+        1008
+      ],
+      "active": "",
+      "passive": "圣盾回血50",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "天使、炽天使施加圣盾时，立即为目标恢复50点生命。",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续5秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使施加圣盾时，立即为目标恢复70点生命。",
+          "passiveSummary": "圣盾回血70",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续5秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使施加圣盾时，立即为目标恢复90点生命。",
+          "passiveSummary": "圣盾回血90",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续5秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使施加圣盾时，立即为目标恢复110点生命。",
+          "passiveSummary": "圣盾回血110",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续5秒"
+          }
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使施加圣盾时，立即为目标恢复130点生命。",
+          "passiveSummary": "圣盾回血130",
+          "passiveTip": {
+            "id": 116,
+            "word": "圣盾",
+            "detail": "受影响的目标单位不会受到任何伤害，持续5秒"
+          }
+        }
+      ]
+    },
+    "61": {
+      "name": "咏光竖琴",
+      "boundUnitIds": [
+        1008
+      ],
+      "active": "",
+      "passive": "光阵治疗+12",
+      "ranks": [
+        {
+          "active": "",
+          "passive": "天使、炽天使的神圣之光每秒为每名友军额外恢复12点生命。"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的神圣之光每秒为每名友军额外恢复24点生命。",
+          "passiveSummary": "光阵治疗+24"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的神圣之光每秒为每名友军额外恢复36点生命。",
+          "passiveSummary": "光阵治疗+36"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的神圣之光每秒为每名友军额外恢复48点生命。",
+          "passiveSummary": "光阵治疗+48"
+        },
+        {
+          "active": "",
+          "passive": "天使、炽天使的神圣之光每秒为每名友军额外恢复60点生命。",
+          "passiveSummary": "光阵治疗+60"
+        }
+      ]
+    }
+  },
+  "sets": {
+    "101": {
+      "name": "丧尸派对",
+      "detail": "处于感染中死亡的单位，会变成丧尸，星级根据当前持有该卡牌的星级决定，如果没持有则按照0星处理"
+    },
+    "102": {
+      "name": "霜卫誓约",
+      "detail": "施放霜晶权杖时，额外使全体敌兵陷入冰冻，持续3秒。"
+    },
+    "103": {
+      "name": "破晓战歌",
+      "detail": "每次吹响冲锋号角时，立即补充1张兵牌。兵牌已满时跳过。"
+    },
+    "104": {
+      "name": "白骨渡魂",
+      "detail": "死灵法师用己方直接出兵的遗体召出的骷髅携魂8秒。天使复活时可用原兵替换携魂骷髅。"
+    },
+    "108": {
+      "name": "盾中藏雷",
+      "detail": "自爆兵主动自爆时，可把炸药交给同格举盾步兵。步兵收盾或阵亡时在当前格引爆，每面盾限1包。"
+    },
+    "109": {
+      "name": "缄默赌约",
+      "detail": "鬼魂的封印改为缄默契约。"
+    },
+    "114": {
+      "name": "战场三结义",
+      "detail": "我方步兵、弓兵、枪兵每阵亡1人，手中所有步兵、弓兵、枪兵的兵牌各升1星。4星可突破，已突破的牌不再提升。"
+    },
+    "115": {
+      "name": "天使恩典",
+      "detail": "僧侣或祭司施放治疗时，全场己方天使和炽天使也获得同等治疗。天使施放复活或高级复活时，额外复活全场己方僧侣和祭司。"
+    },
+    "116": {
+      "name": "百鬼朝拜",
+      "detail": "黄泉将军施放鬼面觉醒时，每格按双方满员10人计算鬼面增益，含空格。完整7格按70人计算，伤害只作用于实际目标。"
+    },
+    "117": {
+      "name": "亡者王庭",
+      "detail": "亡灵大军唤起亡灵后，在施法格立旗10秒。旗帜格及邻近2格内新阵亡且留尸的敌兵全部转为我方亡灵，人数不限。"
+    },
+    "118": {
+      "name": "霜星审判",
+      "detail": "暴风雪每冻住1名敌兵，在该格落下1颗陨星，对格内所有敌兵造成知识×2的混沌伤害。同格可落多颗，总数不限。"
+    },
+    "119": {
+      "name": "黎明礼赞",
+      "detail": "复活或高级复活成功后，从目标格外再选2格，各复活1名友军并附加圣铃护盾。优先救离我方主城最近的友军。"
+    }
+  }
+}

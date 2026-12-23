@@ -31,7 +31,9 @@ inline float WindCoordinate(double Y)
 // Identical UVs on both sides of every border, including the off-board apron.
 inline FVector2D UV(FVector World)
 {
-    return FVector2D(World.Y, -World.X) / 960. + FVector2D(.35, .6);
+    // Stagger the wind streaks in consecutive repeats. Keep the mapping
+    // affine so the large apron triangles interpolate exactly like the cells.
+    return FVector2D(World.Y - .31 * World.X, -World.X - .11 * World.Y) / 960. + FVector2D(.35, .6);
 }
 
 FLinearColor Light(FVector Point, FVector2D Span, int32 Owner, bool Mobile);

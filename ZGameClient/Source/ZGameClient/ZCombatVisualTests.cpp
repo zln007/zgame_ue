@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
+#include "ZSpearSweep.h"
 #include "ZTable.h"
 
 using namespace ZGame;
@@ -12,7 +13,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCombatVisualTest, "ZGame.Landscape.CombatVisu
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZCombatVisualTest::RunTest(const FString&)
 {
-    FImpact Hit{1, 3, 4, 12, false, 8};
+    FImpact Hit{2, 3, 4, 12, false, 8};
     Hit.DelayMs = 80;
     auto Reaction = [&](int32 Age)
     {
@@ -31,7 +32,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     Crit.Critical = true;
     Volley.Observe(Crit, 270);
     TestTrue(TEXT("A simultaneous volley only starts once"), Volley.Critical && Volley.AgeMs == 90);
-    ++Crit.Tick;
+    Crit.Tick += BattleTime::FromTenths(1);
     Volley.Observe(Crit, 370);
     TestTrue(TEXT("Next strike restarts with a stronger kick"), Volley.AgeMs == 0 && Volley.Recoil() == 5);
 
@@ -69,7 +70,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     auto Duel = [&](int32 AttackId)
     {
         G.Start(G.MapFor(false), 312);
-        G.Tick = 2;
+        G.Tick = BattleTime::FromTenths(3) - 1;
         const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
         G.Tiles[Cell].Terrain = 0;
         const int32 A = G.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == AttackId; });
@@ -78,15 +79,34 @@ bool FZCombatVisualTest::RunTest(const FString&)
         G.Army.Add_GetRef(FSoldier{1, B, Cell, -1, 1}).Serial = 92;
     };
     Duel(1001);
+    G.Programs[0].Add(1001); // Sample the opening sword contact, without a preceding cast.
     G.Step();
     if (G.Impacts.Num() != 1 || G.Deaths.Num() != 1)
         return false;
     TestTrue(TEXT("Lethal hit removes the victim now, but shatters on the contact frame"),
              !G.Soldier(92) && G.Deaths[0].Unit.Serial == 92 && G.Impacts[0].Source == 91 &&
              G.Impacts[0].DelayMs == 80 && G.Deaths[0].ContactMs == 380);
-    for (int32 I = 0; I < 8; ++I)
+    TestTrue(TEXT("Undead shatter without leaving a grave"), G.Fallen.IsEmpty());
+    for (int32 I = 0; I < BattleTime::FromTenths(8); ++I)
         G.Step();
     TestTrue(TEXT("Death expires independently of the damage number"), G.Deaths.IsEmpty() && !G.Impacts.IsEmpty());
+    Duel(1003);
+    G.Army[1].Card = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    G.Step();
+    if (!TestTrue(TEXT("The grave waits for the lethal arrow"), G.Fallen.Num() == 1 && G.Fallen[0].Serial == 92 &&
+                  G.Fallen[0].ContactMs == 700 && FGraveVisual::Sample(G.Fallen[0], 699).Opacity == 0))
+        return false;
+    while (G.Tick * BattleTime::Ms < 1400 && G.Winner == -2)
+        G.Step();
+    if (!TestTrue(TEXT("The grave survives fragment cleanup"), G.Deaths.IsEmpty() && G.Fallen.Num() == 1))
+        return false;
+    const auto& Grave = G.Fallen[0];
+    TestTrue(TEXT("The marker counts down for 20 battle seconds and fades over the last second"),
+             FGraveVisual::Sample(Grave, 10700).Remaining == .5f && FGraveVisual::Sample(Grave, 19700).Opacity == 1 &&
+             FGraveVisual::Sample(Grave, 20200).Opacity == .5f && FGraveVisual::Sample(Grave, 20700).Opacity == 0);
+    const uint32 Before = G.StateHash();
+    G.Fallen[0].ContactMs += 100;
+    TestEqual(TEXT("Presentation timing cannot affect replay state"), G.StateHash(), Before);
     for (const auto Form : {EUnitForm::Base, EUnitForm::Advanced})
     {
         Duel(1003);
@@ -120,9 +140,15 @@ bool FZCombatVisualTest::RunTest(const FString&)
                 G.Random.Initialize(Seed);
                 auto& Card = G.Cards[G.Army[0].Card];
                 TestTrue(TEXT("Only the advanced form loads the configured 1031 chance"),
-                         Card.PierceChance == 0 && Card.AdvancedSpec.PierceChance == .5f);
+                         Card.PierceChance == 0 && Card.AdvancedSpec.PierceChance ==
+                         float(G.Data->GetArrayField(TEXT("units"))[G.Army[0].Card]->AsObject()
+                             ->GetObjectField(TEXT("advStats"))->GetNumberField(TEXT("pierceChance"))));
                 G.Army[0].Form = Form;
-                Card.AdvancedSpec.Crit = Card.Crit = Critical ? 1 : 0;
+                const int32 Stars = G.Army[0].Stars(Card);
+                Card.AdvancedSpec.Crit = Card.Crit = Critical ? 1.f : -Card.Spec(Form).Multipliers(Stars).CritBonus;
+                auto Roll = G.Random;
+                Roll.GetUnsignedInt(); // Critical roll precedes the independent pierce roll.
+                const bool Pierce = BattleRandom::Roll(Roll, Card.Spec(Form).PierceChance);
                 G.Army[1].Cooldown = 10;
                 G.Army[1].HP = 100;
                 G.Cards[G.Army[1].Card].Defense = 8;
@@ -130,9 +156,8 @@ bool FZCombatVisualTest::RunTest(const FString&)
                 if (G.Impacts.Num() != 1)
                     return false;
                 const auto& Shot = G.Impacts[0];
-                const bool Pierce = Form == EUnitForm::Advanced && Seed == 1;
-                const float Raw = Card.Spec(Form).Attack * (Critical ? 1.5f : 1.f);
-                const float Armor = G.Cards[G.Army[1].Card].Armor(4);
+                const FFixed Raw = Card.Spec(Form).AttackPower(Stars) * (Critical ? 1.5f : 1.f);
+                const FFixed Armor = G.Cards[G.Army[1].Card].Armor(4);
                 TestTrue(TEXT("The same independent roll drives defense bypass and the visible shot"),
                          Shot.PierceShot == Pierce && Shot.Critical == Critical && Shot.Amount == Raw - (Pierce ? 0 : Armor) &&
                          G.Army[1].HP == 100 - Shot.Amount && G.Reports[0][G.Army[0].Card].Damage == Shot.Amount);
@@ -182,7 +207,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
         const auto& Body = G.Cards[G.Army[0].Card].Spec(Form);
         if (!Body.Frames[2].IsValidIndex(8))
             return false;
-        const int32 Release = (G.Tick + 1) * 100 + Body.Frames[2][7]; // Beginning of attack pose 9.
+        const int32 Release = (G.Tick + 1) * BattleTime::Ms + Body.Frames[2][7]; // Beginning of attack pose 9.
         const int32 Contact = Release + 120;
         G.Step();
         if (G.Impacts.Num() != 1 || G.Deaths.Num() != 1)
@@ -218,8 +243,40 @@ bool FZCombatVisualTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("Mage orb leaves on the attack socket frame and travels for 150 ms"),
              G.Impacts.Num() == 1 && G.Impacts[0].Projectile == EAttackProjectile::MageOrb &&
-             G.Impacts[0].LaunchMs() == G.Tick * 100 + G.Cards[G.Army[0].Card].ImpactMs &&
+             G.Impacts[0].LaunchMs() == G.Tick * BattleTime::Ms + G.Cards[G.Army[0].Card].ImpactMs &&
              G.Impacts[0].FlightMs() == 150);
+    for (const auto Form : {EUnitForm::Base, EUnitForm::Advanced})
+    {
+        for (bool Building : {false, true})
+        {
+            Duel(2006);
+            auto& Caster = G.Army[0];
+            Caster.Form = Form;
+            Caster.Necromancer.CurseReady = Caster.Necromancer.BlastReady = Caster.Necromancer.KingReady = 100;
+            const auto& Spec = G.Cards[Caster.Card].Spec(Form);
+            if (Building)
+            {
+                G.Army.Pop();
+                auto& Site = G.Tiles[G.Tiles[Caster.Cell].Adjacent[0]];
+                Site.Site = ESite::Mine;
+                Site.Side = 1;
+                Site.HP = 100;
+            }
+            G.Step();
+            if (!TestTrue(TEXT("Only one soul bolt per normal attack"), G.Impacts.Num() == 1))
+                return false;
+            const auto& Bolt = G.Impacts[0];
+            const int32 Start = G.Tick * BattleTime::Ms;
+            const int32 ReleaseIndex = Form == EUnitForm::Advanced ? 4 : 8;
+            TestTrue(TEXT("Soul bolt leaves the palm or skull on its release pose and shatters at the target"),
+                Bolt.Projectile == EAttackProjectile::SoulBolt && !Bolt.Melee && (Bolt.Target < 0) == Building &&
+                Bolt.SourceForm == Form && Spec.Frames[2].IsValidIndex(ReleaseIndex) &&
+                Spec.Frames[2][ReleaseIndex-1] == Spec.ImpactMs &&
+                !Bolt.InFlight(Start + 319) && Bolt.InFlight(Start + 320) && Bolt.InFlight(Start + 519) &&
+                !Bolt.InFlight(Start + 520) && Bolt.ContactMs() == Start + 520 &&
+                (Building || (G.Deaths.Num() == 1 && G.Deaths[0].ContactMs == Bolt.ContactMs())));
+        }
+    }
     Duel(1005);
     G.Army[1].Cooldown = 10;
     const int32 Windup = G.Cards[G.Army[0].Card].Bomber.ImpactTicks;
@@ -227,13 +284,15 @@ bool FZCombatVisualTest::RunTest(const FString&)
         G.Step();
     TestTrue(TEXT("Self destruction uses only its authored clip"),
              G.TerminalAttacks.Num() == 1 && G.Deaths.Num() == 1 && G.Deaths[0].Unit.Serial == 92 &&
-             G.Deaths[0].ContactMs == G.Tick * 100);
+             G.Deaths[0].ContactMs == G.Tick * BattleTime::Ms);
+    TestTrue(TEXT("The bomber leaves a grave without a shatter"),
+             G.Fallen.Num() == 1 && G.Fallen[0].Serial == 91 && G.Fallen[0].ContactMs == G.Tick * BattleTime::Ms);
     Duel(1001);
-    TestTrue(TEXT("Rematch clears death cues"), G.Deaths.IsEmpty() && G.TerminalAttacks.IsEmpty());
-    G.Tick = 9;
+    TestTrue(TEXT("Rematch clears death cues"), G.Deaths.IsEmpty() && G.TerminalAttacks.IsEmpty() && G.Fallen.IsEmpty());
+    G.Tick = BattleTime::Hz - 1;
     G.Army.RemoveAt(0);
     G.Tiles[G.Army[0].Cell].Terrain = 103;
-    G.Army[0].Burn = {10, MAX_int32};
+    G.Army[0].Burn = {BattleTime::Hz, MAX_int32};
     G.Step();
     if (G.Impacts.Num() != 1 || G.Deaths.Num() != 1)
         return false;
@@ -241,16 +300,219 @@ bool FZCombatVisualTest::RunTest(const FString&)
     Lava.Observe(G.Impacts[0], 1000);
     TestTrue(TEXT("Terrain can kill without starting a weapon impact"),
              !Lava.Event && !Lava.Flash() && G.Deaths[0].ContactMs == 1000);
+
+    Duel(1001);
+    const FSoldier Human = G.Army[0];
+    G.Army.Reset();
+    G.Tick = BattleTime::Hz - 1;
+    for (int32 I = 0; I <= FUnitDeath::Limit; ++I)
+    {
+        auto& U = G.Army.Add_GetRef(Human);
+        U.Serial = I;
+        U.Cell = Human.Cell + I / 5;
+        U.HP = 1;
+        U.Burn = {BattleTime::Hz, MAX_int32};
+        G.Tiles[U.Cell].Terrain = 103;
+    }
+    G.Step();
+    TestTrue(TEXT("Mass casualties retain every grave even when the oldest shatter is culled"),
+             G.Deaths.Num() == FUnitDeath::Limit && G.Fallen.Num() == FUnitDeath::Limit + 1 &&
+             G.Fallen[0].Serial == 0 && G.Fallen[0].ContactMs == 1000 && G.Fallen[1].Slot != G.Fallen[0].Slot);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZSpearSweepTest, "ZGame.Landscape.Hand.CourageSpear",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZSpearSweepTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 Pike = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1002; });
+    const int32 Victim = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    for (int32 Side : {0, 1})
+    {
+        G.Start(G.MapFor(false), 312, true);
+        G.Auto = G.RedAuto = false;
+        G.Tick = 10;
+        const auto Form = Side ? EUnitForm::Advanced : EUnitForm::Base;
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = 0;
+        G.Loadouts[Side] = {};
+        auto AddVictim = [&]()
+        {
+            if (!G.GMSpawn(1 - Side, Cell, Victim, false).IsEmpty() || G.Army.Last().Cell != Cell) return false;
+            G.Army.Last().Cooldown = 30;
+            G.Army.Last().HandStars = 0;
+            return true;
+        };
+        if (!G.GMSpawn(Side, Cell, Pike, Side == 1).IsEmpty() || !AddVictim()) return false;
+        G.Army[1].HP = 5000;
+        auto Attack = [&]()
+        {
+            G.Impacts.Reset();
+            auto& U = G.Army[0];
+            U.Cooldown = U.Recovery = 0;
+            U.AI.NextDecision = INDEX_NONE;
+            G.Step();
+        };
+        for (int32 I = 0; I < 3; ++I)
+        {
+            Attack();
+            TestTrue(TEXT("Ordinary spear attack"), G.Impacts.Num() == 1 && !G.Impacts[0].SpearSweep);
+        }
+        G.Loadouts[Side].Ids[3] = int32(Equipment::EEffect::CourageSpear);
+        for (int32 I = 1; I <= 6; ++I)
+        {
+            if (I == 6)
+            {
+                if (!AddVictim() || !AddVictim()) return false;
+                G.Army.Last().HP = 1;
+            }
+            Attack();
+            if (!TestTrue(TEXT("One sweep every third swing, even with a lone target"),
+                G.Impacts.Num() == (I == 6 ? 3 : 1) && G.Impacts[0].SpearSweep == (I % 3 == 0)))
+                return false;
+        }
+        const auto& Hit = G.Impacts[0];
+        TestTrue(TEXT("The sweep and lethal splash share the primary contact"),
+            Hit.DelayMs > 0 && Hit.DelayMs == G.Cards[Pike].Spec(Form).ImpactMs &&
+            !G.Impacts[1].SpearSweep && !G.Impacts[2].SpearSweep &&
+            G.Impacts[1].ContactMs() == Hit.ContactMs() && G.Impacts[2].ContactMs() == Hit.ContactMs() &&
+            G.Deaths.Num() == 1 && G.Deaths[0].ContactMs == Hit.ContactMs());
+    }
+    for (bool Reduced : {false, true})
+        for (int32 Ms : {-1, 0, 90, 200, FSpearSweep::DurationMs})
+        {
+            FSurface Ink, Glow;
+            FSpearSweep::Draw(Ink, Glow, FVector::ZeroVector, FVector::RightVector, FVector::UpVector, Ms, Reduced);
+            const bool Visible = Ms >= 0 && Ms < FSpearSweep::DurationMs;
+            TestTrue(TEXT("Trail only visible during follow-through"),
+                !Ink.Indices.IsEmpty() == Visible && !Glow.Indices.IsEmpty() == Visible);
+        }
     return true;
 }
 
 // Fixed, unsaved preview of two real exchanges. Includes mirrored and airborne victims.
 void AZBattleHUD::CheckCombatFX()
 {
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZSpearSweep")))
+    {
+        if (!TestStep)
+        {
+            Speed = 0;
+            Game.Auto = Game.RedAuto = false;
+            Game.Tick = 0;
+            Game.Army.Reset();
+            Game.IndexArmy();
+            for (int32 Castle : Game.Castle) Game.Tiles[Castle].Cooldown = 30;
+            Table->March.Reset();
+            Table->Scenic = !FParse::Param(FCommandLine::Get(), TEXT("ZSpearHUD"));
+            Table->Zoom = Table->Scenic ? (Mobile ? 3.f : 3.7f) : 1.f;
+            const int32 Mid = (Game.Rows / 2 - 1) * Game.Cols + Game.Cols / 2;
+            Table->Pan = {Table->Centers[Mid].Y, Table->Centers[Mid].X + 20};
+            for (int32 Side : {0, 1})
+            {
+                const int32 Cell = Mid + (Side ? 1 : -1);
+                Game.Loadouts[Side] = {{0, 1, 2, int32(Equipment::EEffect::CourageSpear)}};
+                Game.Tiles[Cell].Terrain = 0;
+                for (int32 Id : {1002, 1001, 2001})
+                {
+                    const int32 Card = Game.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; });
+                    const bool Pike = Id == 1002;
+                    if (!Game.GMSpawn(Pike ? Side : 1 - Side, Cell, Card, Pike && Side).IsEmpty() ||
+                        Game.Army.Last().Cell != Cell)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("Spear sweep preview needs two open cells on map 101"));
+                        TestStep = INDEX_NONE;
+                        return;
+                    }
+                    auto& U = Game.Army.Last();
+                    U.HandStars = 0;
+                    U.AI.Born = -BattleTime::Hz;
+                    U.Cooldown = Pike ? 0 : 30;
+                    if (Pike) U.Gear.SpearHits = 2;
+                }
+            }
+        }
+        const int32 Frame = TestStep++ - 12;
+        SamplePreview(Frame);
+        if (Frame >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("SpearSweep-%s-%02d.png"),
+                Mobile ? TEXT("Mobile") : TEXT("Desktop"), Frame), true, false);
+        if (Frame == 20) TestStep = INDEX_NONE;
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZMelee")))
+    {
+        // Deliberately leave both duelists in rear slots after their front ranks depart.
+        const int32 Cell = (Game.Rows / 2 + 1) * Game.Cols + Game.Cols / 2;
+        if (!TestStep)
+        {
+            Speed = 0;
+            Game.Auto = Game.RedAuto = false;
+            Game.GMUsed = true;
+            Game.Tick = 2;
+            Game.Army.Reset();
+            Table->March.Reset();
+            Table->Scenic = true;
+            Table->Zoom = 2.4f;
+            Table->Pan = {Table->Centers[Cell].Y - 48, Table->Centers[Cell].X + 110};
+            for (int32 C = Cell - 2; C <= Cell + 1; ++C)
+                Game.Tiles[C].Terrain = 0;
+            auto& Tower = Game.Tiles[Cell - 1];
+            Tower.Site = ESite::Tower;
+            Tower.Tower = Game.Towers.IndexOfByPredicate([](const FRow& R) { return R->GetIntegerField(TEXT("id")) == 120; });
+            Tower.Side = 1;
+            Tower.Level = 2;
+            Tower.HP = Tower.MaxHP = 750;
+            Tower.Cooldown = 30;
+            auto Add = [&](int32 Id, int32 Side, int32 At)
+            {
+                const int32 Card = Game.Cards.IndexOfByPredicate([=](const FCard& C) { return C.Id == Id; });
+                auto& U = Game.Army.Add_GetRef(FSoldier{Side, Card, At, -1, 200});
+                U.Serial = 100 + Game.Army.Num();
+                U.HandStars = 1;
+            };
+            Add(1001, 0, Cell + 1);
+            Add(1001, 1, Cell + 1);
+            Add(2010, 0, Cell - 2);
+            Game.Army.Last().Form = EUnitForm::Advanced;
+            Game.Army.Last().Oni.BladeUntil = Game.Tick + Game.Cards[Game.Army.Last().Card].Oni.BladeDuration;
+            Add(1001, 0, Cell + 1);
+            Add(2001, 1, Cell + 1);
+            Game.IndexArmy();
+        }
+        if (TestStep == 1)
+        {
+            Game.Army.RemoveAt(0, 2);
+            Game.IndexArmy();
+            ++Game.Tick;
+        }
+        const int32 N = TestStep - 6;
+        SamplePreview(N, 3);
+        if (N == 17 || N == 55)
+        {
+            const auto& M = Table->March;
+            const double Advance = M[0].Melee.Goal.Y;
+            const double Duel = 90 + M[2].Melee.Goal.Y - M[1].Melee.Goal.Y;
+            UE_LOG(LogTemp, Display, TEXT("Melee preview frame %d: tower advance %.1f, duel spacing %.1f"), N, Advance, Duel);
+            if (Advance < 57 || Advance > 73 || Duel < 35 || Duel > 58)
+                UE_LOG(LogTemp, Error, TEXT("Melee preview missed contact"));
+        }
+        if ((N == 0 || N == 5 || N == 10 || N == 12 || N == 17 || N == 30 || N == 50 || N == 55) &&
+            FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Melee-%s-%02d.png"),
+                Mobile ? TEXT("Mobile") : TEXT("Desktop"), N), true, false);
+        TestStep = N < 56 ? TestStep + 1 : INDEX_NONE;
+        return;
+    }
+    const bool Graves = FParse::Param(FCommandLine::Get(), TEXT("ZGraves"));
     const bool Pierce = FParse::Param(FCommandLine::Get(), TEXT("ZPierce"));
     const bool Holy = FParse::Param(FCommandLine::Get(), TEXT("ZHolyBolt"));
+    const bool Soul = FParse::Param(FCommandLine::Get(), TEXT("ZSoulBolt"));
     const bool PlayScale = (Pierce && FParse::Param(FCommandLine::Get(), TEXT("ZPierceHUD"))) ||
-                           (Holy && FParse::Param(FCommandLine::Get(), TEXT("ZHolyBoltHUD")));
+                           (Holy && FParse::Param(FCommandLine::Get(), TEXT("ZHolyBoltHUD"))) ||
+                           (Soul && FParse::Param(FCommandLine::Get(), TEXT("ZSoulBoltHUD")));
     const bool Arrows = Pierce || FParse::Param(FCommandLine::Get(), TEXT("ZArrows"));
     if (!TestStep)
     {
@@ -267,20 +529,22 @@ void AZBattleHUD::CheckCombatFX()
         Game.Tick = 2;
         Table->March.Reset();
         Table->Scenic = !PlayScale;
-        Table->Zoom = PlayScale ? 1.f : Pierce ? 1.45f : (Arrows || Holy) ? 1.7f : 3.f;
+        Table->Zoom = PlayScale ? 1.f : (Pierce || Soul) ? 1.45f : (Arrows || Holy) ? 1.7f : 3.f;
         const int32 Cell = (Game.Rows / 2 + 1) * Game.Cols + Game.Cols / 2 - 1;
         const auto Mid = (Table->Centers[Cell] + Table->Centers[Cell + 2]) * .5;
         Table->Pan = {Mid.Y, Mid.X + 105};
         for (int32 Id : {1001, 2001, 2005, 2004})
         {
             const int32 I = Game.Army.Num();
+            if (Graves && I == 1)
+                Id = 1001; // Human on the left, undead on the right.
             int32 At = Cell + 2 * (I / 2);
-            if (Holy)
+            if (Holy || Soul)
             {
-                // Monk on the left (one hex), priest on the right (two hexes).
+                // Base form on the left (one hex), advanced form on the right (two hexes).
                 if (I == 0 || I == 2)
                 {
-                    Id = 1004;
+                    Id = Soul ? 2006 : 1004;
                     At += I == 0 ? -1 : 2;
                 }
             }
@@ -304,14 +568,20 @@ void AZBattleHUD::CheckCombatFX()
             if (Holy)
                 for (auto& Ready : U.Monk.ReadyAt)
                     Ready = 100;
-            if ((Pierce || Holy) && (I == 1 || I == 3))
+            if (Soul)
+            {
+                U.AI.Born = -BattleTime::Hz; // Show the palm without new-spawn badges.
+                U.Necromancer.RaiseReady = U.Necromancer.CurseReady = U.Necromancer.BlastReady = U.Necromancer.KingReady = 100;
+            }
+            if ((Pierce || Holy || Soul) && (I == 1 || I == 3))
             {
                 // Separate moving ground and air targets so the two contacts are readable.
                 U.Next = At + (U.Side ? -1 : 1);
                 Game.Tiles[U.Next].Terrain = 0;
-                Game.Cards[Card].Speed = Holy ? .2f : .45f;
+                Game.Cards[Card].Speed = Holy || Soul ? .2f : .45f;
             }
-            if (((Arrows || Holy) && I == 2) || (Pierce && I == 0))
+            if (((Arrows || Holy || Soul) && I == 2) || (Pierce && I == 0) ||
+                (Soul && I == 0 && FParse::Param(FCommandLine::Get(), TEXT("ZSoulLord"))))
             {
                 Game.GMUsed = true;
                 U.Form = EUnitForm::Advanced;
@@ -336,15 +606,19 @@ void AZBattleHUD::CheckCombatFX()
         if (N == 39)
             Game.Army[1].HP = Game.Army[3].HP = 1;
     }
-    if (N >= 0 && N % 3 == 0)
-        Game.Step();
-    if (Holy && (N == 9 || N == 39))
+    // Sample once the survivor walks past, then halfway through the timer, during fade and after expiry.
+    constexpr int32 GraveFrames[] = {90, 345, 630, 660};
+    const int32 End = Graves ? 72 + UE_ARRAY_COUNT(GraveFrames) : 72;
+    const int32 Frame = N >= 72 && N < End ? GraveFrames[N - 72] : N;
+    SamplePreview(Frame);
+    if ((Holy || Soul) && (N == 9 || N == 39))
     {
         const auto& Shots = Game.Impacts;
-        if (Shots.Num() < 2 || Shots.Last(1).Projectile != EAttackProjectile::HolyBolt ||
-            Shots.Last().Projectile != EAttackProjectile::HolyBolt || Shots.Last(1).Target != 1 || Shots.Last().Target != 3)
+        const auto Bolt = Soul ? EAttackProjectile::SoulBolt : EAttackProjectile::HolyBolt;
+        if (Shots.Num() < 2 || Shots.Last(1).Projectile != Bolt ||
+            Shots.Last().Projectile != Bolt || Shots.Last(1).Target != 1 || Shots.Last().Target != 3)
         {
-            UE_LOG(LogTemp, Error, TEXT("Holy bolt preview: unexpected volley at frame %d"), N);
+            UE_LOG(LogTemp, Error, TEXT("Bolt preview: unexpected volley at frame %d"), N);
             TestStep = INDEX_NONE;
             return;
         }
@@ -361,24 +635,32 @@ void AZBattleHUD::CheckCombatFX()
         if (N == 9)
             Game.Army[0].Cooldown = Game.Army[2].Cooldown = 30;
     }
-    Accumulator = FMath::Max(N, 0) % 3 / 30.f;
     if (N == 40 && (Game.Deaths.Num() != 2 || Table->Units.Num() != 2))
     {
         UE_LOG(LogTemp, Error, TEXT("Combat preview: death or pick cleanup failed"));
         TestStep = INDEX_NONE;
         return;
     }
-    if (N == 72)
+    if (Graves && N == 71 && (!Table->BattleFrame(TEXT("textures/unit_grave")) ||
+        Game.Fallen.Num() != 1 || Game.Fallen[0].Serial != 1 || Table->Units.Num() != 2))
     {
-        UE_LOG(LogTemp, Display, TEXT("Combat preview OK: 72 frames, compact %d"), Mobile);
+        UE_LOG(LogTemp, Error, TEXT("Combat preview: missing grave or stale picking target"));
         TestStep = INDEX_NONE;
         return;
     }
-    if (N >= 0 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+    if (N == End)
+    {
+        UE_LOG(LogTemp, Display, TEXT("Combat preview OK: %d frames, compact %d"), End, Mobile);
+        TestStep = INDEX_NONE;
+        return;
+    }
+    if (N >= 0 && (!Graves || N == 38 || N == 50 || N >= 71) && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%s-%03d.png"),
+            Graves ? TEXT("Graves") :
+            Soul ? (PlayScale ? TEXT("SoulBoltHUD") : TEXT("SoulBolt")) :
             Holy ? (PlayScale ? TEXT("HolyBoltHUD") : TEXT("HolyBolt")) :
                 PlayScale ? TEXT("Pierce2HUD") : Pierce ? TEXT("Pierce2") : Arrows ? TEXT("Arrows") : TEXT("Combat"),
-            Mobile ? TEXT("Mobile") : TEXT("Desktop"), N), true, false);
+            Mobile ? TEXT("Mobile") : TEXT("Desktop"), Frame), true, false);
     ++TestStep;
 }
 #endif

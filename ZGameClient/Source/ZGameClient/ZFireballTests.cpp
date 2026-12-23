@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 
@@ -25,6 +26,7 @@ bool FireballDuel(FBattle& G, int32 Cell, bool Advanced)
             return false;
         auto& U = G.Army.Last();
         U.Cooldown = 30;
+        U.SwarmReady = 100; // Keep the vampire target passive during the fireball and its burn.
         U.BlizzardReady = 100;
         U.Mage.MeteorReady = 100; // Isolate the fireball even on the promoted caster.
         if (I)
@@ -55,9 +57,7 @@ void AZBattleHUD::CheckFireballFX()
         Table->Pan = {Mid.Y, Mid.X + 96};
     }
     const int32 Frame = TestStep - 6;
-    if (Frame >= 0 && Frame % 3 == 0)
-        Game.Step();
-    Accumulator = FMath::Max(Frame, 0) % 3 / 30.f;
+    SamplePreview(Frame);
     if (Frame == 30 && (Game.Fireballs.Num() != 1 || Game.Impacts.Num() != 2))
         UE_LOG(LogTemp, Error, TEXT("Fireball preview: expected a single landing and two hits"));
     if (Frame == 60)
@@ -93,11 +93,13 @@ bool FZFireballTest::RunTest(const FString&)
         const int32 Mage = G.Army[0].Card, Side = G.Army[0].Side;
         const auto& Spec = G.Cards[Mage].Spec(G.Army[0].Form);
         const auto& Rules = Spec.Fireball;
-        const float HP = G.Army[1].HP, Armor = G.Cards[G.Army[1].Card].Defense;
+        const auto& Target = G.Cards[G.Army[1].Card];
+        const int32 Stars = Target.BattleStars(G.Army[1].Side, G.Army[1].Form);
+        const FFixed HP = G.Army[1].HP, Armor = Target.Armor(Stars);
         const int32 Release = 1 + Rules.ReleaseTicks, Landing = Release + Rules.FlightTicks;
         Until(Release - 1);
         if (!TestTrue(TEXT("Casting stays put without firing early"), G.Fireballs.IsEmpty() &&
-            G.Army[0].Fireball.Cell == G.Army[1].Cell && G.Army[0].Fireball.ReadyAt == 1 + Rules.Cooldown &&
+            G.Army[0].Fireball.Cell == G.Army[1].Cell && G.Army[0].Fireball.ReadyAt == 1 + G.SkillCooldown(G.Army[0], Rules.Cooldown) &&
             G.Army[0].SkillSlot == 5 && G.MovementLocked(G.Army[0]) && G.Impacts.IsEmpty()))
             return false;
         G.Step();
@@ -109,16 +111,17 @@ bool FZFireballTest::RunTest(const FString&)
         Until(Landing - 1);
         TestTrue(TEXT("Flight never deals early damage"), G.Army[1].HP == HP && G.Impacts.IsEmpty());
         G.Step();
-        const float Direct = Rules.Damage - .8f * Armor;
+        const FFixed Direct = Rules.Damage - .8f * Armor;
         if (!TestTrue(TEXT("Two enemies, one landing and immediate magic damage"),
             G.Fireballs.Num() == 1 && G.Impacts.Num() == 2 && G.Impacts[0].MageHit == EMageHit::Fireball &&
-            G.Impacts[1].ContactMs() == Landing * 100 && G.Army[1].HP == HP - Direct &&
+            G.Impacts[1].ContactMs() == Landing * BattleTime::Ms && G.Army[1].HP == HP - Direct &&
             G.Army[1].SpellBurns.Num() == 1 && G.Army[2].SpellBurns.Num() == 1 && G.BuffIcons(G.Army[1]).Num() == 1))
             return false;
         G.Army[0].Fireball.ReadyAt = 100;
         Until(Landing + Rules.BurnTicks);
-        TestTrue(TEXT("Burn ticks include the final second and credit the caster"),
-            FMath::IsNearlyEqual(G.Army[1].HP, HP - Direct - 3 * (Rules.Burn - .7f * Armor), .001f) &&
+        const FFixed NetBurn = Rules.Burn - .7f * Armor - Target.Zombie.Regeneration(Stars, HP);
+        TestTrue(TEXT("Three burn ticks include the final second and credit the caster despite regeneration"),
+            FixedNear(G.Army[1].HP, HP - Direct - 3 * NetBurn, .001f) &&
             G.Reports[Side][Mage].Damage > Direct * 2 && G.Army[1].SpellBurns.IsEmpty() && G.Fireballs.IsEmpty());
 
         // Compare geometry sampled at the same clock after a seek. No mutable particle state.
@@ -126,7 +129,7 @@ bool FZFireballTest::RunTest(const FString&)
         {
             FSurface Ink, Glow;
             FFireballPaint FX{Ink, Glow, FVector::RightVector, FVector::UpVector, Advanced};
-            FX.Draw(Shot, Landing * 100 + Age, FVector(0, -200, 30), FVector::ZeroVector, .28f);
+            FX.Draw(Shot, Landing * BattleTime::Ms + Age, FVector(0, -200, 30), FVector::ZeroVector, .28f);
             return MoveTemp(Ink.P);
         };
         const auto Flight = Sample(-150), Burst = Sample(90), Ash = Sample(470);
@@ -136,17 +139,17 @@ bool FZFireballTest::RunTest(const FString&)
     }
     if (!Start(false))
         return false;
-    Until(7);
+    Until(1 + G.Cards[G.Army[0].Card].Fireball.ReleaseTicks);
     G.Army[0].HP = 0;
     G.Army[1].Cell = G.Army[2].Cell = G.Army[0].Cell;
-    Until(11);
+    Until(1 + BattleTime::Hz);
     TestTrue(TEXT("A miss after caster death still explodes on the locked cell"),
         G.Fireballs.Num() == 1 && G.Impacts.IsEmpty() && G.Fireballs[0].TargetCell != G.Army[0].Cell);
     if (!Start(false))
         return false;
-    Until(6);
-    G.Army[0].Frost.Until = 10;
-    Until(11);
+    Until(G.Cards[G.Army[0].Card].Fireball.ReleaseTicks);
+    G.Army[0].Frost.Until = BattleTime::Hz;
+    Until(1 + BattleTime::Hz);
     TestTrue(TEXT("Frozen at release cancels the shot; rematch keeps no old explosions"),
         G.Fireballs.IsEmpty() && G.Impacts.IsEmpty());
     return true;

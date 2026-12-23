@@ -1,6 +1,7 @@
 #include "ZMarch.h"
 #include "ZAIEditor.h"
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "Misc/FileHelper.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -24,6 +25,241 @@ int32 AIDuel(FBattle& G, int32 Left, int32 Right, int32 Gap)
     return Cell;
 }
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAITowerTest, "ZGame.Landscape.AI.TowerTargets",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAITowerTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false)) return false;
+    const auto& Book = G.AI;
+    TestTrue(TEXT("Only complete attackable selectors"), Book.ValidTowerTarget({6,50}) &&
+        !Book.ValidTowerTarget({6}) && !Book.ValidTowerTarget({6,42}) && !Book.ValidTowerTarget({9,1}) &&
+        !Book.ValidTowerTarget({FAIRef::NearestEnemyMine}) && !Book.ValidTowerTarget({FAIRef::EnemyCastle}) &&
+        !Book.ValidTowerTarget({16}) && !Book.ValidTowerTarget({19}) && !Book.ValidTowerTarget({99}));
+    FAILibrary Lib, Restored;
+    TestTrue(TEXT("Legacy library has no override"), Restored.Decode(Book, Lib.Encode(Book)) && Restored.TowerTargets.IsEmpty());
+    for (const auto& Form : G.Towers)
+        TestEqual(TEXT("All tower forms target the nearest invader by default"),
+                  Form->GetIntegerField(TEXT("seek")), FAIRef::NearestInvader);
+    Lib.TowerTargets.Add(1, FAIRef{6,50});
+    Lib.TowerTargets.Add(2, FAIRef{18});
+    Lib.TowerTargets.Add(3, FAIRef{10});
+    if (!Restored.Decode(Book, Lib.Encode(Book))) return false;
+    Restored.Apply(G);
+    TestTrue(TEXT("Round trip ignores missing parameters, does not equip a soldier or opponent"),
+        G.TowerTargets[0].Num() == 2 && G.TowerTargets[0].FindRef(1) == FAIRef{6,50} &&
+        G.TowerTargets[0].FindRef(2) == FAIRef{18} && G.Programs[0].IsEmpty() && G.TowerTargets[1].IsEmpty());
+
+    const int32 Guard = AICard(G, 1001), Archer = AICard(G, 1003);
+    auto Start = [&](bool Hand, int32 TowerKind, int32 Second) -> int32
+    {
+        G.Start(G.MapFor(false), 31, Hand);
+        G.RedAuto = false;
+        G.Tick = 0;
+        G.Gold[0] = 2000;
+        const int32 Cell = G.Cols / 2 - 1;
+        if (!G.GMBuild(0, Cell, ESite::Tower, G.TowerRoot(TowerKind)).IsEmpty() ||
+            !G.GMSpawn(1, Cell + 1, Guard, false).IsEmpty() ||
+            !G.GMSpawn(1, Cell + 3, Second, false).IsEmpty()) return INDEX_NONE;
+        for (auto& U : G.Army) U.Frost.Until = 100;
+        return Cell;
+    };
+    for (bool Hand : {false, true})
+    {
+        const int32 Cell = Start(Hand, 1, Archer);
+        if (Cell < 0) return false;
+        auto& Tower = G.Tiles[Cell];
+        auto Fire = [&](FAIRef Ref, int32 Expected)
+        {
+            if (Ref.Id) G.TowerTargets[0].Add(1, Ref);
+            else G.TowerTargets[0].Remove(1);
+            G.Army[0].HP = G.MaxHP(G.Army[0]);
+            G.Army[1].HP = G.MaxHP(G.Army[1]) * .4f;
+            Tower.Cooldown = 0;
+            G.Impacts.Reset();
+            const int32 Serial = G.Army[Expected].Serial;
+            G.Step();
+            return G.Impacts.Num() == 1 && G.Impacts[0].From == Cell && G.Impacts[0].Target == Serial;
+        };
+        TestTrue(TEXT("Default and filtered targets"), Fire({}, 0) && Fire({3}, 1) && Fire({4}, 0) &&
+            Fire({6,50}, 1) && Fire({6,25}, 0) && Fire({10,2}, 1) && Fire({8}, 1) && Fire({18}, 1));
+        G.Army[1].ShieldUntil = G.Tick + 2;
+        TestTrue(TEXT("Unavailable preferred target falls back to default"), Fire({10,2}, 0));
+        G.Army[1].ShieldUntil = 0;
+        G.Army[1].Cell = Cell + 5;
+        TestTrue(TEXT("Never reaches outside range"), Fire({8}, 0));
+        G.Army[1].Cell = Cell + 3;
+        TestTrue(TEXT("Keep first acquires by default"), Fire({2}, 0));
+        Swap(G.Army[0].Cell, G.Army[1].Cell);
+        TestTrue(TEXT("Lock follows unit, not cell"), Fire({2}, 0));
+        G.Army[0].ShieldUntil = G.Tick + 2;
+        TestTrue(TEXT("Lock reacquires a legal target"), Fire({2}, 1));
+        G.Army[0].ShieldUntil = 0;
+        TestTrue(TEXT("Keep cell retains the cell when units change places"), Fire({13}, 1));
+        Swap(G.Army[0].Cell, G.Army[1].Cell);
+        TestTrue(TEXT("Replacement soldier in selected cell"), Fire({13}, 0));
+        if (!G.Upgrade(0, Cell, 0).IsEmpty() || !G.Upgrade(0, Cell, 0).IsEmpty() ||
+            !G.Upgrade(0, Cell, 2).IsEmpty()) return false;
+        Swap(G.Army[0].Cell, G.Army[1].Cell);
+        // Keep the archer alive through both potential crits. The default must ignore the guard's higher HP.
+        const float Bolt = G.Towers[Tower.Tower]->GetNumberField(TEXT("atk"));
+        G.Army[0].HP = 3 * Bolt;
+        G.Army[1].HP = 2 * Bolt;
+        const int32 Locked = G.Army[1].Serial;
+        Tower.Cooldown = 0;
+        G.Impacts.Reset();
+        G.Step();
+        TestTrue(TEXT("Upgrade retains occupied-cell preference over branch default"), G.Impacts.Num() == 1 &&
+            G.Impacts[0].Target == Locked);
+        if (G.Army.Num() != 2) return false;
+        G.Army[1].HP = 2 * Bolt;
+        G.TowerTargets[0].Remove(1);
+        Tower.Cooldown = 0;
+        G.Impacts.Reset();
+        G.Step();
+        TestTrue(TEXT("Restoring the 142 default chooses the near invader over the higher HP guard"),
+            G.Impacts.Num() == 1 && G.Impacts[0].Target == Locked);
+        if (G.Army.Num() != 2) return false;
+        const int32 Other = Cell + 4;
+        if (!G.GMBuild(1, Other, ESite::Tower, G.TowerRoot(1)).IsEmpty()) return false;
+        G.Tiles[Other].Cooldown = 5;
+        G.TowerTargets[0].Add(1, FAIRef{FAIRef::NearestEnemyTower});
+        Tower.Cooldown = 0;
+        G.Impacts.Reset();
+        G.Step();
+        TestTrue(TEXT("A farther enemy tower can be selected over troops"), G.Impacts.Num() == 1 &&
+            G.Impacts[0].To == Other && G.Tiles[Other].HP < G.Tiles[Other].MaxHP);
+        TestTrue(TEXT("Troop-only target ignores a tower with more HP"), Fire({FAIRef::NearestEnemyUnit}, 1));
+    }
+    const int32 Border = Start(true, 1, AICard(G, 2001));
+    if (Border < 0) return false;
+    G.TowerTargets[0].Add(1, FAIRef{11, G.Cards[G.Army[1].Card].RaceId});
+    const int32 Skeleton = G.Army[1].Serial;
+    G.Step();
+    TestTrue(TEXT("Race selector uses the same faction IDs as soldier AI"),
+        G.Impacts.Num() == 1 && G.Impacts[0].Target == Skeleton);
+    const int32 Cell = Start(true, 2, AICard(G, 1008));
+    if (Cell < 0) return false;
+    G.Army[1].Cell = Cell + 2;
+    const FFixed AirHP = G.Army[1].HP;
+    G.Step();
+    TestTrue(TEXT("Ground-only cannon ignores flyers in selection and splash"), G.Impacts.Num() == 1 &&
+        G.Impacts[0].Target == G.Army[0].Serial && G.Army[1].HP == AirHP);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIRaiseShieldTest, "ZGame.Landscape.AI.RaiseShield",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAIRaiseShieldTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 Infantry = AICard(G, 1001);
+    if (Infantry < 0) return false;
+    const auto& Card = G.Cards[Infantry];
+    TestTrue(TEXT("Both forms expose the active trait, including a zero-star hand"),
+        Card.Traits[0].Name == TEXT("举盾") && Card.CastMode(5, 0) == ECastMode::AI &&
+        Card.AdvancedSpec.CastMode(5, 4) == ECastMode::AI && Card.CastMode(4, 4) == ECastMode::Unavailable);
+    for (bool Advanced : {false, true})
+    {
+        G.Start(G.MapFor(false), 312, !Advanced);
+        G.Tick = 0;
+        G.Auto = G.RedAuto = false;
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = G.Tiles[Cell + 1].Terrain = 0;
+        auto& Plan = G.Programs[0].Add(1001);
+        const int32 Slot = Advanced ? 0 : 5;
+        Plan.Rules.Add({1, {2}, {}, {{21, Slot}}, {}, {{1, Slot}}});
+        Plan.Rules.Add({2, {2}, {}, {{13}}, {}, {{4}}});
+        Plan.Rules.Add({3, {2}, {}, {}, {}, {{4}}});
+        if (!G.AI.Validate(Plan) || !G.GMSpawn(0, Cell, Infantry, Advanced).IsEmpty()) return false;
+        auto& U = G.Army[0];
+        if (!Advanced) U.HandStars = 0;
+        const auto& Spec = Card.Spec(U.Form);
+        const FFixed Normal = G.MoveRate(U);
+        U.SealUntil = 3;
+        G.Step();
+        TestTrue(TEXT("Seal blocks release without spending the cooldown"), !U.GuardReady && U.AI.LastRule == 3);
+        G.Step();
+        U.Next = Cell + 1;
+        G.Step();
+        const int32 Start = G.Tick;
+        TestTrue(TEXT("Explicit and any-skill casts raise the shield while moving"),
+            U.AI.Last == EAIIntent::Cast && U.SkillSlot == 5 && U.Guarding(Start) &&
+            U.GuardUntil == Start + 5 * BattleTime::Hz && U.GuardReady == Start + 10 * BattleTime::Hz &&
+            G.BuffIcons(U).Contains(G.Buffs.Find(109)) && U.Next == Cell + 1 && U.Progress > 0);
+        TestFixedEqual(*this, TEXT("Movement cost"), G.MoveRate(U), .6f * Normal, .0001f);
+        const int32 Clock = U.MotionMs(Start) + 1200;
+        const auto Pose = Spec.Sample(U, true, .8f, Clock, 10000);
+        TestTrue(TEXT("Raised walk loops and yields to stationary and attack poses"),
+            Pose.Track >= 3 && Pose.Index >= 0 && Spec.Action(Pose.Track) == TEXT("skill/skill1") &&
+            Spec.ActionTrack(U, false, Clock, 10000) == 0 && Spec.ActionTrack(U, false, Clock, 0) == 2);
+        const uint32 Hash = G.StateHash();
+        ++U.GuardReady;
+        TestNotEqual(TEXT("Replays check per-soldier cooldowns"), G.StateHash(), Hash);
+        --U.GuardReady;
+        for (int32 I = 1; I < 5 * BattleTime::Hz; ++I) G.Step();
+        TestTrue(TEXT("AI recognizes the gain through the last tick"), U.Guarding(G.Tick) && U.AI.LastRule == 2);
+        G.Step();
+        TestTrue(TEXT("Expiry restores walking while the cooldown continues"),
+            !U.Guarding(G.Tick) && !U.SkillSlot && G.MoveRate(U) == Normal && !G.BuffIcons(U).Contains(G.Buffs.Find(109)));
+        for (int32 I = 1; I < 5 * BattleTime::Hz; ++I) G.Step();
+        TestFalse(TEXT("No early renewal"), U.Guarding(G.Tick));
+        G.Step();
+        TestTrue(TEXT("Can recast on the cooldown boundary"), G.Tick == Start + 10 * BattleTime::Hz && U.Guarding(G.Tick));
+    }
+
+    // A point-blank shot still uses the weapon's reach. Compare to an identical unguarded defender.
+    for (int32 Enemy : {1003, 2001})
+        for (bool Guard : {false, true})
+        {
+            AIDuel(G, 1001, Enemy, 0);
+            G.RedAuto = false;
+            if (Guard) G.Programs[0].Remove(1001); // Default warrior template, rule 1012.
+            else G.Programs[0].Add(1001).Rules.Add({1, {2}, {}, {}, {}, {{2,5}}});
+            auto& Attacker = G.Cards[G.Army[1].Card];
+            Attacker.Crit = 0;
+            const FFixed Before = G.Army[0].HP;
+            const FFixed Power = Attacker.AttackPower(4) - G.Armor(G.Army[0]);
+            G.Step();
+            TestEqual(TEXT("Only release actions start the trait"), G.Army[0].Guarding(G.Tick), Guard);
+            TestFixedEqual(*this, TEXT("Only ranged hits are halved after armor"), Before - G.Army[0].HP,
+                      Power * (Guard && Enemy == 1003 ? .5f : 1.f), .001f);
+        }
+
+    // Keep the same shield through a building shot, a direct spell impact and its burn tick.
+    G.Start(G.MapFor(false), 312);
+    G.Auto = G.RedAuto = false;
+    G.Tick = 0;
+    G.Programs[0].Add(1001).Rules.Add({1, {2}, {}, {}, {}, {{1,5}, {4}}});
+    auto& Castle = G.Tiles[G.Castle[1]];
+    const int32 At = Castle.Adjacent[0], Mage = AICard(G, 1007);
+    G.Tiles[At].Terrain = 0;
+    Castle.Cooldown = 30;
+    if (Mage < 0 || !G.GMSpawn(0, At, Infantry, false).IsEmpty()) return false;
+    G.Step();
+    auto& Guard = G.Army[0];
+    const FFixed Armor = G.Armor(Guard);
+    const FFixed HP = Guard.HP;
+    Castle.Cooldown = 0;
+    G.Step();
+    const float Shot = G.Data->GetObjectField(TEXT("castle"))->GetNumberField(TEXT("atk"));
+    TestFixedEqual(*this, TEXT("Castle shots respect raised shields"), HP - Guard.HP, (Shot - Armor) * .5f, .001f);
+    Castle.Cooldown = 30;
+    const auto& Fire = G.Cards[Mage].Fireball;
+    Guard.Ward = {5, 5, 100};
+    G.Fireballs.Add({{90, 1, Mage, G.Castle[1], EUnitForm::Base}, At, G.Tick, G.Tick + 1});
+    const FFixed BeforeFire = Guard.HP;
+    G.Step();
+    TestFixedEqual(*this, TEXT("Ward absorbs before armor and guard"), BeforeFire - Guard.HP,
+              (Fire.Damage - 5 - .8f * Armor) * .5f, .001f);
+    const FFixed BeforeBurn = Guard.HP;
+    for (int32 I = 0; I < BattleTime::Hz; ++I) G.Step();
+    TestFixedEqual(*this, TEXT("Burn ignores the raised shield"), BeforeBurn - Guard.HP,
+              FMath::Max(FFixed(1), Fire.Burn - .7f * Armor), .001f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIEngagementTest, "ZGame.Landscape.AI.Engagement",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZAIEngagementTest::RunTest(const FString&)
@@ -31,6 +267,7 @@ bool FZAIEngagementTest::RunTest(const FString&)
     FBattle G;
     if (!G.Load())
         return false;
+    G.Programs[0].Add(1001).Rules.Add({1004, {2}, {}, {}, {9}, {{3}}}); // First order must be a melee approach.
     for (int32 Reverse : {0, 1})
     {
         const int32 C = AIDuel(G, 1001, 2001, 1);
@@ -41,7 +278,7 @@ bool FZAIEngagementTest::RunTest(const FString&)
         G.Step();
         TestTrue(TEXT("Only the first melee soldier commits to a crossing"),
             Mover.Next == Defender.Cell && Defender.Next < 0 && Defender.AI.LastRule == 1004);
-        const float HP = Mover.HP;
+        const FFixed HP = Mover.HP;
         for (int32 I = 0; I < 20 && Mover.Next >= 0; ++I)
         {
             G.Step();
@@ -84,6 +321,537 @@ bool FZAIEngagementTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIInterceptTest, "ZGame.Landscape.AI.MeleeIntercept",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAIInterceptTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    G.Programs[0].Add(1001).Rules.Add({1004, {2}, {}, {}, {9}, {{3}}});
+    const int32 C = AIDuel(G, 1001, 2004, 1);
+    // Two adjacent soldiers and a third cell that both can reach in one step.
+    const int32* Common = G.Tiles[C].Adjacent.FindByPredicate([&](int32 N) { return G.Distance(C + 1, N) == 1; });
+    if (!Common)
+        return false;
+    const int32 Meeting = *Common;
+
+    // A flying target can reserve water. A ground pursuer must still use a legal cell.
+    G.Army[1].Next = Meeting;
+    G.Army[1].Progress = .25f;
+    G.IndexArmy();
+    auto Pursuit = [&]() { return FUnitBrain(G, G.Army[0]).Decide().Step; };
+    auto& Landing = G.Tiles[Meeting];
+    TestEqual(TEXT("Intercept on open ground"), Pursuit(), Meeting);
+    Landing.Terrain = 102;
+    TestEqual(TEXT("Ground pursuit avoids water"), Pursuit(), C + 1);
+    Landing.Terrain = 0;
+    Landing.Count[0] = 5;
+    TestEqual(TEXT("No interception into a full cell"), Pursuit(), C + 1);
+    Landing.Count[0] = 0;
+    Landing.Site = ESite::Mine;
+    TestEqual(TEXT("No interception on a building"), Pursuit(), C + 1);
+
+    for (int32 Moving : {0, 1})
+    {
+        AIDuel(G, 1001, 2001, 1);
+        G.RedAuto = false;
+        auto& Mover = G.Army[Moving];
+        auto& Chaser = G.Army[1 - Moving];
+        Mover.Next = Meeting;
+        Mover.Progress = .25f;
+        const FFixed MoverHP = Mover.HP, ChaserHP = Chaser.HP;
+        G.Step();
+        TestTrue(TEXT("Intercept a moving enemy instead of following its vacated cell"),
+            Chaser.Next == Meeting && G.Tiles[Meeting].Count[0] == 1 && G.Tiles[Meeting].Count[1] == 1);
+        for (int32 I = 0; I < 2 * BattleTime::Hz && (Mover.HP == MoverHP || Chaser.HP == ChaserHP); ++I)
+        {
+            if (Mover.Next >= 0 || Chaser.Next >= 0)
+                TestTrue(TEXT("No melee hits in transit"), Mover.HP == MoverHP && Chaser.HP == ChaserHP);
+            G.Step();
+        }
+        TestTrue(TEXT("Both soldiers strike at the shared center without circling"),
+            Mover.Cell == Meeting && Chaser.Cell == Meeting && Mover.Next < 0 && Chaser.Next < 0 &&
+            Mover.HP < MoverHP && Chaser.HP < ChaserHP);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIMineRaidTest, "ZGame.Landscape.AI.MineRaid",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAIMineRaidTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    const int32 Rider = AICard(G, 1006), Archer = AICard(G, 1003);
+    auto PlaceMine = [&](int32 Cell, int32 Side)
+    {
+        auto& T = G.Tiles[Cell];
+        T.Site = ESite::Mine;
+        T.Side = Side;
+        T.HP = T.MaxHP = 500;
+        T.BuiltTick = G.Tick;
+    };
+    for (int32 Side : {0, 1})
+    {
+        G.Start(G.MapFor(false), 312, Side == 1);
+        G.RedAuto = false;
+        G.Tick = 1;
+        const int32 Dir = Side ? -1 : 1, Castle = G.Castle[1 - Side], Mine = Castle + Dir;
+        G.Tiles[Castle].Cooldown = 100;
+        PlaceMine(Mine, 1 - Side);
+        if (!G.GMSpawn(Side, Castle - Dir, Rider, false).IsEmpty())
+            return false;
+        G.Step();
+        const auto& U = G.Army[0];
+        TestTrue(TEXT("Cavalry selects the mine beyond the castle and starts a detour"),
+            U.AI.Selected.Kind == EAITarget::Building && U.AI.Selected.Cell == Mine &&
+            U.Next >= 0 && U.Next != Castle && U.Next != Mine);
+        for (int32 I = 0; I < 3 * BattleTime::Hz && G.Tiles[Mine].HP == G.Tiles[Mine].MaxHP; ++I)
+            G.Step();
+        TestTrue(TEXT("The first building damaged is the mine, even beside the castle"),
+            G.Tiles[Castle].HP == G.Tiles[Castle].MaxHP && G.Tiles[Mine].HP < G.Tiles[Mine].MaxHP &&
+            G.Distance(U.Cell, Mine) == 1 && U.AimCell == Mine);
+    }
+
+    G.Start(G.MapFor(false), 312);
+    G.Tick = 1;
+    G.RedAuto = false;
+    const int32 Castle = G.Castle[1], Mine = Castle + 1, Front = Castle - 1;
+    G.Tiles[Castle].Cooldown = 100;
+    PlaceMine(Mine, 1);
+    // Saved plans keep their instructions, but not the system template or rule IDs.
+    FAILibrary Plans, Saved;
+    Plans.Chips.Add({TEXT("archer"), TEXT("Raid"), G.AI.Templates.FindChecked(1004)});
+    Plans.Equipped.Add(1003, TEXT("archer"));
+    if (!Saved.Decode(G.AI, Plans.Encode(G.AI)))
+        return false;
+    Saved.Apply(G);
+    if (!G.GMSpawn(0, Front, Archer, false).IsEmpty())
+        return false;
+    G.Step();
+    TestTrue(TEXT("Archer shoots the farther mine when both buildings are in range"),
+        G.Tiles[Mine].HP < 500 && G.Tiles[Castle].HP == G.Tiles[Castle].MaxHP && G.Army[0].Next < 0);
+    if (!G.GMSpawn(1, Front, AICard(G, 2001), false).IsEmpty())
+        return false;
+    auto Decide = [&]() { return FUnitBrain(G, G.Army[0]).Decide(); };
+    TestTrue(TEXT("A nearby defending soldier can intercept the raid"), Decide().Target.Kind == EAITarget::Unit);
+    G.Army[1].HP = 0;
+    TestEqual(TEXT("Resume the raid after the defender dies"), Decide().Target.Cell, Mine);
+    G.Tiles[Mine].HP = 0;
+    PlaceMine(Front - 1, 0);
+    TestEqual(TEXT("Ignore destroyed and friendly mines and resume normal targeting"), Decide().Target.Cell, Castle);
+    PlaceMine(Mine, 1);
+    G.Programs[0].Add(1003, G.AI.Templates.FindChecked(1002));
+    TestEqual(TEXT("The base assault template still attacks the nearer castle"), Decide().Target.Cell, Castle);
+
+    G.Start(G.MapFor(false), 312);
+    G.Tick = 1;
+    if (!G.GMSpawn(0, Front, Rider, false).IsEmpty())
+        return false;
+    const int32 FarMine = Castle + 4 * G.Cols;
+    PlaceMine(FarMine, 1);
+    PlaceMine(Mine, 1);
+    TestEqual(TEXT("Prefer the nearer of two reachable mines"), Decide().Target.Cell, Mine);
+    for (int32 N : G.Tiles[Mine].Adjacent)
+        G.Tiles[N].Count[0] = 5;
+    TestEqual(TEXT("Skip a mine with all attack positions blocked"), Decide().Target.Cell, FarMine);
+    G.Tiles[FarMine].HP = 0;
+    TestEqual(TEXT("If no mine is reachable, the nearest target rule can still run"), Decide().Target.Cell, Castle);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIFocusTest, "ZGame.Landscape.AI.FocusedBuildings",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAIFocusTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    auto Place = [&](int32 Cell, int32 Side, ESite Site)
+    {
+        auto& T = G.Tiles[Cell];
+        T.Site = Site;
+        T.Side = Side;
+        T.HP = T.MaxHP = 500;
+        T.Cooldown = 100;
+        T.BuiltTick = G.Tick;
+    };
+    for (const int32 Template : {1008, 1009})
+    {
+        const ESite Goal = Template == 1008 ? ESite::Mine : ESite::Tower;
+        const ESite Other = Template == 1008 ? ESite::Tower : ESite::Mine;
+        FAILibrary Plans, Saved;
+        Plans.Chips.Add({TEXT("focus"), TEXT("Focus"), G.AI.Templates.FindChecked(Template)});
+        Plans.Equipped.Add(1006, TEXT("focus"));
+        if (!Saved.Decode(G.AI, Plans.Encode(G.AI)))
+            return false;
+        Saved.Apply(G);
+        for (const int32 Side : {0, 1})
+        {
+            G.Start(G.MapFor(false), 312, Side == 1);
+            G.RedAuto = false;
+            G.Tick = 1;
+            if (Side)
+                G.Programs[1].Add(1006, G.AI.Templates.FindChecked(Template));
+            G.Programs[1-Side].Add(2001).Rules.Add({1,{2},{},{},{},{{4}}});
+            const int32 Dir = Side ? -1 : 1, Base = G.Castle[1-Side], From = Base-Dir, Dest = Base+Dir;
+            G.Tiles[Base].Cooldown = 100;
+            Place(From-Dir, 1-Side, Other);
+            Place(From-G.Cols, Side, Goal);
+            if (!G.GMSpawn(Side, From, AICard(G, 1006), false).IsEmpty() ||
+                !G.GMSpawn(1-Side, From, AICard(G, 2001), false).IsEmpty())
+                return false;
+            auto Decide = [&]() { return FUnitBrain(G, G.Army[0]).Decide(); };
+            const auto Idle = Decide();
+            TestTrue(TEXT("Ignore friendly objectives, wait for a mine or fall back without a tower"),
+                Template == 1008 ? Idle.Kind == EAIIntent::Mute : Idle.Target.Kind == EAITarget::Unit);
+            const FFixed SoldierHP = G.Army[1].HP;
+            Place(Dest, 1-Side, Goal);
+            G.Step();
+            TestTrue(TEXT("Bypass a soldier and other buildings to reach the preferred building"),
+                G.Army[0].Next >= 0 && G.Army[0].AI.Plan.Focused && G.Army[0].AI.Selected.Cell == Dest);
+            for (int32 I = 0; I < 4 * BattleTime::Hz && G.Tiles[Dest].HP == 500; ++I)
+                G.Step();
+            TestTrue(TEXT("The selected building takes the first hit"),
+                G.Tiles[Dest].HP < 500 && G.Tiles[From-Dir].HP == 500 && G.Army[1].HP == SoldierHP &&
+                G.Tiles[Base].HP == G.Tiles[Base].MaxHP);
+            G.Tiles[Dest].HP = 0;
+            const auto After = Decide();
+            TestTrue(TEXT("Losing the objective restores the fallback for that template"),
+                Template == 1008 ? After.Kind == EAIIntent::Mute : !After.Focused && After.Kind == EAIIntent::Attack);
+        }
+    }
+    for (int32 Id : {1005, 1007, 2005})
+    {
+        G.Start(G.MapFor(false), 312);
+        G.Tick = 1;
+        G.RedAuto = false;
+        const int32 Cell = G.Castle[1] - 4;
+        const int32 Card = AICard(G, Id);
+        G.Cards[Card].Stars = 4;
+        G.Programs[0].Add(Id, G.AI.Templates.FindChecked(1008));
+        G.Programs[1].Add(2001).Rules.Add({1,{2},{},{},{},{{4}}});
+        if (!G.GMSpawn(0, Cell, Card, false).IsEmpty() || !G.GMSpawn(1, Cell, AICard(G, 2001), false).IsEmpty())
+            return false;
+        const FFixed HP = G.Army[1].HP;
+        G.Step();
+        TestTrue(TEXT("No mine means no opportunistic casts or attacks"), G.Army[0].Next < 0 &&
+            G.Army[0].Bomber.BlastAt < 0 && G.Army[0].CastingUntil == 0 && G.Army[1].HP == HP);
+        Place(Cell + 3, 1, ESite::Mine);
+        G.Step();
+        G.Step();
+        TestTrue(TEXT("No bomb, swarm or mage spell on a bystander while en route"),
+            G.Army[0].Next >= 0 && G.Army[0].Bomber.BlastAt < 0 && G.Army[1].HP == HP && G.Army[0].AI.Plan.Focused);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIDefenseTest, "ZGame.Landscape.AI.HomeDefense",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAIDefenseTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    FAILibrary Old, Saved;
+    FAIProgram Previous;
+    Previous.Rules = {{1,{2},{},{{21,0}},{},{{1,0}}}, {2,{2},{},{{25,1}},{},{{9,1}}}, {3,{2},{},{},{9},{{3}}}};
+    const FString Name = TEXT("回防被入侵的己方格子");
+    Old.Chips.Add({TEXT("unit-1001"), Name, Previous});
+    Old.Equipped.Add(1001, TEXT("unit-1001"));
+    Previous.Rules[1].Conditions[0].A = 2;
+    Old.Chips.Add({TEXT("unit-1006"), Name, Previous});
+    if (!Saved.Decode(G.AI, Old.Encode(G.AI)))
+        return false;
+    Saved.Apply(G);
+    TestTrue(TEXT("Only the exact v1 preset is upgraded, preserving edited rules and bindings"),
+        Saved.Chips[0].Program.Rules[0].Target.Id == FAIRef::NearestInvader &&
+        Saved.Chips[1].Program.Rules.Num() == 3 && Saved.Chips[1].Program.Rules[1].Conditions[0].A == 2);
+    for (int32 Side : {0, 1})
+    {
+        G.Start(G.MapFor(false), 312, Side == 0);
+        G.Tick = 1;
+        G.RedAuto = false;
+        const int32 Dir = Side ? -1 : 1, Home = G.Castle[Side], Base = G.Castle[1-Side];
+        const int32 Lost = Home + Dir, From = Home + 4 * Dir;
+        G.Tiles[Home].Cooldown = G.Tiles[Base].Cooldown = 100;
+        if (Side)
+            G.Programs[1].Add(1001, G.AI.Templates.FindChecked(1006));
+        G.Programs[1-Side].Add(2001).Rules.Add({1,{2},{},{},{},{{4}}});
+        if (!G.GMSpawn(Side, From, AICard(G, 1001), false).IsEmpty())
+            return false;
+        auto Decide = [&]() { return FUnitBrain(G, G.Army[0]).Decide(); };
+        G.Step();
+        TestTrue(TEXT("A safe home lets rule 1012 raise the shield first"), G.Army[0].Guarding(G.Tick));
+        G.Step();
+        TestEqual(TEXT("No invasion sends the defender to the enemy base"), Decide().Target.Cell, Base);
+        // An unrelated building already in attack range used to veto rule 1008.
+        auto& Decoy = G.Tiles[From + Dir];
+        Decoy.Site = ESite::Mine;
+        Decoy.Side = Decoy.InitialSide = 1 - Side;
+        Decoy.HP = Decoy.MaxHP = 500;
+        if (!G.GMSpawn(1-Side, Lost, AICard(G, 2001), false).IsEmpty())
+            return false;
+        TestEqual(TEXT("Unguarded home tile is already recolored"), G.Tiles[Lost].Side, 1-Side);
+        G.Army[1].ShieldUntil = G.Tick + BattleTime::Hz;
+        const auto Protected = Decide();
+        TestTrue(TEXT("An invincible occupier still draws defenders without being targeted"),
+            Protected.Kind == EAIIntent::Move && Protected.Target.Cell == Lost);
+        G.Army[1].ShieldUntil = 0;
+        G.Step();
+        TestTrue(TEXT("Turn back despite the decoy, in hand and building modes"),
+            G.Army[0].AI.Selected.Kind == EAITarget::Unit && G.Army[0].AI.Selected.Cell == Lost &&
+            G.Army[0].Next == From - Dir && Decoy.HP == 500);
+        // The first invader dies in battle and leaves another empty tile behind.
+        const int32 Trail = Lost + G.Cols;
+        G.Tiles[Trail].Side = 1 - Side;
+        G.Army[1].HP = 1;
+        for (int32 I = 0; I < 6 * BattleTime::Hz && G.Army.Num() > 1; ++I)
+            G.Step();
+        TestTrue(TEXT("Defeat the occupier and retake its tile"), G.Army.Num() == 1 && G.Tiles[Lost].Side == Side);
+        const auto Recover = Decide();
+        TestTrue(TEXT("The occupier is gone but its tile must still be reclaimed"),
+            Recover.Kind == EAIIntent::Move && Recover.Target.Cell == Trail);
+        for (int32 I = 0; I < 6 * BattleTime::Hz && G.Tiles[Trail].Side != Side; ++I)
+            G.Step();
+        TestEqual(TEXT("Actually reach and recolor the tile"), G.Tiles[Trail].Side, Side);
+        TestEqual(TEXT("Once safe, switch back to the enemy base"), Decide().Target.Cell, Base);
+        if (!G.GMSpawn(1-Side, Trail, AICard(G, 2001), false).IsEmpty())
+            return false;
+        TestTrue(TEXT("A contested home tile still triggers defense"),
+            G.Tiles[Trail].Side == Side && Decide().Target.Kind == EAITarget::Unit);
+        G.Army.Last().HP = 0;
+        auto& Fort = G.Tiles[From];
+        Fort.Site = ESite::Tower;
+        Fort.HP = 1;
+        Fort.Cooldown = 100;
+        Fort.Side = 1-Side;
+        TestEqual(TEXT("An enemy tower on home ground must be destroyed"), Decide().Target.Cell, From);
+        for (int32 I = 0; I < 30 * BattleTime::Hz && G.Tiles[Base].HP == G.Tiles[Base].MaxHP; ++I)
+            G.Step();
+        TestTrue(TEXT("After liberating the last tile the defender reaches and damages the enemy base"),
+            Fort.Side == Side && G.Tiles[Base].HP < G.Tiles[Base].MaxHP && Decoy.HP == 500);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIRadiusTest, "ZGame.Landscape.AI.RadiusAssault",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAIRadiusTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    const auto& Preset = G.AI.Templates.FindChecked(1010);
+    FAILibrary Plans, Saved;
+    Plans.Chips.Add({TEXT("radius"), TEXT("Radius"), Preset});
+    Plans.Equipped.Add(1001, TEXT("radius"));
+    if (!Saved.Decode(G.AI, Plans.Encode(G.AI)))
+        return false;
+    Saved.Apply(G);
+    G.Cards[AICard(G, 2003)].Stars = 3;
+    G.Programs[0].Add(2003, Preset);
+    AIDuel(G, 2003, 2001, 1);
+    G.Step();
+    TestTrue(TEXT("Cast seal before attacking a nearby target"), G.Army[0].AI.Last == EAIIntent::Cast &&
+        G.Army[0].SealReady > G.Tick && G.Army[1].Sealed(G.Tick));
+    auto GhostOrder = [&]() { return FUnitBrain(G, G.Army[0]).Decide(); };
+    const auto DuringCooldown = GhostOrder();
+    TestTrue(TEXT("Attack the nearby enemy during cooldown"), DuringCooldown.Kind == EAIIntent::Attack &&
+        DuringCooldown.Target.Id == G.Army[1].Serial && DuringCooldown.Target.Kind == EAITarget::Unit);
+    G.Army[1].HP = 0;
+    TestEqual(TEXT("March on the castle with no other targets during cooldown"), GhostOrder().Target.Cell, G.Castle[1]);
+
+    for (int32 Side : {0, 1})
+    {
+        G.Start(G.MapFor(false), 312, Side == 1);
+        G.Tick = 1;
+        G.RedAuto = false;
+        if (Side)
+            G.Programs[1].Add(1001, Preset);
+        G.Programs[1-Side].Add(2001).Rules.Add({1,{2},{},{},{},{{4}}});
+        for (auto& Tile : G.Tiles)
+            Tile.Terrain = 0;
+        const int32 Dir = Side ? -1 : 1, Base = G.Castle[1-Side], From = Base - 6 * Dir;
+        G.Tiles[Base].Cooldown = 100;
+        const int32 Four = From - 4 * Dir, Five = From - 5 * Dir;
+        if (!G.GMSpawn(Side, From, AICard(G, 1001), false).IsEmpty() ||
+            !G.GMSpawn(1-Side, Five, AICard(G, 2001), false).IsEmpty())
+            return false;
+        G.Army[0].GuardReady = G.Tick + 10 * BattleTime::Hz; // Test radius selection during skill cooldown.
+        auto Decide = [&]() { return FUnitBrain(G, G.Army[0]).Decide(); };
+        auto& Enemy = G.Army[1];
+        TestEqual(TEXT("A soldier five cells away does not divert the march"), Decide().Target.Cell, Base);
+        for (int32 Cell : G.Tiles[Base].Adjacent)
+            G.Tiles[Cell].Count[Side] = 5;
+        TestEqual(TEXT("No fallback to unrelated targets while the castle is blocked"), Decide().Kind, EAIIntent::Mute);
+        for (int32 Cell : G.Tiles[Base].Adjacent)
+            G.Tiles[Cell].Count[Side] = 0;
+        Enemy.Next = Four;
+        Enemy.Progress = .8f;
+        G.Army[0].Next = From - Dir;
+        G.Army[0].Progress = .8f;
+        TestTrue(TEXT("Use occupied cells even when the sprites are closer than four"),
+            G.Reach(G.Army[0], Enemy) < 4 && Decide().Target.Cell == Base);
+        Enemy.Next = G.Army[0].Next = INDEX_NONE;
+        Enemy.Progress = G.Army[0].Progress = 0;
+        Enemy.Cell = Four;
+        auto& Mine = G.Tiles[From + 4 * Dir];
+        Mine.Site = ESite::Mine;
+        Mine.HP = Mine.MaxHP = 500;
+        Mine.Side = 1-Side;
+        TestEqual(TEXT("Troops win a four-cell tie"), Decide().Target.Kind, EAITarget::Unit);
+        auto& NearerMine = G.Tiles[From + 2 * Dir];
+        NearerMine.Site = ESite::Mine;
+        NearerMine.HP = NearerMine.MaxHP = 500;
+        NearerMine.Side = 1-Side;
+        TestEqual(TEXT("A closer building outranks a farther soldier"), Decide().Target.Cell, From + 2 * Dir);
+        NearerMine.Site = ESite::Empty;
+        Enemy.ShieldUntil = G.Tick + 1;
+        TestEqual(TEXT("Skip invincible soldiers"), Decide().Target.Cell, From + 4 * Dir);
+        Enemy.ShieldUntil = 0;
+        G.Tiles[Four].Count[Side] = 5;
+        TestEqual(TEXT("Skip unreachable soldiers"), Decide().Target.Cell, From + 4 * Dir);
+        G.Tiles[Four].Count[Side] = 0;
+        Mine.Side = Side;
+        Enemy.HP = 1;
+        G.Step();
+        TestTrue(TEXT("Melee turns back and approaches without hitting from four cells away"),
+            G.Army.Num() == 2 && G.Army[0].Next == From - Dir && G.Army[1].HP == 1);
+        for (int32 I = 0; I < 8 * BattleTime::Hz && G.Army.Num() == 2; ++I)
+            G.Step();
+        TestTrue(TEXT("Finish the engagement and switch back to the enemy castle"),
+            G.Army.Num() == 1 && G.Army[0].Cell == Four && Decide().Target.Cell == Base);
+        for (int32 I = 0; I < 20 * BattleTime::Hz && G.Tiles[Base].HP == G.Tiles[Base].MaxHP; ++I)
+            G.Step();
+        TestTrue(TEXT("Actually attack the enemy castle"), G.Tiles[Base].HP < G.Tiles[Base].MaxHP);
+        const int32 Arrival = G.Army[0].Cell - 3 * Dir;
+        if (!G.GMSpawn(1-Side, Arrival, AICard(G, 2001), false).IsEmpty())
+            return false;
+        TestEqual(TEXT("An arriving enemy takes priority even during the siege"), Decide().Target.Cell, Arrival);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAITargetIsTowerTest, "ZGame.Landscape.AI.TargetIsTower",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAITargetIsTowerTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    const int32 Cell = AIDuel(G, 1001, 2001, 1) + 1;
+    if (G.Army.Num() != 2)
+        return false;
+    FAIProgram Plan;
+    Plan.Rules.Add({1, {2}, {}, {}, {}, {{4}}});
+    Plan.Rules.Add({2, {2}, {}, {}, {FAIRef::NearestEnemyTower}, {{3}}});
+    FAIEditor UI;
+    UI.Load(Plan, TEXT("Tower check"));
+    UI.Edit(EAIEdit::Group, 6, G.AI);
+    UI.Query = TEXT("防御塔");
+    const auto Results = UI.Sections(G.AI);
+    TestTrue(TEXT("Both tower conditions appear under target selection"),
+        Results.Num() == 1 && Results[0].Ids.Contains(FAIRef::TargetIsTower) &&
+        Results[0].Ids.Contains(FAIRef::TargetIsNotTower));
+
+    auto& Tile = G.Tiles[Cell];
+    Tile.Side = 1;
+    Tile.HP = Tile.MaxHP = 500;
+    auto& Selected = G.Army[0].AI.Selected;
+    auto Matches = [&]() { return FUnitBrain(G, G.Army[0]).Decide().Kind == EAIIntent::Hold; };
+    for (int32 Id : {FAIRef::TargetIsTower, FAIRef::TargetIsNotTower})
+    {
+        UI.Choose(EAIBlock::Condition, 0);
+        UI.Edit(EAIEdit::Install, Id, G.AI);
+        if (!TestTrue(TEXT("No parameters required"), UI.Panel == EAIPanel::Blocks && G.AI.Validate(UI.Draft) &&
+            UI.Draft.Rules[0].Complete && UI.Draft.Rules[0].Conditions.Num() == 1 &&
+            UI.Draft.Rules[0].Conditions[0] == FAIRef{Id}))
+            return false;
+        G.Programs[0].Add(1001, UI.Draft);
+        const bool WantTower = Id == FAIRef::TargetIsTower;
+        Tile.Site = ESite::Tower;
+        Tile.BuiltTick = G.Tick;
+        Selected = {};
+        TestTrue(TEXT("No selection falls through to the tower attack"), !Matches() &&
+            Selected.Kind == EAITarget::Building && Selected.Cell == Cell);
+        TestEqual(TEXT("Selected tower"), Matches(), WantTower);
+        Selected = {EAITarget::Unit, G.Army[1].Serial, Cell, 1};
+        TestEqual(TEXT("Soldier in the tower cell"), Matches(), !WantTower);
+        Selected = {EAITarget::Unit, INDEX_NONE, Cell, 1};
+        TestFalse(TEXT("Missing soldier"), Matches());
+        Selected = {EAITarget::Cell, INDEX_NONE, Cell};
+        TestFalse(TEXT("A cell alone satisfies neither condition"), Matches());
+        Selected = {EAITarget::Building, Tile.BuiltTick, Cell};
+        for (ESite Site : {ESite::Castle, ESite::Mine, ESite::Camp})
+        {
+            Tile.Site = Site;
+            TestEqual(TEXT("Other buildings"), Matches(), !WantTower);
+        }
+        Tile.Site = ESite::Tower;
+        Tile.HP = 0;
+        TestFalse(TEXT("Destroyed tower"), Matches());
+        Tile.HP = Tile.MaxHP;
+        ++Tile.BuiltTick;
+        TestFalse(TEXT("Rebuilding at the same cell invalidates the old selection"), Matches());
+        TestEqual(TEXT("Reacquired replacement"), Matches(), WantTower);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAICorpseCountTest, "ZGame.Landscape.AI.CorpseCount",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAICorpseCountTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false))
+        return false;
+    const int32 Cell = AIDuel(G, 1001, 2001, 1);
+    if (G.Army.Num() != 2)
+        return false;
+    FAIProgram Plan;
+    Plan.Rules.Add({1, {2}, {}, {}, {}, {{4}}});
+    FAIEditor UI;
+    UI.Load(Plan, TEXT("Corpse count"));
+    UI.Edit(EAIEdit::Group, 4, G.AI);
+    UI.Query = TEXT("尸体");
+    const auto Results = UI.Sections(G.AI);
+    TestTrue(TEXT("Both corpse comparisons appear under strategy"), Results.Num() == 1 &&
+        Results[0].Ids.Contains(FAIRef::CorpsesAtLeast) && Results[0].Ids.Contains(FAIRef::CorpsesBelow));
+
+    for (int32 Id : {FAIRef::CorpsesAtLeast, FAIRef::CorpsesBelow})
+    {
+        UI.Choose(EAIBlock::Condition, 0);
+        UI.Edit(EAIEdit::Install, Id, G.AI);
+        if (!TestTrue(TEXT("The count is required"), UI.Panel == EAIPanel::Params && !UI.Draft.Rules[0].Complete))
+            return false;
+        UI.Edit(EAIEdit::Value, 3, G.AI);
+        if (!TestTrue(TEXT("A single threshold completes the rule"), G.AI.Validate(UI.Draft) &&
+            UI.Draft.Rules[0].Complete && UI.Draft.Rules[0].Conditions.Num() == 1 &&
+            UI.Draft.Rules[0].Conditions[0] == FAIRef{Id, 3}))
+            return false;
+        G.Programs[0].Add(1001, UI.Draft);
+        auto Matches = [&]() { return FUnitBrain(G, G.Army[0]).Decide().Kind == EAIIntent::Hold; };
+        const bool Below = Id == FAIRef::CorpsesBelow;
+        G.Fallen.Reset();
+        TestEqual(TEXT("Living units do not count"), Matches(), Below);
+        const int32 Card = G.Army[0].Card;
+        G.Fallen.Add({0, Card, Cell, INDEX_NONE, EUnitForm::Base});
+        G.Fallen.Add({1, Card, Cell + 1, INDEX_NONE, EUnitForm::Base});
+        G.Fallen.Add({1, Card, Cell + 2, INDEX_NONE, EUnitForm::Base});
+        TestEqual(TEXT("Two cells away is outside the area"), Matches(), Below);
+        G.Fallen.Add({1, Card, Cell + 1, INDEX_NONE, EUnitForm::Base, G.Army[1].Serial});
+        TestEqual(TEXT("Equality counts both sides, stacked and reserved remains"), Matches(), !Below);
+        G.Fallen.Add({0, Card, Cell - 1, INDEX_NONE, EUnitForm::Base});
+        TestEqual(TEXT("Above the threshold"), Matches(), !Below);
+        G.Fallen.RemoveAt(3, 2);
+        TestEqual(TEXT("Consumed remains no longer count"), Matches(), Below);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIRulesTest, "ZGame.Landscape.AI.Rules",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZAIRulesTest::RunTest(const FString&)
@@ -95,7 +863,7 @@ bool FZAIRulesTest::RunTest(const FString&)
     if (!FFileHelper::LoadFileToArray(Data, *(FPaths::ProjectContentDir() / TEXT("B/config/AiRules.bin"))))
         return false;
     Data.Last() ^= 1;
-    TestTrue(TEXT("Reject bad CRC without losing templates"), !G.AI.Decode(Data) && G.AI.Templates.Num() == 7);
+    TestTrue(TEXT("Reject bad CRC without losing templates"), !G.AI.Decode(Data) && G.AI.Templates.Num() == 10);
     const int32 Templates[] = {1002,1001,1004,1005,1007,1006,1003,1002,1005};
     for (int32 I = 0; I < 9; ++I)
         TestEqual(TEXT("Cocos career bindings"), G.AI.Default(I + 1).TemplateId, Templates[I]);
@@ -107,8 +875,11 @@ bool FZAIRulesTest::RunTest(const FString&)
              G.Army[0].AI.Selected.Id == G.Army[2].Serial && G.Army[2].HP < 30);
     G.Army[1].HP = 5;
     G.Step();
+    TestEqual(TEXT("No intervening policy scan"), G.Army[0].AI.Decisions, 1);
+    G.Step();
     TestTrue(TEXT("Selection survives cooldown"), G.Army[0].AI.LastRule == 1001 && G.Army[0].AI.Locked >= 0);
     G.Army.RemoveAt(2);
+    G.Step();
     G.Step();
     TestTrue(TEXT("Target death releases lock"), G.Army[0].AI.Selected.Id == G.Army[1].Serial && G.Army[0].AI.Locked < 0);
     const int32 Mage = AICard(G, 1007);
@@ -127,9 +898,11 @@ bool FZAIRulesTest::RunTest(const FString&)
     if (!TestTrue(TEXT("Custom program validates"), G.AI.Validate(P)))
         return false;
     AIDuel(G, 1001, 2001, 1);
+    G.Army[0].GuardReady = G.Tick + BattleTime::Hz;
     G.Step();
-    TestTrue(TEXT("No skill falls through to second action, successful hold starts cooldown"),
-             G.Army[0].AI.Last == EAIIntent::Hold && G.Army[0].AI.Cooldowns[0] == G.Tick + 10);
+    TestTrue(TEXT("A cooling skill falls through to the second action, successful hold starts cooldown"),
+             G.Army[0].AI.Last == EAIIntent::Hold && G.Army[0].AI.Cooldowns[0] == G.Tick + BattleTime::Hz);
+    G.Step();
     G.Step();
     TestTrue(TEXT("Next rule runs in cooldown"), G.Army[0].AI.LastRule == 43 && G.Army[0].Next == C + 1);
     P.Rules[0].Conditions[0].A = INDEX_NONE;
@@ -171,7 +944,7 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
         return P.Rules.Add_GetRef({91, {Trigger}, {}, {}, {}, {{1, Slot}}});
     };
     struct FCase { int32 Id, Stars, Slot; };
-    for (const FCase X : {FCase{1004,4,4}, {1004,4,5}, {1004,4,6}, {1007,1,5}, {1007,3,3},
+    for (const FCase X : {FCase{1001,0,5}, {1004,4,4}, {1004,4,5}, {1004,4,6}, {1007,1,5}, {1007,3,3},
                           {1007,4,6}, {1008,1,1}, {1008,3,3}, {1008,3,5}, {1008,4,6}})
     {
         for (int32 Mode = 0; Mode < 4; ++Mode)
@@ -204,6 +977,70 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
         Angel.CastMode(5, 3) == ECastMode::AI && Angel.CastMode(5, 4) == ECastMode::Unavailable &&
         Angel.CastMode(4, 4) == ECastMode::Automatic && Angel.CastMode(6, 4) == ECastMode::Unavailable &&
         Angel.AdvancedSpec.CastMode(6, 4) == ECastMode::AI);
+
+    // Both "any" and a sustained action choose by unlock tier, even when a lower spell waited longer.
+    if (!Setup(1007, 4, true)) return false;
+    Rule(0).Modifier = {4, 4};
+    auto Choose = [&]() { return FUnitBrain(G, G.Army[0]).Decide().Slot; };
+    G.Tick = 10;
+    auto& Caster = G.Army[0];
+    Caster.Mage.MeteorReady = G.Tick;
+    TestEqual(TEXT("Meteor wins on its ready tick"), Choose(), 6);
+    Caster.Mage.MeteorReady = 100;
+    TestEqual(TEXT("Repeated any chooses teleport over blizzard"), Choose(), 3);
+    Caster.Mage.TeleportReady = 100;
+    TestEqual(TEXT("Blizzard precedes the innate fireball"), Choose(), 1);
+    Caster.BlizzardReady = 100;
+    TestEqual(TEXT("Fireball remains available as the last choice"), Choose(), 5);
+
+    if (!Setup(1007, 4, true)) return false;
+    Rule(5);
+    Rule(0);
+    TestEqual(TEXT("A specific release before any stays first"), Choose(), 5);
+    G.Army[0].Fireball.ReadyAt = 100;
+    TestEqual(TEXT("An unavailable explicit action falls through to any"), Choose(), 6);
+    if (!Setup(1007, 4, true)) return false;
+    auto& Targeted = Rule(0);
+    Targeted.Target = {FAIRef::NearestEnemyUnit};
+    Targeted.Modifier = {4, 2};
+    G.Army[0].Mage.MeteorReady = 100;
+    TestEqual(TEXT("Teleport cannot satisfy an enemy selector"), Choose(), 1);
+    G.Army[0].BlizzardReady = 100;
+    TestEqual(TEXT("The repeated action still needs a valid target for the new spell"), Choose(), 5);
+    if (!Setup(1007, 4, true)) return false;
+    G.ReplayRules = EReplayRules::Hand119Building58;
+    Rule(0);
+    G.Army[0].Mage.MeteorReady = 1;
+    G.Tick = 2;
+    TestEqual(TEXT("Earlier recordings keep longest-ready blizzard"), Choose(), 1);
+
+    for (int32 Mode : {0, 1, 2})
+    {
+        if (!Setup(1008, 4, true)) return false;
+        auto& CastRule = Rule(Mode == 1 ? 3 : 0);
+        CastRule.Conditions.Add({21, 0});
+        if (Mode == 2) CastRule.Target = {FAIRef::NearestEnemyUnit};
+        Rule(1); // Must not preempt a successful first action.
+        G.Fallen.Add({0, AICard(G, 1001), G.Army[0].Cell, INDEX_NONE, EUnitForm::Base});
+        if (Mode == 0)
+            TestEqual(TEXT("Sword outranks automatic mass revival"), Choose(), 6);
+        G.Army[0].Angel.ReadyAt[6] = 100;
+        G.Step();
+        TestEqual(TEXT("Any yields to mass revival, a specified slot or enemy selector still directs light"),
+            G.Army[0].SkillSlot, Mode == 0 ? 4 : 3);
+    }
+
+    for (int32 Slot : {0, 5})
+    {
+        if (!Setup(2007, 4)) return false;
+        Rule(Slot);
+        G.Army[0].HP = 10;
+        G.Army[1].Cell = G.Army[0].Cell;
+        G.Fallen.Add({0, AICard(G, 1001), G.Army[0].Cell, INDEX_NONE, EUnitForm::Base});
+        G.Step();
+        TestEqual(TEXT("Pact precedes fear and army unless army is explicitly requested"),
+            G.Army[0].SkillSlot, Slot ? 5 : 4);
+    }
 
     // Change only the in-memory exported flags, then use the production loaders.
     auto Row = [&](int32 Id)
@@ -280,7 +1117,7 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
         auto& U = G.Army[0];
         U.Next = U.Cell + 1;
         ++G.Tiles[U.Next].Count[0];
-        U.ChargeTicks = Rider.ChargeMs / 100 - 1;
+        U.ChargeTicks = Rider.ChargeMs / BattleTime::Ms - 1;
         if (Directed)
             Rule(5);
         G.Step();
@@ -353,7 +1190,7 @@ bool FZAIEditorTest::RunTest(const FString&)
             UI.Advance();
         TestTrue(TEXT("Focus rule used"), UI.Matches.ContainsByPredicate([](int32 Count) { return Count > 0; }));
     }
-    TestTrue(TEXT("Preview cannot modify the live battle"), G.Army.IsEmpty() && G.Tick == -30 &&
+    TestTrue(TEXT("Preview cannot modify the live battle"), G.Army.IsEmpty() && G.Tick == -BattleTime::Countdown &&
              G.Random.GetCurrentSeed() == Seed && G.ProgramFor(0, Card).Rules[0].Actions.Num() == 2);
     return true;
 }
@@ -371,11 +1208,12 @@ bool FZAIStateTest::RunTest(const FString&)
     Program.Rules.Add({3, {2}, {}, {}, {}, {{2, 0}}});
     if (!G.AI.Validate(Program))
         return false;
-    for (int32 I = 1; I <= 21; ++I)
+    for (int32 I = 1; I <= 2 * BattleTime::Hz + 2; ++I)
     {
         G.Step();
+        TestEqual(TEXT("AI cadence"), G.Army[0].AI.Decisions, (I + 1) / 2);
         TestEqual(TEXT("Birth, repeat, elapsed trigger and duration lock"),
-            G.Army[0].AI.LastRule, I <= 2 ? 1 : I >= 10 && I < 20 ? 2 : 3);
+            G.Army[0].AI.LastRule, I <= 4 ? 1 : I > BattleTime::Hz && I <= 2 * BattleTime::Hz ? 2 : 3);
     }
     for (int32 Side = 0; Side < 2; ++Side)
     {

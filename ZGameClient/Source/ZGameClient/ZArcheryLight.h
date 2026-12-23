@@ -43,7 +43,7 @@ inline void DrawArcheryLight(FSurface& Light, FVector Head, FVector Up, float Si
     Glow(At(136, 209), 34, 53, .11f * Warm + .15f * Flare);
     for (int32 Sign : {-1, 1})
     {
-        const FVector Lamp = At(136 + Sign * 48, 183);
+        const FVector Lamp = At(136 + Sign * 44, 184);
         Glow(Lamp, 27, 30, .19f * Warm + .42f * Flare);
         Light.Disc(Lamp, X * 7, Y * 10, Gold(.44f * Warm + .5f * Flare), Amber(0), 8);
         Star(Lamp, 12, Flare);
@@ -51,18 +51,18 @@ inline void DrawArcheryLight(FSurface& Light, FVector Head, FVector Up, float Si
     // The lookout's shutter light belongs to the upper storey only.
     if (Advanced)
     {
-        const FVector Lantern = At(52.5, 129);
+        const FVector Lantern = At(55, 127);
         const float Beacon = Pulse(.16f, .306f, .537f);
         Glow(Lantern, 24, 23, .15f * Warm + .46f * Beacon);
         Light.Disc(Lantern, X * 5, Y * 7, Gold(.31f * Warm + .55f * Beacon), Amber(0), 8);
         Star(Lantern, 8, Beacon);
-        Star(At(52.5, 73), 9, Pulse(.28f, .39f, .537f));
+        Star(At(55, 65), 9, Pulse(.28f, .39f, .537f));
     }
     if (AgeMs < 0 || AgeMs >= FMarchPose::SpawnDurationMs)
         return;
 
     // A pinpoint at the bullseye opens along the brass rim. The red rings stay visible.
-    const FVector Badge = At(136, 129);
+    const FVector Badge = At(136, 126);
     const float Core = Pulse(0, .062f, .204f);
     const float Rim = Pulse(.026f, .122f, .336f);
     Glow(Badge, 37, 40, .27f * Core + .12f * Rim);
@@ -89,7 +89,7 @@ inline void DrawArcheryLight(FSurface& Light, FVector Head, FVector Up, float Si
         // to the tips of three overlapping feather ridges on each side.
         struct FFeather { float Root, Y0, Tip, Y1, Bend; };
         static constexpr FFeather Feathers[] = {
-            {26, 128, 52, 115, 0}, {30, 133, 50, 127, 2.5f}, {25, 137, 43, 138, 1.8f}};
+            {27, 122, 58, 104, 6}, {29, 131, 54, 122, 3}, {25, 138, 45, 140, 2}};
         for (int32 Side : {-1, 1})
         {
             for (int32 J = 0; J < (Mobile ? 2 : 3); ++J)
@@ -120,7 +120,7 @@ inline void DrawArcheryLight(FSurface& Light, FVector Head, FVector Up, float Si
                 }
                 Glow(Prev, 13, 11, .44f * Intensity);
             }
-            const FVector Tip = At(136 + Side * 52, 115);
+            const FVector Tip = At(136 + Side * 58, 104);
             Star(Tip, 14, Pulse(.18f, .252f, .382f));
             // A pair of sparks continues the sweep within the width of the roof.
             for (int32 K = 0; K < (Mobile ? 1 : 2); ++K)
@@ -142,7 +142,7 @@ inline void DrawArcheryLight(FSurface& Light, FVector Head, FVector Up, float Si
             const int32 Steps = Mobile ? 5 : 9;
             const auto Path = [&](float T)
             {
-                return At(136 + Sign * 48.f * T, 153 + 5.f * T + 25.f * T * T);
+                return At(136 + Sign * 44.f * T, 158 + 4.f * T + 22.f * T * T);
             };
             const float T = (S - .08f) / .18f;
             FVector Prev = Path(FMath::Clamp(T, 0.f, 1.f));
@@ -166,8 +166,8 @@ inline void DrawArcheryLight(FSurface& Light, FVector Head, FVector Up, float Si
             if (T <= 0 || T >= 1)
                 continue;
             const float Heat = FMath::Sin(PI * T);
-            const FVector P = At(136 + Sign * (48 + (8 + 12 * J) * T),
-                                 183 - (46 - J * 10) * T * (2 - T) + 10 * T * T);
+            const FVector P = At(136 + Sign * (44 + (8 + 12 * J) * T),
+                                 184 - (46 - J * 10) * T * (2 - T) + 10 * T * T);
             const FVector A = X * (2.1 * Heat), B = Y * (5.0 * Heat);
             Light.Quad(P + B, P + A, P - B, P - A, Gold(Heat), Amber(Heat * .75f));
             if (!Mobile)

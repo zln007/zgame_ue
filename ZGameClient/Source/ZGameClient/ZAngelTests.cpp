@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -60,8 +61,8 @@ bool FZAngelTest::RunTest(const FString&)
     TestTrue(TEXT("1018 at one star, no premature 3042 or 3041"),
              Add(1008, 0).HP == 520 && Card.Armor(1) == 3 && Card.Angel.Spells.Num() == 4);
     Reset(2);
-    TestEqual(TEXT("3042 enhanced spawn HP"), Add(1008, 0).HP, 624.f);
-    TestEqual(TEXT("3042 enhanced armor"), Card.Armor(2), 3.6f, .0001f);
+    TestFixedEqual(*this, TEXT("3042 enhanced spawn HP"), Add(1008, 0).HP, 624.f);
+    TestFixedEqual(*this, TEXT("3042 enhanced armor"), Card.Armor(2), 3.6f, .0001f);
     Reset(4);
     TestTrue(TEXT("Only breakthrough grants the sword"),
              Card.AdvancedSpec.Angel.Spells.Num() == 5 && Card.BattleForm(0, EUnitForm::Standard) == EUnitForm::Base);
@@ -77,26 +78,29 @@ bool FZAngelTest::RunTest(const FString&)
     Add(2001, 1);
     auto& Ally = G.Army[1];
     auto& Enemy = G.Army[3];
-    Ally.Ward = {20, 20, 100};
-    Through(6);
+    const int32 Release = 1 + Card.Angel.ReleaseTicks;
+    const int32 ShieldEnd = Release + 5 * BattleTime::Hz;
+    Ally.Ward = {20, 20, ShieldEnd + 10};
+    Through(Release - 1);
     TestTrue(TEXT("Shield locks lowest HP ratio within two cells, windup holds position"),
-             G.Army[0].Angel.Target == Ally.Serial && G.Army[0].Angel.ReadyAt[1] == 101 &&
-             G.Army[0].Next < 0 && !Ally.Invincible(6));
+             G.Army[0].Angel.Target == Ally.Serial && G.Army[0].Angel.ReadyAt[1] == 1 + 10 * BattleTime::Hz &&
+             G.Army[0].Next < 0 && !Ally.Invincible(G.Tick));
     G.Step();
-    TestTrue(TEXT("116 has no sprite and does not replace 4-star monk ward"),
-             Ally.Invincible(7) && Ally.ShieldUntil == 57 && G.BuffIcons(Ally).IsEmpty());
+    TestTrue(TEXT("116 coexists with infantry guard and monk ward, only guard has a sprite"),
+             Ally.Invincible(G.Tick) && Ally.ShieldUntil == ShieldEnd && Ally.Ward.Active(G.Tick) &&
+             Ally.Guarding(G.Tick) && G.BuffIcons(Ally).Num() == 1 && G.BuffIcons(Ally).Contains(G.Buffs.Find(109)));
     Enemy.AI.Selected = {EAITarget::Unit, Ally.Serial, Cell, 1};
     Enemy.Cooldown = 0;
-    Ally.Burn = {8, 80};
-    G.Step();
+    Ally.Burn = {Release + 1, ShieldEnd + 10};
+    Through(Release + BattleTime::DecisionPeriod);
     TestTrue(TEXT("Locked enemy switches while the shield also blocks terrain before ward absorption"),
              Ally.HP == 40 && Ally.Ward.Amount == 20 && G.Army[0].HP < 520 &&
              Enemy.AI.Selected.Id != Ally.Serial);
-    Through(56);
-    Ally.Burn = {57, 80};
+    Through(ShieldEnd - 1);
+    Ally.Burn = {ShieldEnd, ShieldEnd + 10};
     G.Step();
     TestTrue(TEXT("Five seconds later the next tick spends ward again"),
-             !Ally.Invincible(57) && Ally.Ward.Amount < 20);
+             !Ally.Invincible(G.Tick) && Ally.Ward.Amount < 20);
 
     for (int32 Stars : {1, 3, 4})
     {
@@ -111,10 +115,12 @@ bool FZAngelTest::RunTest(const FString&)
         else
             Direct(5, 15); // Empty cell is targetable even without a live body to select.
         Add(1008, 0);
-        Through(7);
+        Through(Release);
         const int32 Slot = Stars == 4 ? 4 : 5;
+        const auto* Revive = Card.Angel.Spells.FindByPredicate([Slot](const FAngelSpell& Spell) { return Spell.Slot == Slot; });
         TestTrue(TEXT("Correct revive variant, slot and independent cooldown"),
-                 G.Army.Num() == 1 && G.Army[0].SkillSlot == Slot && G.Army[0].Angel.ReadyAt[Slot] == 102);
+                 Revive && G.Army.Num() == 1 && G.Army[0].SkillSlot == Slot &&
+                 G.Army[0].Angel.ReadyAt[Slot] == 2 + Revive->Cooldown);
         G.Step();
         if (!TestTrue(TEXT("1018 returns one, 1036 returns every eligible ally"),
                       G.Army.Num() == (Stars == 4 ? 3 : 2) && G.Fallen.Num() == (Stars == 4 ? 0 : 1)))
@@ -132,10 +138,10 @@ bool FZAngelTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("Two angels cannot spend the same corpse"),
              G.Army[0].Angel.Slot == 5 && G.Army[1].Angel.ReadyAt[5] == 0);
-    G.Army[0].Frost.Until = 20;
-    Through(7);
+    G.Army[0].Frost.Until = 2 * BattleTime::Hz;
+    Through(Release);
     TestTrue(TEXT("Frozen release frees the reservation"), G.Fallen.Num() == 1 && G.Fallen[0].ReservedBy < 0);
-    Through(14);
+    Through(2 * Release + 1);
     TestTrue(TEXT("Second caster can now revive"), G.Army.Num() == 3 && G.Fallen.IsEmpty());
 
     Reset(4);
@@ -154,7 +160,7 @@ bool FZAngelTest::RunTest(const FString&)
     for (int32 I = 0; I < 5; ++I)
         Add(1001, 0, 1);
     G.Fallen.Add({0, Soldier, Cell + 1, INDEX_NONE, EUnitForm::Base});
-    Through(7);
+    Through(Release);
     TestTrue(TEXT("A full cell stays at five and the revived ally returns to a neighbor"),
              G.Army.Num() == 7 && G.Tiles[Cell + 1].Count[0] == 5 &&
              G.Distance(G.Army.Last().Cell, Cell + 1) == 1 && G.Army.Last().AI.Revived);
@@ -164,9 +170,9 @@ bool FZAngelTest::RunTest(const FString&)
     Add(1008, 0);
     Add(1008, 0);
     Add(2002, 1, 1);
-    Through(17);
+    Through(Release + BattleTime::Hz);
     TestTrue(TEXT("Simultaneous light refreshes rather than doubling the tick"),
-             G.HolyFields.Num() == 1 && G.Army[2].HP == 114);
+             G.HolyFields.Num() == 1 && G.Army[2].HP == 134);
 
     Reset(3);
     Direct(3);
@@ -174,19 +180,20 @@ bool FZAngelTest::RunTest(const FString&)
     Add(1001, 0, 1).HP = 20;
     Add(2002, 1, 1);
     Add(1001, 1, 1);
-    Through(16);
+    Through(Release + BattleTime::Hz - 1);
     if (!TestTrue(TEXT("Light is delayed one full second after release"),
-        G.HolyFields.Num() == 1 && G.Army[1].HP == 20 && G.Army[2].HP == 200 && G.Army[0].Angel.ReadyAt[3] == 161))
+        G.HolyFields.Num() == 1 && G.Army[1].HP == 20 && G.Army[2].HP == 220 && G.Army[0].Angel.ReadyAt[3] == 1 + 16 * BattleTime::Hz))
         return false;
     G.Step();
     TestTrue(TEXT("Holy 109 ignores armor and does not hit living enemies"),
-             G.Army[1].HP == 106 && G.Army[2].HP == 114 && G.Army[3].HP == 160 && G.Reports[0][A].Damage == 86);
+             G.Army[1].HP == 106 && G.Army[2].HP == 134 && G.Army[3].HP == G.MaxHP(G.Army[3]) && G.Reports[0][A].Damage == 86);
     G.Army[2].Cell = Cell + 2;
     G.Army[0].HP = 0;
-    Through(27);
+    Through(Release + 2 * BattleTime::Hz);
     TestTrue(TEXT("Field outlives caster and samples current occupants"), G.Army.Num() == 3 &&
-             G.Army[0].HP == 160 && G.Army[1].HP == 114 && G.Army[0].Healed == 54);
-    Through(86);
+             G.Army[0].HP == G.MaxHP(G.Army[0]) && G.Army[1].HP == 134 + 16 &&
+             G.Army[0].Healed == G.MaxHP(G.Army[0]) - 106);
+    Through(Release + 8 * BattleTime::Hz - 1);
     G.Army[0].HP = 1;
     G.Step();
     TestTrue(TEXT("Eighth pulse then expiry"), G.Army[0].HP == 87 && G.HolyFields.IsEmpty());
@@ -197,25 +204,27 @@ bool FZAngelTest::RunTest(const FString&)
     Direct(1);
     Add(1008, 0, 0, true);
     Add(1001, 0, 1).HP = 20;
-    Through(7);
-    TestEqual(TEXT("Seraph enhanced HP"), G.Army[0].HP, 624.f);
-    TestEqual(TEXT("Seraph enhanced armor"), Card.AdvancedSpec.Armor(4), 3.6f, .0001f);
-    TestEqual(TEXT("Seraph shield expires after five seconds"), G.Army[1].ShieldUntil, 57);
+    Through(Release);
+    TestFixedEqual(*this, TEXT("Seraph enhanced HP"), G.Army[0].HP, 624.f);
+    TestFixedEqual(*this, TEXT("Seraph enhanced armor"), Card.AdvancedSpec.Armor(4), 3.6f, .0001f);
+    TestEqual(TEXT("Seraph shield expires after five seconds"), G.Army[1].ShieldUntil, ShieldEnd);
     TestEqual(TEXT("Seraph shield gesture"), G.Army[0].SkillSlot, FAngelSpell::Shield);
     Reset(4);
     Direct(3);
     Add(1008, 0, 0, true);
     Add(1001, 0, 1).HP = 20;
     Add(2002, 1, 1);
-    Through(17);
+    const FFixed UndeadHP = G.Army[2].HP;
+    const float SeraphPulse = 50.f + Card.AdvancedSpec.Knowledge;
+    Through(Release + BattleTime::Hz);
     TestTrue(TEXT("Seraph's field heals and damages on the same pulse"),
-             G.Army[1].HP == 106 && G.Army[2].HP == 114);
+             G.Army[1].HP == 20 + SeraphPulse && G.Army[2].HP == UndeadHP - SeraphPulse);
     Reset(4);
     G.Programs[0].Add(1008, FAIProgram{});
     Add(1008, 0, 0, true);
     G.Fallen.Add({0, Soldier, Cell + 1, INDEX_NONE, EUnitForm::Advanced});
     G.Fallen.Add({0, Soldier, Cell + 1, INDEX_NONE, EUnitForm::Base});
-    Through(7);
+    Through(Release);
     TestTrue(TEXT("Seraph automatically replaces single revive with mass revive"),
              G.Army[0].SkillSlot == FAngelSpell::Mass && G.Army.Num() == 3 && G.Fallen.IsEmpty());
 
@@ -227,21 +236,25 @@ bool FZAngelTest::RunTest(const FString&)
     Add(1001, 1).HP = 2;
     Add(2002, 1).ShieldUntil = 100;
     Add(1001, 0);
-    Through(7);
+    Through(Release);
     TestTrue(TEXT("Sword cooldown, duration and sprite from Buff 115"),
-             G.Army[0].Angel.ReadyAt[6] == 301 && G.Army[0].Angel.SwordUntil == 207 &&
+             G.Army[0].Angel.ReadyAt[6] == 1 + 30 * BattleTime::Hz && G.Army[0].Angel.SwordUntil == Release + 20 * BattleTime::Hz &&
              G.BuffIcons(G.Army[0]).Contains(&G.Buffs[115]));
     G.Programs[0].Add(1008, FAIProgram{});
     G.Army[0].Cooldown = 0;
-    Through(13);
-    const float Total = (30 - 3 * .8f) + (45 - .8f) + 2;
-    TestTrue(TEXT("Same-cell magic, 50 percent undead bonus, overkill, no allies or invincible victims"),
-             G.Army.Num() == 5 && FMath::IsNearlyEqual(G.Army[1].HP, 132.4f, .001f) &&
-             FMath::IsNearlyEqual(G.Army[2].HP, 155.8f, .001f) && G.Army[3].HP == 200 && G.Army[4].HP == 160);
-    TestTrue(TEXT("Lifesteal is 20 percent of actual total damage"),
-             FMath::IsNearlyEqual(G.Army[0].HP, 300 + Total * .2f, .001f) &&
-             FMath::IsNearlyEqual(G.Reports[0][A].Damage, Total, .001f) &&
-             G.Army[0].Angel.Sword(206) && !G.Army[0].Angel.Sword(207));
+    Through(1 + Card.Angel.CastTicks);
+    const auto& Sword = Card.AdvancedSpec.Angel;
+    const FFixed Power = Card.AdvancedSpec.AttackPower(4);
+    const FFixed UndeadHit = Power * Sword.UndeadMul - G.Armor(G.Army[2]) * .8f;
+    const FFixed LivingHit = Power - G.Armor(G.Army[1]) * .8f;
+    const FFixed Total = LivingHit + UndeadHit + 2;
+    TestTrue(TEXT("Same-cell magic, undead bonus, overkill, no allies or invincible victims"),
+             G.Army.Num() == 5 && FixedNear(G.Army[1].HP, G.MaxHP(G.Army[1]) - LivingHit, .001f) &&
+             FixedNear(G.Army[2].HP, 220 - UndeadHit, .001f) && G.Army[3].HP == 220 && G.Army[4].HP == G.MaxHP(G.Army[4]));
+    TestTrue(TEXT("Lifesteal uses the configured fraction of actual total damage"),
+             FixedNear(G.Army[0].HP, 300 + Total * Sword.Lifesteal, .001f) &&
+             FixedNear(G.Reports[0][A].Damage, Total, .001f) &&
+             G.Army[0].Angel.Sword(Release + 20 * BattleTime::Hz - 1) && !G.Army[0].Angel.Sword(Release + 20 * BattleTime::Hz));
     TestTrue(TEXT("Field art enters, loops, exits, never overruns the atlas"),
              FAngelPaint::FieldFrame(0,8000) == 0 && FAngelPaint::FieldFrame(2000,6000) == 8 &&
              FAngelPaint::FieldFrame(7600,400) == 40 && FAngelPaint::FieldFrame(7999,1) == 47 &&
@@ -289,6 +302,40 @@ bool FZAngelFieldTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAngelShieldTest, "ZGame.Landscape.AngelShield",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAngelShieldTest::RunTest(const FString&)
+{
+    TMap<FString, FArtRegion> Art;
+    auto& Sheet = Art.Add(TEXT("battleunits/angel/effect/holy_shield_source"));
+    Sheet.Pixel = {10, 7};
+    Sheet.Size = {192, 192};
+    Sheet.Texel = {1. / 2048, 1. / 1024};
+    const FVector Ground(60, -25, 5);
+    for (double Pitch : {16.5, 42.})
+    {
+        const FVector Look = FRotator(-Pitch, 0, 0).Vector(), Right = FVector::RightVector;
+        const FVector Up = Look.Cross(Right), Eye = Ground - Look * 800;
+        for (float Lift : {0.f, 22.f})
+        {
+            FSurface Ink, Glow;
+            TArray<FSurface> Pages;
+            Pages.SetNum(1);
+            FAngelPaint{Ink, Glow, Pages, Art, Right, Up, Look, 500}.Shield(Ground, Eye, 1, Lift, 1000);
+            const auto& Mesh = Pages[0];
+            if (!TestEqual(TEXT("Dome and seal share their edges"), Mesh.P.Num(), 8))
+                return false;
+            const FVector Center = (Mesh.P[4] + Mesh.P[5]) * .5;
+            TestTrue(TEXT("Seal stays on the projected ground pivot"), (Center - Ground).Cross(Look).IsNearlyZero(.001));
+            TestEqual(TEXT("Crown follows hover"), (Mesh.P[0] - Center).Dot(Up), 108. * .87 + Lift, .001);
+            TestEqual(TEXT("Front rim clears the floor"), Mesh.P[6].Z, Ground.Z, .001);
+            TestEqual(TEXT("Seal samples its authored origin"),
+                      (Mesh.UV[4].Y / Sheet.Texel.Y - Sheet.Pixel.Y - .5) / (Sheet.Size.Y - 1), 185. / 256., .0001);
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZSeraphSwordFXTest, "ZGame.Landscape.SeraphSwordFX",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZSeraphSwordFXTest::RunTest(const FString&)
@@ -306,11 +353,12 @@ bool FZSeraphSwordFXTest::RunTest(const FString&)
     FAngelPaint Paint{Ink, Glow, Pages, Art, FVector::RightVector, FVector::UpVector, FVector::ForwardVector, 1240};
     FAngelCast State;
     State.SwordUntil = 207;
+    const FVector Eye(-1200, 0, 360);
     auto Draw = [&](int32 K, int32 I, bool Flip, int32 Age)
     {
         Ink = {};
         Glow = {};
-        Paint.Sword(FVector::ZeroVector, 1.f, Body, {K, I, K == 2}, Flip, State, Age);
+        Paint.Sword(FVector::ZeroVector, FVector::ZeroVector, Eye, 1.f, Body, {K, I, K == 2}, Flip, State, Age);
     };
     for (int32 K = 0; K < 3 + Body.SkillClips.Num(); ++K)
         for (int32 I = 0; I < Body.Ends(K).Num(); ++I)
@@ -333,21 +381,89 @@ bool FZSeraphSwordFXTest::RunTest(const FString&)
     const int32 Hit = Body.Ends(2).IndexOfByKey(Body.ImpactMs) + 1;
     if (!TestTrue(TEXT("Hit has a raised pose"), Hit > 0 && Body.Ends(2).IsValidIndex(Hit)))
         return false;
+    // Offset the terrain from the sprite. The lower horn follows the ground,
+    // while the upper horn must stay directly above it throughout the push.
+    const FVector Tile(0, 0, -6);
+    auto GroundSpread = [&](int32 Age)
+    {
+        Ink = {};
+        Glow = {};
+        Paint.Sword(FVector::ZeroVector, Tile, Eye, 1.f, Body, {2, Hit, true}, false, State, Age);
+        double Back = 0, Near = 0;
+        for (const FVector& P : Glow.P)
+            if (FMath::IsNearlyEqual(P.Z, Tile.Z, .001))
+            {
+                Back = FMath::Max(Back, P.X);
+                Near = FMath::Max(Near, -P.X);
+            }
+        return FMath::Min(Back, Near);
+    };
+    TestEqual(TEXT("No floor pulse during windup"), GroundSpread(Body.ImpactMs - 1), 0.);
+    double Launch = 0;
+    for (int32 Since : {0, 90, 235})
+    {
+        const double Spread = GroundSpread(Body.ImpactMs + Since);
+        TestTrue(TEXT("Only a small contact light spreads in ground depth"), Spread > 0 && Spread < 24);
+        // Undo the edge's depth bias by projecting back onto its vertical plane.
+        FVector Top = Tile;
+        for (const FVector& P : Ink.P)
+        {
+            const FVector Q = Eye + (P - Eye) * (Eye.X / (Eye.X - P.X));
+            if (Q.Z > Top.Z)
+                Top = Q;
+        }
+        TestTrue(TEXT("Crescent stands upright to the height of the unit"), Top.Z > Tile.Z + 70);
+        TestTrue(TEXT("Lower horn touches the tile directly below the upper horn"),
+                 Glow.P.ContainsByPredicate([&](const FVector& P)
+                 {
+                     return P.Equals(FVector(Tile.X, Top.Y, Tile.Z), .1);
+                 }));
+        if (Since == 0)
+            Launch = Top.Y;
+        else
+            TestTrue(TEXT("Lower horn slides only a short distance"), Top.Y > Launch && Top.Y <= Launch + 26.01);
+    }
+    TestEqual(TEXT("Wave clears before recovery"), GroundSpread(Body.ImpactMs + 280), 0.);
     Draw(2, Hit, false, Body.ImpactMs);
     const int32 Peak = Ink.Indices.Num();
-    Draw(2, Hit, false, Body.ImpactMs + 235);
-    TestTrue(TEXT("Contact trail clears before recovery ends"), Peak > Ink.Indices.Num());
-    Paint.NowMs = State.SwordUntil * 100;
+    auto Blue = [](FLinearColor C) { return C.A > 0 && C.B > C.R; };
+    auto Gold = [](FLinearColor C) { return C.A > .9f && C.R > .9f && C.G > .6f && C.B < .5f; };
+    TestTrue(TEXT("Holy Sword colors the full arc and sparks gold"),
+             Ink.Colors.ContainsByPredicate(Gold) && !Ink.Colors.ContainsByPredicate(Blue) &&
+             !Glow.Colors.ContainsByPredicate(Blue));
+    // Sample the moving front independently of the stationary impact ring.
+    auto Front = [&](int32 Since, bool Mirrored)
+    {
+        const int32 Age = Body.ImpactMs + Since;
+        const int32 Index = Body.Ends(2).IndexOfByPredicate([Age](int32 End) { return End > Age; });
+        Draw(2, Index, Mirrored, Age);
+        double Reach = 0;
+        for (const FVector& P : Ink.P)
+            Reach = FMath::Max(Reach, Mirrored ? -P.Y : P.Y);
+        return Reach;
+    };
+    const double Origin = Front(0, false), Mid = Front(110, false), Late = Front(250, false);
+    TestTrue(TEXT("Short sweep reaches the target and stays near it"),
+             Mid > Origin + 12 && Late > Mid && Late <= Origin + 36);
+    TestEqual(TEXT("Mirrored wave travels the same distance"), Front(110, true), Mid, .001);
+    TestEqual(TEXT("Holding the same clock reproduces the same front"), Front(110, false), Mid, .001);
+    TestTrue(TEXT("Wave clears during recovery"), Front(280, false) < Origin && Peak > Ink.Indices.Num());
+    Paint.NowMs = State.SwordUntil * BattleTime::Ms - 1;
+    Draw(2, Hit, true, Body.ImpactMs);
+    TestTrue(TEXT("The last millisecond of the buff still has a gold arc"),
+             Ink.Colors.ContainsByPredicate(Gold) && !Ink.Colors.ContainsByPredicate(Blue));
+    Paint.NowMs = State.SwordUntil * BattleTime::Ms;
+    TestEqual(TEXT("Ordinary blue slash has no gold ground wave"), GroundSpread(Body.ImpactMs), 0.);
     Draw(0, 0, false, 0);
     TestTrue(TEXT("No light after expiry"), Ink.P.IsEmpty() && Glow.P.IsEmpty());
     Draw(2, Hit, false, Body.ImpactMs);
-    TestTrue(TEXT("Basic swing retains blue edge without the buff"),
-             Ink.Colors.ContainsByPredicate([](FLinearColor C) { return C.B > .9f && C.R < .2f; }));
+    TestTrue(TEXT("Basic swing returns to blue on expiry"),
+             Ink.Colors.ContainsByPredicate(Blue) && !Ink.Colors.ContainsByPredicate(Gold));
     Draw(2, Body.Ends(2).Num() - 1, false, Body.Ends(2).Last() + 200);
     TestTrue(TEXT("Ready pose never repeats the swing"), Ink.P.IsEmpty() && Glow.P.IsEmpty());
     State = {};
     State.Slot = FAngelSpell::Sword;
-    Paint.NowMs = Body.Angel.ReleaseTicks * 100 - 100;
+    Paint.NowMs = Body.Angel.ReleaseTicks * BattleTime::Ms - 100;
     Draw(3, 0, false, 0);
     TestTrue(TEXT("Sword cast draws its own charge"), !Glow.P.IsEmpty());
     Paint.NowMs += 100;
@@ -429,9 +545,7 @@ void AZBattleHUD::CheckAngelFX()
         }
     }
     const int32 Frame = TestStep - 6;
-    if (Frame >= 0 && Frame % 3 == 0)
-        Game.Step();
-    Accumulator = FMath::Max(Frame, 0) % 3 / 30.f;
+    SamplePreview(Frame);
     if (SwordOnly)
     {
         if (Frame >= 0 && Frame < 96 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))

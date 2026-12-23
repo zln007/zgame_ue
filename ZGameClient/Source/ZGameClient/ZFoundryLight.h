@@ -37,10 +37,10 @@ inline void DrawFoundryLight(FSurface& Light, FVector Head, FVector Up, float Si
     const float Seed = Cell * 2.39996f;
     const float Breath = .5f + .5f * FMath::Sin(3.2f * Time + Seed);
     const float Flicker = .55f + .25f * FMath::Sin(8.f * Time + Seed) + .20f * FMath::Sin(13.7f * Time - Seed);
-    Glow(At(33, 227), 23, 20, Fire, .12f + .29f * Flicker + .29f * Stoke);
-    Glow(At(33, 228), 11, 9, Honey, .12f + .33f * Breath + .42f * Stoke);
-    Glow(At(115, 212), 29, 36, Honey, .06f + .07f * Breath);
-    for (int32 Lamp : {61, 162})
+    Glow(At(35, 228), 23, 20, Fire, .12f + .29f * Flicker + .29f * Stoke);
+    Glow(At(35, 229), 11, 9, Honey, .12f + .33f * Breath + .42f * Stoke);
+    Glow(At(113, 212), 29, 36, Honey, .06f + .07f * Breath);
+    for (int32 Lamp : {65, 161})
         Glow(At(Lamp, 182), 17, 20, Honey, .12f + .11f * Flicker + .24f * Flash);
 
     const FVector Crest = At(112, 132);
@@ -48,12 +48,12 @@ inline void DrawFoundryLight(FSurface& Light, FVector Head, FVector Up, float Si
     Glow(At(115, 109), 13, 16, Honey, .08f + .25f * Flicker + .32f * Flash);
     if (Advanced)
     {
-        Glow(At(39, 133), 18, 21, Fire, .15f + .31f * Breath + .27f * Stoke);
-        Glow(At(44, 74), 26, 29, Fire, .13f + .24f * Flicker + .37f * Stoke);
+        Glow(At(44, 116), 18, 21, Fire, .15f + .31f * Breath + .27f * Stoke);
+        Glow(At(48, 60), 26, 29, Fire, .13f + .24f * Flicker + .37f * Stoke);
         // A tapered, bending hot core follows the painted fire above the brass lip.
         const int32 Steps = Mobile ? 4 : 7;
         const float Height = 21 + 12 * Flicker + 10 * Stoke;
-        const FVector Lip = At(44, 83);
+        const FVector Lip = At(48, 69);
         const auto Color = [=](float V)
         {
             return FMath::Lerp(Gold, Fire, V).CopyWithNewOpacity(
@@ -71,7 +71,7 @@ inline void DrawFoundryLight(FSurface& Light, FVector Head, FVector Up, float Si
         }
     }
     else
-        Glow(At(44, 96), 19, 8, Fire, .12f + .23f * Breath + .41f * Stoke);
+        Glow(At(48, 83), 19, 8, Fire, .12f + .23f * Breath + .41f * Stoke);
 
     // Individual embers fade before they wrap. The short stack only sheds a pair.
     const int32 Count = (Advanced ? 2 : 1) * (Mobile ? 1 : 2);
@@ -79,7 +79,7 @@ inline void DrawFoundryLight(FSurface& Light, FVector Head, FVector Up, float Si
     {
         const float Life = FMath::Frac(Time * (.86f + .081f * J) + Cell * .381966f + J * .37f);
         const float Drift = (J % 2 ? -1 : 1) * (3 + 12 * Life) + 4 * FMath::Sin(6 * Life + Seed + J);
-        const FVector P = At(44 + Drift, Advanced ? 69 - 58 * Life : 95 - 30 * Life);
+        const FVector P = At(48 + Drift, Advanced ? 55 - 44 * Life : 91 - 30 * Life);
         const float Heat = FMath::Sin(PI * Life);
         Spark(P, 1.6f * Heat, (Advanced ? 3.8f : 2.8f) * Heat, .90f * Heat);
         if (!Mobile)
@@ -107,7 +107,7 @@ inline void DrawFoundryLight(FSurface& Light, FVector Head, FVector Up, float Si
         return;
     // Short, staggered sweeps follow the three gold ridges on either side of the orb.
     static constexpr struct { float RootY, TipX, TipY, Bend; } Wings[] = {
-        {129, 39, 117, 2}, {135, 48, 127, 3}, {142, 39, 144, -2}};
+        {129, 42, 115, 3}, {134, 47, 130, 2}, {142, 40, 147, -2}};
     for (int32 J = 0; J < (Mobile ? 2 : 3); ++J)
     {
         const float U = (T - .23f - .09f * J) / .57f;

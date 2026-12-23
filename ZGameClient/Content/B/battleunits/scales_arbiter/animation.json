@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "unitDirectory": "scales_arbiter",
+  "logicalCanvas": [
+    76,
+    76
+  ],
+  "actions": {
+    "idle": {
+      "frameCount": 6,
+      "durationMs": [
+        360,
+        360,
+        360,
+        360,
+        360,
+        360
+      ],
+      "loop": true,
+      "sourceCanvas": [
+        137,
+        137
+      ],
+      "canvasOrigin": [
+        -30.5,
+        -14
+      ],
+      "frameCropBoxes": [
+        [
+          42,
+          40,
+          94,
+          92
+        ],
+        [
+          42,
+          39,
+          95,
+          93
+        ],
+        [
+          40,
+          42,
+          96,
+          94
+        ],
+        [
+          40,
+          43,
+          96,
+          94
+        ],
+        [
+          41,
+          41,
+          96,
+          96
+        ],
+        [
+          42,
+          40,
+          96,
+          96
+        ]
+      ],
+      "cropBox": [
+        40,
+        39,
+        96,
+        96
+      ],
+      "spriteOffset": [
+        -0.5,
+        -15.5
+      ]
+    }
+  }
+}

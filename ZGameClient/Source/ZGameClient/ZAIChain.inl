@@ -36,6 +36,15 @@ auto ActionName = [&](const FAIRule& R)
     if (!Act.Id) return FString(TEXT("待选择行为"));
     if (Act.Id==1) return TEXT("释放") + ParamText(K::Action,Act,0,Act.A);
     if (Act.Id==3 && R.Target.Id==9) return FString(TEXT("攻击最近的目标"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestEnemyUnit) return FString(TEXT("攻击最近的敌兵"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestEnemyMine) return FString(TEXT("攻击最近可达的敌方金矿"));
+    if (Act.Id==FAIRef::FocusAttack && R.Target.Id==FAIRef::NearestEnemyMine) return FString(TEXT("只攻击敌方金矿"));
+    if (Act.Id==FAIRef::FocusAttack && R.Target.Id==FAIRef::NearestEnemyTower) return FString(TEXT("专攻最近可达的敌方防御塔"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestInvader) return FString(TEXT("回防并攻击入侵目标"));
+    if (Act.Id==3 && R.Target.Id==FAIRef::NearestInRadius)
+        return TEXT("攻击")+ParamText(K::Target,R.Target,0,R.Target.A)+TEXT("格内最近的目标");
+    if (Act.Id==3 && R.Target.Id==FAIRef::EnemyCastle) return FString(TEXT("进攻敌方基地"));
+    if (Act.Id==2 && Act.A==0 && !R.Target.Id) return FString(TEXT("待命，不释放技能"));
     if (Act.Id==3 && R.Target.Id==3) return FString(TEXT("优先攻击血量最低的目标"));
     if (Act.Id==3 && R.Target.Id==2) return FString(TEXT("攻击当前目标"));
     if (Act.Id==6 && Act.A==2) return FString(TEXT("向敌方基地推进"));
@@ -75,30 +84,30 @@ auto ActionName = [&](const FAIRule& R)
             Fill(53,Y+31,1.5,Height+3,RGB(0x98794e));
             Chevron(54,Y+Height+5,2,Gold);
         }
-        const L Border=Open ? RGB(0xe6b959) : Rim;
-        const L Body=RGB(0x241f33);
-        Surface(X,Y,Width,Height,Border,Open?Body:RGB(0x302940),Body,6,Open?1.4f:1.f);
+        const L Border=Open ? RGB(0xffc53a) : Rim;
+        const L Body=RGB(0x192f47);
+        Surface(X,Y,Width,Height,Border,Open?Body:RGB(0x305778),Body,6,Open?1.4f:1.f);
         if (Open)
         {
             const float DH=FMath::Min(Height-48,295.f);
             const float DY=Y+Height-1.6f-DH, DX=X+Width-287;
-            DetailBackdrop(CardInfo,DX*Kx,DY*Kx,285*Kx,DH*Kx);
+            DetailBackdrop(CardInfo,Form,DX*Kx,DY*Kx,285*Kx,DH*Kx);
             TArray<FSlateGradientStop> Fade;
             Fade.Emplace(FVector2f(0,0),Body);
-            Fade.Emplace(FVector2f(125*S*Kx,0),RGB(0x241f33,.14));
-            Fade.Emplace(FVector2f(285*S*Kx,0),RGB(0x241f33,0));
+            Fade.Emplace(FVector2f(125*S*Kx,0),RGB(0x192f47,.14));
+            Fade.Emplace(FVector2f(285*S*Kx,0),RGB(0x192f47,0));
             Draw::MakeGradient(List,++Z,Rect(DX*Kx,DY*Kx,285*Kx,DH*Kx),MoveTemp(Fade),Orient_Vertical);
             if (Height>345)
-                Gradient(DX*Kx,DY*Kx,285*Kx,60*Kx,Body,RGB(0x241f33,0));
+                Gradient(DX*Kx,DY*Kx,285*Kx,60*Kx,Body,RGB(0x192f47,0));
             const float UnitSize=DH*.73f;
             Unit(CardInfo,(X+Width-UnitSize-12)*Kx,(Y+Height-UnitSize-5)*Kx,UnitSize*Kx,UnitSize*Kx,EUnitView::Detail,0,Form);
-            Gradient((X+2)*Kx,(Y+1.6)*Kx,(Width-4)*Kx,44*Kx,RGB(0x4b3943),RGB(0x392c40),4*Kx);
+            Gradient((X+2)*Kx,(Y+1.6)*Kx,(Width-4)*Kx,44*Kx,RGB(0x396eac),RGB(0x254575),4*Kx);
             Fill(X+1,Y+45,Width-2,1,RGB(0x766049));
         }
         Tap(32,Y,X+Width-32,Height,E::Select,I);
         // Numbered pennant and grip; whole collapsed card remains tappable.
         const float NY=Y+9;
-        const L Flag=Open?RGB(0xe4a345):RGB(0x392c42);
+        const L Flag=Open?RGB(0xe4a345):RGB(0x39618c);
         for (int J=0;J<2;++J)
         {
             const float In=J*1.2f;
@@ -135,7 +144,7 @@ auto ActionName = [&](const FAIRule& R)
             {
                 const L Color=Enabled?RGB(0xf69e92):Rim;
                 Fill(BX+8,Mid-5,14,1.5,Color); Fill(BX+13,Mid-7,4,2,Color);
-                Fill(BX+10,Mid-2,10,10,Color,1); Fill(BX+11.5,Mid-2,7,8,RGB(0x342a45),1);
+                Fill(BX+10,Mid-2,10,10,Color,1); Fill(BX+11.5,Mid-2,7,8,RGB(0x213d5c),1);
                 Fill(BX+14,Mid,1.6,5,Color);
             }
             if (Enabled) Tap(BX-2,Mid-18,34,36,J==0?E::Up:J==1?E::Down:E::ConfirmRemove,I);
@@ -200,7 +209,7 @@ auto ActionName = [&](const FAIRule& R)
             if (!Ref.Id)
             {
                 const float BW=Kind==K::Modifier?99:71;
-                Surface(BX,BY,BW,BH,Chosen?Gold:Inks[T]*.48f,RGB(0x292438),RGB(0x1f1a30),5);
+                Surface(BX,BY,BW,BH,Chosen?Gold:Inks[T]*.48f,RGB(0x26496a),RGB(0x122940),5);
                 Label(TEXT("+ ")+FString(Labels[T]),BX+BW/2,BY+BH/2,BW-8,14,Inks[T]);
                 Tap(BX,BY,BW,BH,E::Socket,Code);
                 return BW;
@@ -236,7 +245,7 @@ auto ActionName = [&](const FAIRule& R)
             Part(Source.Mid(Pos),-1);
             const float Gutter=31;
             const float BW=FMath::Min(Limit,Natural+80+Gutter);
-            Surface(BX,BY,BW,BH,Chosen?Gold:Inks[T]*.68f,Fills[T]*1.29f,Fills[T]*.72f,5,Chosen?2:1);
+            Surface(BX,BY,BW,BH,Chosen?Gold:Inks[T]*.68f,Fills[T]*1.4f,Fills[T]*.67f,8,Chosen?2.5f:1.4f);
             Tap(BX,BY,BW,BH,E::Socket,Code);
             Pic(Icons[T],BX+9,BY+8,21);
             Label(Labels[T],BX+46,BY+18,32,14,Inks[T]);
@@ -275,7 +284,7 @@ auto ActionName = [&](const FAIRule& R)
             const float BW=Block(K::Condition,J*2,R.Conditions[J*2],Base+13,BY,505);
             if (J+1<N)
             {
-                Surface(Base+45,BY+40,71,21,RGB(0x8f82a7),RGB(0x4c3e60),RGB(0x2b2539),11);
+                Surface(Base+45,BY+40,71,21,RGB(0xc7a55b),RGB(0x905531),RGB(0x5c341f),11);
                 Label(R.Conditions[2*J+1].Id==FAIRef::And?TEXT("并且"):TEXT("或者"),Base+73,BY+50,42,13,Paper);
                 Chevron(Base+101,BY+50,1.8f,Dim);
                 Tap(Base+37,BY+37,90,27,E::Join,2*J+1);

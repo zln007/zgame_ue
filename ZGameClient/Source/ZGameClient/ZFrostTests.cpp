@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZTable.h"
@@ -27,16 +28,18 @@ bool FZIceTest::RunTest(const FString&)
     const int32 Cell = G.Tiles.IndexOfByPredicate([](const FTile& Tile) { return Tile.Terrain == 104; });
     if (Cell < 0 || Infantry < 0 || Angel < 0)
         return false;
-    // Keep this crossing mid-edge until tick 20 even when faction.xlsx changes infantry speed.
-    const float NormalSpeed = G.Cards[Infantry].Speed;
+    // Keep this crossing mid-edge until the freeze at 2 s even when faction.xlsx changes infantry speed.
+    const FFixed NormalSpeed = G.Cards[Infantry].Speed;
+    G.Programs[0].Add(1001); // Measure ice speed without the guard movement penalty.
     G.Cards[Infantry].Speed = 1.f;
     const int32 Next = Cell + 1;
     G.Tiles[Next].Terrain = 104;
     G.Tiles[Next + 1].Terrain = 0;
-    G.Tick = -30;
+    G.Tick = -BattleTime::Countdown;
     if (!G.GMSpawn(0, Cell, Infantry, false).IsEmpty())
         return false;
     auto StepTo = [&](int32 End) { while (G.Tick < End && G.Winner == -2) G.Step(); };
+    constexpr int32 Freeze = 2 * BattleTime::Hz, ThawAt = 4 * BattleTime::Hz, Again = 6 * BattleTime::Hz;
     StepTo(0);
     auto& U = G.Army[0];
     TestTrue(TEXT("Countdown does not count as ice residency"), U.Frost.Entered == 0 && G.MoveRate(U) == .5f);
@@ -46,38 +49,38 @@ bool FZIceTest::RunTest(const FString&)
     TestTrue(TEXT("Adjacent ice keeps the original deadline"), U.Cell == Next && U.Frost.Entered == 0);
     U.Next = Next + 1;
     U.Cooldown = 3;
-    StepTo(19);
+    StepTo(Freeze - 1);
     TestFalse(TEXT("No early freeze"), U.Frost.Frozen(G.Tick));
-    const float Progress = U.Progress;
+    const FFixed Progress = U.Progress;
     G.Step();
-    TestTrue(TEXT("Freeze stops mid-edge before movement"), U.Frost.Frozen(20) && !G.MoveRate(U) &&
+    TestTrue(TEXT("Freeze stops mid-edge before movement"), U.Frost.Frozen(Freeze) && !G.MoveRate(U) &&
              U.Progress == Progress && U.Next == Next + 1);
-    const int32 Held = U.MotionMs(20);
-    const auto Rising = FFrostVisual::Sample(U.Frost, 20, 45);
-    const auto Full = FFrostVisual::Sample(U.Frost, 23, 0);
+    const int32 Held = U.MotionMs(Freeze);
+    const auto Rising = FFrostVisual::Sample(U.Frost, Freeze, 45);
+    const auto Full = FFrostVisual::Sample(U.Frost, Freeze + BattleTime::FromTenths(3), 0);
     TestTrue(TEXT("Frost reaches the feet before the tall facets, then settles"), Rising.Front > 0 && Rising.Back == 0 &&
              Full.Front == 1 && Full.Back == 1 && Full.Ice == 1);
     FFrostVisual Previous;
     for (int32 Ms = 0; Ms <= 300; Ms += 5)
     {
-        const auto V = FFrostVisual::Sample(U.Frost, 20 + Ms / 100, Ms % 100);
+        const auto V = FFrostVisual::Sample(U.Frost, Freeze + Ms / BattleTime::Ms, Ms % BattleTime::Ms);
         TestTrue(TEXT("Ice grows without overshoot or reversal"),
                  V.Front >= Previous.Front && V.Back >= Previous.Back && V.Back <= V.Front && V.Front <= 1);
         Previous = V;
     }
     U.PlaySkill(1, G.Tick);
-    StepTo(39);
+    StepTo(ThawAt - 1);
     TestTrue(TEXT("Cooldown continues while the action and position hold"),
-             U.SkillSlot == 0 && U.MotionMs(39, 95) == Held && U.Progress == Progress && U.Cooldown == 0);
+             U.SkillSlot == 0 && U.MotionMs(ThawAt - 1, BattleTime::Ms - 1) == Held && U.Progress == Progress && U.Cooldown == 0);
     G.Step();
     const auto Thaw = FFrostVisual::Sample(U.Frost, G.Tick, 0);
     TestTrue(TEXT("Resume at the held frame and remove both layers immediately"),
-             !U.Frost.Frozen(40) && U.MotionMs(40) == Held && U.Progress > Progress &&
+             !U.Frost.Frozen(ThawAt) && U.MotionMs(ThawAt) == Held && U.Progress > Progress &&
              Thaw.Front == 0 && Thaw.Back == 0 && Thaw.Ice == 1);
     U.Progress = .99f;
     G.Step();
     TestTrue(TEXT("Exit restores speed and fades the tint"), !U.Frost.OnIce() && G.MoveRate(U) == 1 &&
-             FFrostVisual::Sample(U.Frost, G.Tick + 3, 0).Chill == 0);
+             FFrostVisual::Sample(U.Frost, G.Tick + BattleTime::FromTenths(3), 0).Chill == 0);
 
     G.Cards[Infantry].Speed = NormalSpeed;
     Reset();
@@ -87,23 +90,23 @@ bool FZIceTest::RunTest(const FString&)
         return false;
     for (auto& Soldier : G.Army)
         Soldier.Cooldown = 2.1f;
-    TestEqual(TEXT("FlyingAffected also slows flyers"), G.MoveRate(G.Army[0]), .5f);
-    StepTo(39);
-    TestTrue(TEXT("Both sides frozen, neither can start an attack"), G.Army[0].Frost.Frozen(39) &&
-             G.Army[1].Frost.Frozen(39) && G.Impacts.IsEmpty());
+    TestFixedEqual(*this, TEXT("FlyingAffected also slows flyers"), G.MoveRate(G.Army[0]), .5f);
+    StepTo(ThawAt - 1);
+    TestTrue(TEXT("Both sides frozen, neither can start an attack"), G.Army[0].Frost.Frozen(ThawAt - 1) &&
+             G.Army[1].Frost.Frozen(ThawAt - 1) && G.Impacts.IsEmpty());
     G.Step();
     TestTrue(TEXT("Both can attack on thaw"), G.Impacts.Num() == 2);
-    StepTo(59);
-    TestFalse(TEXT("Full action window before refreeze"), G.Army[0].Frost.Frozen(59));
+    StepTo(Again - 1);
+    TestFalse(TEXT("Full action window before refreeze"), G.Army[0].Frost.Frozen(Again - 1));
     G.Step();
-    TestTrue(TEXT("Refreeze without leaving the ice"), G.Army[0].Frost.Frozen(60));
+    TestTrue(TEXT("Refreeze without leaving the ice"), G.Army[0].Frost.Frozen(Again));
     G.Army[0].Cell = G.Tiles.IndexOfByPredicate([](const FTile& T) { return !T.Terrain && T.Site == ESite::Empty; });
     G.Step();
     TestTrue(TEXT("Displacement clears residency but not an applied freeze"),
-             !G.Army[0].Frost.OnIce() && G.Army[0].Frost.Frozen(61));
+             !G.Army[0].Frost.OnIce() && G.Army[0].Frost.Frozen(Again + 1));
     G.Army[0].Cell = Cell;
     G.Step();
-    TestEqual(TEXT("No refreeze time accrues before thaw"), G.Army[0].Frost.NextFreeze, 100);
+    TestEqual(TEXT("No refreeze time accrues before thaw"), G.Army[0].Frost.NextFreeze, 10 * BattleTime::Hz);
     Reset();
     G.Terrain[104]->SetBoolField(TEXT("flyingAffected"), false);
     if (!G.GMSpawn(0, Cell, Angel, false).IsEmpty())
@@ -148,9 +151,7 @@ void AZBattleHUD::CheckIceFX()
         Game.IndexArmy();
     }
     const int32 N = TestStep++ - 6;
-    if (N > 0 && N % 3 == 0)
-        Game.Step();
-    Accumulator = FMath::Max(0, N) % 3 / 30.f;
+    SamplePreview(N, 0);
     if (N >= 0 && N < 150 && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Ice-%s-%03d.png"),
             Mobile ? TEXT("Mobile") : TEXT("Desktop"), N), true, false);

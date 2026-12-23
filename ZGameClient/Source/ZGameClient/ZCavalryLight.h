@@ -35,15 +35,15 @@ inline void DrawCavalryLight(FSurface& Light, FVector Head, FVector Up, float Si
         Glow(P, R * 1.4f, Tint, .32f * Power);
     };
 
-    // A short silver glint travels from the muzzle to the mane. Keep the purple field legible.
+    // A short silver glint travels from the muzzle to the mane. Keep the blue field legible.
     const float Sweep = Pulse(0, 115, 262);
     const float T = FMath::SmoothStep(0.f, 235.f, float(AgeMs));
-    Glow(At(134, 130), 27, Silver, .39f * Sweep);
-    Glint(At(119 + T * 28, 136 - 13 * T - 5 * FMath::Sin(PI * T)), 12, Silver, Sweep);
+    Glow(At(134, 125), 27, Silver, .39f * Sweep);
+    Glint(At(119 + T * 28, 132 - 13 * T - 5 * FMath::Sin(PI * T)), 12, Silver, Sweep);
     const float Lamps = Pulse(72, 221, 460);
     for (int32 Side : {-1, 1})
     {
-        const FVector Lamp = At(134 + Side * 51, 185);
+        const FVector Lamp = At(134 + Side * 50, 178);
         Glow(Lamp, 26, Amber, .54f * Lamps);
         Glint(Lamp, 10, Gold, Lamps);
     }
@@ -54,20 +54,20 @@ inline void DrawCavalryLight(FSurface& Light, FVector Head, FVector Up, float Si
     for (int32 Side : {-1, 1})
     {
         const float Rise = FMath::SmoothStep(90.f, 290.f, float(AgeMs));
-        Glint(At(134 + Side * (14 + 17 * Rise), 156 - 22 * Rise), 9, Gold, Pulse(90, 216, 334));
+        Glint(At(134 + Side * (16 + 24 * Rise), 153 - 29 * Rise), 9, Gold, Pulse(90, 216, 334));
         for (int32 J = 0; J < (Mobile ? 1 : 2); ++J)
         {
             const float Life = (AgeMs - 207 - J * 52) / 268.f;
             if (Life <= 0.f || Life >= 1.f)
                 continue;
             const float Height = (27 + 9 * J) * Life * (2 - Life);
-            Glint(At(134 + Side * (30 + (21 - J * 11) * Life), 134 - Height),
+            Glint(At(134 + Side * (39 + (21 - J * 11) * Life), 129 - Height),
                   5.f - J, Gold, FMath::Sin(PI * Life));
         }
     }
     const float Crown = Pulse(166, 312, 496);
     const float Band = FMath::SmoothStep(166.f, 432.f, float(AgeMs));
-    Glow(At(134, 105), 21, Gold, .42f * Crown);
-    Glint(At(121 + 26 * Band, 108 - 7 * FMath::Sin(PI * Band)), 14, Gold, Crown);
+    Glow(At(134, 93), 17, Gold, .42f * Crown);
+    Glint(At(120 + 28 * Band, 98 - 7 * FMath::Sin(PI * Band)), 12, Gold, Crown);
 }
 }

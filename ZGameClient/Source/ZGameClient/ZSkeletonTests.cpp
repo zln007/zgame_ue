@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 
 using namespace ZGame;
 
@@ -9,6 +10,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZSkeletonTest, "ZGame.Landscape.Skeleton",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZSkeletonTest::RunTest(const FString&)
 {
+    FUnitDeath Death{};
+    Death.RecordedTick = 5;
+    const int32 StartMs = Death.RecordedTick * BattleTime::Ms;
+    Death.ContactMs = StartMs + 350;
+    TestEqual(TEXT("Advance until impact"), Death.PendingMs(StartMs + 180), 180);
+    TestEqual(TEXT("Shatter keeps the impact pose"), Death.PendingMs(StartMs + 420), 350);
     FBattle G;
     if (!TestTrue(TEXT("Load skeleton passives"), G.Load()))
         return false;
@@ -17,6 +24,8 @@ bool FZSkeletonTest::RunTest(const FString&)
         return false;
     auto& Card = G.Cards[Index];
     Card.Crit = Card.AdvancedSpec.Crit = 0; // Exercise both sides' attack and armor without random crits.
+    const FFixed BaseHit = Card.Attack * 1.1f;
+    const FFixed WarriorHit = Card.AdvancedSpec.Attack * 1.3f;
     int32 Cell = 0;
     auto Reset = [&](int32 Stars)
     {
@@ -35,21 +44,21 @@ bool FZSkeletonTest::RunTest(const FString&)
         Reset(Stars);
         if (!G.GMSpawn(0, Cell, Index, false).IsEmpty() || !G.GMSpawn(1, Cell, Index, false).IsEmpty())
             return false;
-        TestEqual(TEXT("1001 applies once on spawn"), G.Army[0].HP, 99.f);
-        TestEqual(TEXT("Health cap includes 1001"), G.MaxHP(G.Army[0]), 99.f);
+        TestFixedEqual(*this, TEXT("1001 applies once on spawn"), G.Army[0].HP, 99.f);
+        TestFixedEqual(*this, TEXT("Health cap includes 1001"), G.MaxHP(G.Army[0]), 99.f);
         G.Step();
-        TestEqual(TEXT("1004 unlocks at two stars against a four-star enemy"),
-                  G.Army[0].HP, 99.f - 11 + (Stars >= 2 ? 1.1f : 1.f), .001f);
-        TestEqual(TEXT("1002 unlocks at three stars against boosted armor"),
-                  G.Army[1].HP, 99.f - (Stars >= 3 ? 11 : 10) + 1.1f, .001f);
+        TestFixedEqual(*this, TEXT("1004 unlocks at two stars against a four-star enemy"),
+                  G.Army[0].HP, 99.f - BaseHit + (Stars >= 2 ? 1.1f : 1.f), .001f);
+        TestFixedEqual(*this, TEXT("1002 unlocks at three stars against boosted armor"),
+                  G.Army[1].HP, 99.f - (Stars >= 3 ? BaseHit : Card.Attack) + 1.1f, .001f);
 
         Reset(Stars);
         if (!G.GMSpawn(0, Cell, Index, false).IsEmpty())
             return false;
         G.Army[0].Next = Cell + 1;
         G.Step();
-        TestEqual(TEXT("1008 changes actual travel only at four stars"),
-                  G.Army[0].Progress, Stars == 4 ? .143f : .13f, .0001f);
+        TestFixedEqual(*this, TEXT("1008 changes actual travel only at four stars"),
+                  G.Army[0].Progress, (Stars == 4 ? 1.43f : 1.3f) * BattleTime::Seconds, .0001f);
     }
 
     Reset(4);
@@ -59,16 +68,20 @@ bool FZSkeletonTest::RunTest(const FString&)
     Camp.Side = 0;
     Camp.Card = Index;
     Camp.HP = Camp.MaxHP = Card.BuildingHP;
-    Camp.Timer = Card.Spawn;
+    G.Deck[0] = G.Deck[1];
+    G.Gold[0] = Card.CampUpgradePrice;
+    if (!G.Upgrade(0, Cell).IsEmpty())
+        return false;
+    Camp.Timer = Card.AdvancedSpec.Spawn;
     G.Step();
-    if (!TestTrue(TEXT("Normal camp honors the player's breakthrough"),
+    if (!TestTrue(TEXT("Upgraded camp produces a skeleton warrior"),
                   G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced))
         return false;
     const auto& Warrior = Card.Spec(G.Army[0].Form);
-    TestEqual(TEXT("1020 stacks additively with 1001"), G.Army[0].HP, 117.f, .001f);
-    TestEqual(TEXT("1020 stacks additively with 1002"), Warrior.AttackPower(4), 13.f, .001f);
-    TestEqual(TEXT("1020 stacks additively with 1004"), Warrior.Armor(4), 1.3f, .001f);
-    TestEqual(TEXT("1020 does not boost movement"), Warrior.Speed * Warrior.MoveScale(4), 1.43f, .001f);
+    TestFixedEqual(*this, TEXT("1020 stacks additively with 1001"), G.Army[0].HP, 117.f, .001f);
+    TestFixedEqual(*this, TEXT("1020 stacks additively with 1002"), Warrior.AttackPower(4), WarriorHit, .001f);
+    TestFixedEqual(*this, TEXT("1020 stacks additively with 1004"), Warrior.Armor(4), 1.3f, .001f);
+    TestFixedEqual(*this, TEXT("1020 does not boost movement"), Warrior.Speed * Warrior.MoveScale(4), 1.43f, .001f);
     TestTrue(TEXT("Enemy camp and explicit base form do not inherit the breakthrough"),
              Card.BattleForm(1, EUnitForm::Standard) == EUnitForm::Base &&
              G.GMSpawn(0, Cell + 2, Index, false).IsEmpty() && G.Army.Last().HP == 99.f);
@@ -77,10 +90,10 @@ bool FZSkeletonTest::RunTest(const FString&)
     if (!G.GMSpawn(0, Cell, Index, true).IsEmpty() || !G.GMSpawn(1, Cell, Index, false).IsEmpty())
         return false;
     G.Step();
-    TestEqual(TEXT("Explicit warrior takes 11 minus 1.3 with a one-star player card"),
-              G.Army[0].HP, 107.3f, .001f);
-    TestEqual(TEXT("Explicit warrior deals 13 minus 1.1 to the base enemy"),
-              G.Army[1].HP, 87.1f, .001f);
+    TestFixedEqual(*this, TEXT("Explicit warrior keeps enhanced armor with a one-star player card"),
+              G.Army[0].HP, 117.f - BaseHit + 1.3f, .001f);
+    TestFixedEqual(*this, TEXT("Explicit warrior uses promoted damage against base armor"),
+              G.Army[1].HP, 99.f - WarriorHit + 1.1f, .001f);
     return true;
 }
 #endif

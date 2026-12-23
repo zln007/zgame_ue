@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "ZBattleFixedTest.h"
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZCombatVisual.h"
@@ -19,11 +20,12 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     const int32 Flyer = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1008; });
     if (Ground < 0 || Flyer < 0)
         return false;
+    G.Programs[0].Add(1001); // Isolate terrain icons and movement multipliers.
     auto Reset = [&]()
     {
         G.Start(G.MapFor(false), 312);
         G.Gold[1] = 0;
-        G.Tick = 7;
+        G.Tick = BattleTime::FromTenths(7);
     };
     Reset();
     const int32 Lava = G.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Terrain == 103; });
@@ -36,18 +38,19 @@ bool FZTerrainStatusTest::RunTest(const FString&)
         return G.BuffIcons(G.Army[0]).Contains(G.Buffs.Find(Id));
     };
     auto Advance = [&](int32 End) { while (G.Tick < End && G.Winner == -2) G.Step(); };
-    const float HP = G.Cards[Ground].HP;
+    const int32 First = G.Tick + BattleTime::Hz;
+    const FFixed HP = G.MaxHP(G.Army[0]);
     TestTrue(TEXT("Burn icon before the first damage tick or health bar"), Has(101) && !G.Army[0].ShowHealth(G.Tick));
     G.Army[0].Next = Lava + 1;
     G.Army[0].Progress = .99f;
     G.Step();
-    TestTrue(TEXT("Adjacent lava retains the entry timer"), G.Army[0].Cell == Lava + 1 && G.Army[0].Burn.NextHit == 17);
+    TestTrue(TEXT("Adjacent lava retains the entry timer"), G.Army[0].Cell == Lava + 1 && G.Army[0].Burn.NextHit == First);
     G.Cards[Ground].Speed = 0;
-    Advance(16);
-    TestEqual(TEXT("No hit on the global second"), G.Army[0].HP, HP);
+    Advance(First - 1);
+    TestFixedEqual(*this, TEXT("No hit on the global second"), G.Army[0].HP, HP);
     G.Step();
     TestTrue(TEXT("One full interval deals unmitigated damage"), G.Army[0].HP == HP - 20 &&
-             G.Impacts.Num() == 1 && G.Impacts[0].Terrain == 103 && G.Army[0].ShowHealth(17));
+             G.Impacts.Num() == 1 && G.Impacts[0].Terrain == 103 && G.Army[0].ShowHealth(First));
     FHitVisual Hit;
     Hit.Observe(G.Impacts[0], 1700);
     TestNull(TEXT("Damage over time has no melee impact"), Hit.Event);
@@ -58,20 +61,20 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     G.Army[0].Cell = Lava;
     G.Step();
     TestTrue(TEXT("Returning refreshes without stacking or resetting damage"),
-             G.Army[0].Burn.NextHit == 27 && G.MoveRate(G.Army[0]) == .7f);
+             G.Army[0].Burn.NextHit == First + BattleTime::Hz && G.MoveRate(G.Army[0]) == .7f);
     G.Army[0].Cell = Ice;
     G.Step();
     TestTrue(TEXT("Standing ice overrides residual slow"), G.MoveRate(G.Army[0]) == .5f && Has(108));
-    Advance(28);
+    Advance(First + BattleTime::Hz + 1);
     TestTrue(TEXT("Poison uses max health alongside fixed burn damage"),
-             FMath::IsNearlyEqual(G.Army[0].HP, HP - 40 - HP * .08f, .001f));
-    Advance(40);
+             FixedNear(G.Army[0].HP, HP - 40 - HP * .08f, .001f));
+    Advance(First + 3 + 2 * BattleTime::Hz);
     TestTrue(TEXT("Chill, freeze, burn and poison are all represented"),
              Has(108) && Has(102) && Has(101) && Has(104) && G.BuffIcons(G.Army[0]).Num() == 4);
     G.Buffs[108].Sprite.Empty();
     TestTrue(TEXT("No placeholder or unused space for an unconfigured icon"),
              !Has(108) && G.BuffIcons(G.Army[0]).Num() == 3);
-    Advance(49);
+    Advance(First + 2 + 3 * BattleTime::Hz);
     TestTrue(TEXT("Poison expires exactly three seconds after exit"), !Has(104) && Has(101));
     G.Step();
     TestTrue(TEXT("Burn expires independently during freeze"), !Has(101) && Has(102));
@@ -82,13 +85,13 @@ bool FZTerrainStatusTest::RunTest(const FString&)
     if (!G.GMSpawn(1, Lava, Flyer, false).IsEmpty())
         return false;
     G.Cards[Flyer].Speed = 0;
-    Advance(17);
+    Advance(First);
     TestTrue(TEXT("Flying protects from lava and its icon"), G.Impacts.IsEmpty() && G.BuffIcons(G.Army[0]).IsEmpty());
     G.Army[0].Cell = Swamp;
     G.Step();
     TestTrue(TEXT("Flying does not protect from swamp"), Has(104) && G.MoveRate(G.Army[0]) == .7f);
     G.Army[0].HP = 1;
-    Advance(28);
+    Advance(First + BattleTime::Hz + 1);
     TestTrue(TEXT("Environmental death awards no kill and reports only the remaining HP"),
              G.Army.IsEmpty() && G.Deaths.Num() == 1 && G.Kills[0] == 0 && G.Reports[1][Flyer].Taken == 1);
     return true;
@@ -133,9 +136,7 @@ void AZBattleHUD::CheckTerrainFX()
         Table->Pan = {Center.Y, Center.X + 65};
     }
     const int32 N = TestStep++ - 6;
-    if (N > 0 && N % 3 == 0)
-        Game.Step();
-    Accumulator = FMath::Max(0, N) % 3 / 30.f;
+    SamplePreview(N, 0);
     if (N == 95)
     {
         Table->Zoom = 1;

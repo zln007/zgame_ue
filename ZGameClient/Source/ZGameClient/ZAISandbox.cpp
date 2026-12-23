@@ -106,6 +106,9 @@ bool FAIEditor::Simulate(const FBattle& G, int32 Card, int32 Index)
         }
         if (Choices.IsEmpty())
             return false;
+        // Sandbox dummies belong to the two simulated teams. Keep the neutral
+        // index range after them before placing either camps or soldiers.
+        Sim.PlayerCardCount = Sim.Cards.Num();
         for (auto& Reports : Sim.Reports)
             Reports.SetNum(Sim.Cards.Num());
         const int32 Home = Sim.Castle[Side], Col = Home % Sim.Cols;
@@ -169,7 +172,7 @@ bool FAIEditor::Simulate(const FBattle& G, int32 Card, int32 Index)
     Sandbox = Copy;
     Preset = Index;
     Panel = EAIPanel::Sandbox;
-    Duration = Field->GetIntegerField(TEXT("duration")) * 10;
+    Duration = Field->GetIntegerField(TEXT("duration")) * BattleTime::Hz;
     Clock = 0;
     Paused = false;
     Matches.Init(0, Draft.Rules.Num());

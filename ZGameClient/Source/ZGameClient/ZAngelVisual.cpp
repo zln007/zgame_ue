@@ -141,15 +141,46 @@ void FAngelPaint::Revive(FVector Ground, int32 Age) const
     }
 }
 
-void FAngelPaint::Shield(FVector Foot, float Scale, int32 Left) const
+void FAngelPaint::Shield(FVector Ground, FVector Eye, float Scale, float Lift, int32 Left) const
 {
     const auto& R = Art.FindChecked(ShieldArt);
     const float Breath = .5f + .5f * FMath::Cos(NowMs * .005f);
     const float Fade = FMath::Clamp(Left / 350.f, 0.f, 1.f);
     const float W = Scale * 108;
-    Pages[R.Page].Plate(Foot + Look * 6 - Y * (W * .13), X * W, Y * (W * R.Size.Y / R.Size.X), R,
-                         {1, 1, 1, (.35f + .10f * Breath) * Fade});
-    Glow.Disc(Foot + Y * (W * .73), X * (W * .16), Y * (W * .09),
+    // The original 256px plate puts the seal centre on row 185. Preserve
+    // the seal below row 140 and let only the dome rise with flying units.
+    constexpr double Seal = 185. / 256., Rim = 140. / 256.;
+    const FLinearColor Tint(1, 1, 1, (.35f + .10f * Breath) * Fade);
+    auto& Layer = Pages[R.Page];
+    const FVector2D UV0 = (R.Pixel + FVector2D(.5, .5)) * R.Texel;
+    const FVector2D UV1 = (R.Pixel + R.Size - FVector2D(.5, .5)) * R.Texel;
+    const int32 First = Layer.P.Num();
+    auto Row = [&](double V, double Height)
+    {
+        const int32 I = Layer.P.Num();
+        const double TexY = FMath::Lerp(UV0.Y, UV1.Y, V);
+        for (int32 Side : {-1, 1})
+        {
+            FVector P = Ground + X * (W * .5 * Side) + Y * Height;
+            // Slide the near lip along its camera ray to keep it out of the floor.
+            // The other rows stay behind the character, including at low angles.
+            if (Height < 0 && Eye.Z > Ground.Z)
+                P += (Eye - P) * ((Ground.Z - P.Z) / (Eye.Z - P.Z));
+            else
+                P += Look * 2;
+            Layer.Add(P, Tint, {Side < 0 ? UV0.X : UV1.X, TexY});
+        }
+        if (I > First)
+        {
+            Layer.Face(I - 2, I + 1, I);
+            Layer.Face(I - 2, I - 1, I + 1);
+        }
+    };
+    Row(0, W * .87 + Lift);
+    Row(Rim, W * (Seal - Rim));
+    Row(Seal, 0);
+    Row(1, -W * (1 - Seal));
+    Glow.Disc(Ground - Look * 4 + Y * (W * .73 + Lift), X * (W * .16), Y * (W * .09),
               {1, .67f, .08f, (.42f + .55f * Breath) * Fade}, FLinearColor::Transparent);
 }
 
@@ -197,16 +228,18 @@ void FAngelPaint::Vitality(FVector Foot, float Scale, float Progress) const
 
 // The buff timer controls the light. Pose and contact come from the same clip
 // as the body so a pause, mirrored swing or interrupted cast cannot leave a trail.
-void FAngelPaint::Sword(FVector Foot, float Scale, const FUnitSpec& Body, FUnitFrame Frame, bool Flip,
+void FAngelPaint::Sword(FVector Foot, FVector Ground, FVector Eye, float Scale, const FUnitSpec& Body, FUnitFrame Frame, bool Flip,
                         const FAngelCast& Cast, int32 SwingAge) const
 {
-    const int32 Windup = Body.Angel.ReleaseTicks * 100;
-    const int32 Age = NowMs - Cast.Start * 100;
-    const int32 Left = Cast.SwordUntil * 100 - NowMs;
+    const int32 Windup = Body.Angel.ReleaseTicks * BattleTime::Ms;
+    const int32 Age = NowMs - Cast.Start * BattleTime::Ms;
+    const int32 Left = Cast.SwordUntil * BattleTime::Ms - NowMs;
     const bool Casting = Cast.Slot == FAngelSpell::Sword;
     const bool Charging = Casting && Age >= 0 && Age < Windup;
+    constexpr int32 PulseMs = 235, WaveMs = 280;
     const int32 Since = SwingAge - Body.ImpactMs;
-    const bool Swing = Frame.Track == 2 && Frame.Strike && Since < 235;
+    const bool Enchanted = Left > 0;
+    const bool Swing = Frame.Track == 2 && Frame.Strike && Since < (Enchanted ? WaveMs : PulseMs);
     if (!Swing && !Charging && Left <= 0)
         return;
     static const FBladeSockets Sockets;
@@ -228,7 +261,6 @@ void FAngelPaint::Sword(FVector Foot, float Scale, const FUnitSpec& Body, FUnitF
     const float Cycle = FMath::Frac(NowMs / 1050.f);
     const float Pulse = FMath::Square(FMath::Sin(PI * Cycle));
     const FLinearColor Amber(1, .32f, .018f), Gold(1, .71f, .085f), White(1, 1, .79f);
-    const FLinearColor Blue(.025f, .23f, 1.f), Cyan(.12f, .79f, 1.f), Ice(.85f, .99f, 1.f);
     auto Star = [&](FVector P, float R, float Alpha, FLinearColor Tint)
     {
         const FVector A = Across * R, B = Up * R;
@@ -279,19 +311,126 @@ void FAngelPaint::Sword(FVector Foot, float Scale, const FUnitSpec& Body, FUnitF
         }
     }
 
-    // Sweep between the raised tip and the impact tip, using the actual clip
-    // boundaries. The leading edge meets the sword on the first contact frame.
+    // Both sweeps use the raised tip and the clip's first contact time.
     if (!Swing)
         return;
     const auto& Ends = Body.Ends(2);
     const int32 Hit = Ends.IndexOfByKey(Body.ImpactMs) + 1;
     if (Hit < 1 || !Track->IsValidIndex(Hit) || Frame.Index < Hit - 1)
         return;
+    const FVector2D A = (*Track)[Hit - 1].Tip, B = (*Track)[Hit].Tip;
+    if (Enchanted)
+    {
+        if (Since < 0)
+            return;
+
+        // Stand the crescent in a vertical plane. Only its lower horn skims
+        // the tile. The impact flash stays where the sword first touched down.
+        const FVector Depth = FVector::ForwardVector * Scale;
+        const FVector Vertical = FVector::UpVector * Scale;
+        const FVector Contact = Ground + Across * B.X;
+        const float Travel = FMath::Min(Since / 220.f, 1.f);
+        const float Advance = Travel * (2 - Travel);
+        const float Alpha = 1 - FMath::SmoothStep(95.f, float(WaveMs), float(Since));
+        const double Radius = 26 + 10 * Advance;
+        const double HalfHeight = A.Y * .45;
+        const FVector Lower = Contact + Across * (26 * Advance);
+        const FVector Center = Lower + Vertical * HalfHeight;
+        const FVector Front = Center + Across * Radius;
+        const FLinearColor Highlight(1.f, .95f, .42f);
+        const auto Edge = Gold.CopyWithNewOpacity(.96f * Alpha);
+        const auto Core = White.CopyWithNewOpacity(Alpha);
+        const auto Light = Amber.CopyWithNewOpacity(.76f * Alpha);
+        constexpr int32 Steps = 32;
+        constexpr double OuterGlow = 10;
+        const int32 FirstEdge = Ink.P.Num();
+        FVector Previous, PreviousWidth;
+        for (int32 I = 0; I <= Steps; ++I)
+        {
+            double Sine, Cosine;
+            FMath::SinCos(&Sine, &Cosine, UE_DOUBLE_PI * I / Steps);
+            const FVector P = Center + Across * (Radius * Sine) + Vertical * (HalfHeight * Cosine);
+            // Taper the normal at the tips so even the widest band stays
+            // between the upper horn and the floor.
+            const double Clearance = HalfHeight * (1 - FMath::Abs(Cosine));
+            const double Rise = FMath::Min(.55 * Sine, Clearance / OuterGlow);
+            const FVector Width = (Across * (Sine * Sine) + Vertical * (Rise * Cosine)) * (.58 + .42 * Alpha);
+            if (I)
+            {
+                auto Band = [&](FSurface& Layer, double Outer, double Inner, FLinearColor From, FLinearColor To)
+                {
+                    Layer.Quad(Previous + PreviousWidth * Outer, P + Width * Outer,
+                               P + Width * Inner, Previous + PreviousWidth * Inner, From, To);
+                };
+                Band(Glow, 0, OuterGlow, Light, FLinearColor::Transparent);
+                Band(Glow, 0, -27, Light, FLinearColor::Transparent);
+                Band(Ink, 0, -17, Edge, Amber.CopyWithNewOpacity(.48f * Alpha));
+                Band(Ink, 0, -9, Core, Edge);
+                Band(Ink, .2, -3, Core, Highlight.CopyWithNewOpacity(Alpha));
+                Band(Ink, 4, 2.6, Edge, Edge);
+                if (Since > 0)
+                    Band(Glow, -9, -9 - 18 * Advance, Gold.CopyWithNewOpacity(.48f * Alpha), FLinearColor::Transparent);
+            }
+            Previous = P;
+            PreviousWidth = Width;
+        }
+        // Keep the bright edge legible against the target without moving
+        // either tip on screen or changing the position of the floor light.
+        const double Bias = FMath::Min(.3, 12 * Scale / FMath::Max(1., FVector::Dist(Eye, Ground)));
+        for (int32 I = FirstEdge; I < Ink.P.Num(); ++I)
+            Ink.P[I] += (Eye - Ink.P[I]) * Bias;
+
+        Glow.Disc(Front, Across * 11, Vertical * 22, Gold.CopyWithNewOpacity(.64f * Alpha), FLinearColor::Transparent);
+        Star(Front, 5 * Alpha, Alpha, Gold);
+        Glow.Disc(Lower, Across * 16, Depth * 11, Gold.CopyWithNewOpacity(.84f * Alpha), FLinearColor::Transparent);
+        Glow.Quad(Lower + Depth * 5, Lower - Depth * 5, Contact - Depth, Contact + Depth,
+                  Highlight.CopyWithNewOpacity(.86f * Alpha), FLinearColor::Transparent);
+        Star(Lower, 4.5f * Alpha, Alpha, Highlight);
+        if (Since >= PulseMs)
+            return;
+        const float T = float(Since) / PulseMs;
+        const float Fade = 1 - T;
+        const float Expand = T * (2 - T);
+        Star(Contact, 10 - 7 * T, Fade, Gold);
+        Glow.Disc(Contact, Across * 21, Depth * 18,
+                  Highlight.CopyWithNewOpacity(.8f * Fade), FLinearColor::Transparent);
+        auto Radial = [&](int32 I)
+        {
+            const float Angle = I * PI / 12;
+            return Across * FMath::Cos(Angle) + Depth * FMath::Sin(Angle);
+        };
+        const float Wave = 5 + 15 * Expand;
+        const auto PulseColor = Gold.CopyWithNewOpacity(.76f * Fade);
+        FVector Prev = Radial(0);
+        for (int32 I = 1; I <= 24; ++I)
+        {
+            const FVector Next = Radial(I);
+            if (I % 6 != 0)
+            {
+                const float Inner = Wave - (1 + 2 * Fade);
+                Ink.Quad(Contact + Prev * Wave, Contact + Next * Wave,
+                         Contact + Next * Inner, Contact + Prev * Inner, PulseColor, FLinearColor::Transparent);
+            }
+            Prev = Next;
+        }
+        for (int32 I = 0; I < 8; ++I)
+        {
+            const FVector Ray = Radial(I * 7 + 1);
+            const float Rise = (6 + 3 * (I % 4)) * 4 * T * Fade;
+            const FVector P = Contact + Ray * ((12 + 4 * (I % 5)) * Expand) + FVector::UpVector * (Rise * Scale);
+            const FVector W = Across * (1.5f * Fade);
+            const FVector H = (Up * 3.5 + Ray * 2) * Fade;
+            Ink.Quad(P - W, P + H, P + W, P - H, White.CopyWithNewOpacity(Fade), PulseColor);
+        }
+        return;
+    }
+
+    // Ordinary blue swings follow the blade in the sprite plane.
+    const FLinearColor Trail(.025f, .23f, 1.f), Rim(.12f, .79f, 1.f), Highlight(.85f, .99f, 1.f);
     const int32 Start = Hit >= 2 ? Ends[Hit - 2] : 0;
     const float Head = FMath::SmoothStep(float(Start), float(Body.ImpactMs), float(SwingAge));
     const float Life = FMath::Clamp(Since / 185.f, 0.f, 1.f);
     const float Strength = Head * (1 - Life);
-    const FVector2D A = (*Track)[Hit - 1].Tip, B = (*Track)[Hit].Tip;
     const FVector2D Bow(A.Y - B.Y, B.X - A.X);
     const FVector2D Control = (A + B) * .5 + Bow * .79;
     auto Point = [&](float T)
@@ -314,30 +453,30 @@ void FAngelPaint::Sword(FVector Foot, float Scale, const FUnitSpec& Body, FUnitF
                 Ink.Quad(Prev + PreviousWidth * Outer, P + Width * Outer,
                          P + Width * Inner, Prev + PreviousWidth * Inner, C, C);
             };
-            const auto Light = Blue.CopyWithNewOpacity(.74f * Strength);
+            const auto Light = Trail.CopyWithNewOpacity(.74f * Strength);
             Glow.Quad(Prev, P, P - Width * 16, Prev - PreviousWidth * 16, Light, FLinearColor::Transparent);
             Glow.Quad(Prev, P, P + Width * 9, Prev + PreviousWidth * 9, Light, FLinearColor::Transparent);
-            Band(0, -9, Blue, .65f);
-            Band(0, -4.5f, Cyan, .96f);
-            Band(.2f, -2.1f, Ice, 1.f);
-            Band(3.7f, 2.6f, FMath::Lerp(Cyan, Gold, Power), .94f);
+            Band(0, -9, Trail, .65f);
+            Band(0, -4.5f, Rim, .96f);
+            Band(.2f, -2.1f, Highlight, 1.f);
+            Band(3.7f, 2.6f, Rim, .94f);
             Prev = P;
             PreviousWidth = Width;
         }
-        Star(Point(FMath::Lerp(Tail, Head, .64f)), 4.8f * Strength, Strength, Cyan);
+        Star(Point(FMath::Lerp(Tail, Head, .64f)), 4.8f * Strength, Strength, Rim);
     }
     if (Since < 0)
         return;
-    const float T = Since / 235.f, Alpha = 1 - T;
+    const float T = Since / float(PulseMs), Alpha = 1 - T;
     const FVector Contact = At(B);
-    Star(Contact, 12 - 8 * T, Alpha, Cyan);
+    Star(Contact, 12 - 8 * T, Alpha, Rim);
     for (int32 I = 0; I < 6; ++I)
     {
         const float Angle = -.18f + I * .45f;
         const FVector Dir = Across * FMath::Cos(Angle) + Up * FMath::Sin(Angle);
         const FVector P = Contact + Dir * ((I % 2 ? 20 : 30) * (2 - T) * T) - Up * (9 * T * T);
         const FVector W = (Across * -FMath::Sin(Angle) + Up * FMath::Cos(Angle)) * (1.1f * Alpha);
-        const auto C = (I % 2 ? Ice : Cyan).CopyWithNewOpacity(Alpha);
+        const auto C = (I % 2 ? Highlight : Rim).CopyWithNewOpacity(Alpha);
         Ink.Quad(P - Dir * (6 * Alpha), P + W, P + Dir * 2, P - W, C, C);
     }
 }

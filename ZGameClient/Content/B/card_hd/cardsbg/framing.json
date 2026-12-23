@@ -1,4 +1,14 @@
 {
+  "forms": {
+    "archmage_v2": "card-window-bg-astrologer-star-chart-hd",
+    "angel_v2": "card-window-bg-seraph-sanctuary-hd",
+    "death_knight_v2": "card-window-bg-dark-commander-hd",
+    "oni_samurai_v2": "card-window-bg-yomi-blood-moon-hd"
+  },
+  "card-window-bg-dark-commander-hd": 0.5,
+  "card-window-bg-astrologer-star-chart-hd": 0.5,
+  "card-window-bg-seraph-sanctuary-hd": 0.5,
+  "card-window-bg-yomi-blood-moon-hd": 0.5,
   "card-window-bg-barracks": 0.56,
   "card-window-bg-archer-yard": 0.565,
   "card-window-bg-monk-chapel": 0.705,

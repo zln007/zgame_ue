@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 const zlib = require('node:zlib');
-const sharp = require('sharp');
+const sharp = require(require.resolve('sharp', {paths:[__dirname, require('node:path').join(__dirname, 'card_art')]}));
 
 // Keep all non-image chunks (including colour and density) in their original order.
 function framing(png) {

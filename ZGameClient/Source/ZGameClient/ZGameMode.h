@@ -10,4 +10,5 @@ class AZGameMode : public AGameModeBase
     GENERATED_BODY()
 public:
     AZGameMode();
+    virtual void BeginPlay() override;
 };
