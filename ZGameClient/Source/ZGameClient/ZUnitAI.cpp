@@ -52,7 +52,8 @@ bool IsObjective(const FBattle& G, int32 Side, int32 Origin, const FAIRef& Selec
             return G.Army[Target.Index].Side != Side;
         if (Target.Kind != Kind::Building || Selector.Id == FAIRef::NearestUnitInRadius)
             return false;
-        return Selector.Id == FAIRef::NearestInRadiusWithCastle ? Tile.IsEnemyBuilding(Side) : Tile.IsEnemySkillBuilding(Side);
+        return Selector.Id == FAIRef::NearestInRadiusWithCastle || Selector.Id == FAIRef::LowestHPInRadius
+            ? Tile.IsEnemyBuilding(Side) : Tile.IsEnemySkillBuilding(Side);
     }
     // Capture recolors an undefended tile immediately. A contested friendly
     // tile still belongs to us, even when it is beyond the opening border.
@@ -87,6 +88,12 @@ FAITarget SelectTarget(const FBattle& G, int32 Side, int32 Origin, const FAIRef&
         // Directed casts may only use objectives already admitted by this spell.
         if (R.Id >= FAIRef::NearestEnemyMine && IsObjective(G, Side, Origin, R, T, RallyCell))
         {
+            if (R.Id == FAIRef::LowestHPInRadius)
+            {
+                if (Best.Kind == Kind::None || HP(G, T) < HP(G, Best))
+                    Best = T;
+                continue;
+            }
             if (R.Id != FAIRef::NearestInvader || T.Kind == Kind::Unit)
                 return T;
             if (Best.Kind == Kind::None)
@@ -652,7 +659,13 @@ FAIOrder FUnitBrain::AttackObjective(const FAIRef& Selector, bool Focused)
     }
     Targets.Sort([&](const FAITarget& A, const FAITarget& B)
     {
-        // Rank by occupied cells. Approach refreshes the actual reach before a strike.
+        // Radius filtering precedes ranking. Equal life keeps the usual distance and stable tie breaks.
+        if (Selector.Id == FAIRef::LowestHPInRadius)
+        {
+            const FFixed LifeA = HP(G, A), LifeB = HP(G, B);
+            if (LifeA != LifeB)
+                return LifeA < LifeB;
+        }
         if (ByCell && A.Distance != B.Distance)
             return A.Distance < B.Distance;
         if (A.Kind != B.Kind)
@@ -1085,7 +1098,7 @@ void FUnitBrain::Run()
     {
         const auto Selector=Program.Rules.IsValidIndex(State.Current) ? Program.Rules[State.Current].Target : FAIRef{};
         const bool Automatic=!Selector.Id || Selector.Id==FAIRef::NearestEnemyUnit ||
-            Selector.Id==FAIRef::NearestInvader || Selector.RadiusTarget();
+            Selector.Id==FAIRef::NearestInvader || (Selector.RadiusTarget() && Selector.Id!=FAIRef::LowestHPInRadius);
         if (Automatic && !G.HasMeleeOpening(U,G.Army[Action.Target.Index]))
         {
             FAITarget Best;

@@ -43,13 +43,16 @@ auto ActionName = [&](const FAIRule& R)
     if (Act.Id==3 && R.Target.Id==FAIRef::NearestInvader) return FString(TEXT("回防并攻击入侵目标"));
     if (Act.Id==3 && R.Target.Id==FAIRef::RallyEnemy)
         return TEXT("攻击集结点")+ParamText(K::Target,R.Target,0,R.Target.A)+TEXT("格内的敌兵");
+    if (Act.Id==3 && R.Target.Id==FAIRef::LowestHPInRadius)
+        return TEXT("攻击")+ParamText(K::Target,R.Target,0,R.Target.A)+TEXT("格内血量最少的目标");
     if (Act.Id==3 && R.Target.RadiusTarget())
         return TEXT("攻击")+ParamText(K::Target,R.Target,0,R.Target.A)+
             (R.Target.Id==FAIRef::NearestUnitInRadius?TEXT("格内最近的敌兵"):TEXT("格内最近的目标"));
     if (Act.Id==3 && R.Target.Id==FAIRef::EnemyCastle) return FString(TEXT("进攻敌方基地"));
     if (Act.Id==2 && Act.A==0 && !R.Target.Id) return FString(TEXT("待命，不释放技能"));
     if (Act.Id==3 && R.Target.Id==3) return FString(TEXT("优先攻击血量最低的目标"));
-    if (Act.Id==3 && R.Target.Id==2) return FString(TEXT("攻击当前目标"));
+    if (Act.Id==3 && R.Target.Id==2)
+        return FString(R.Modifier.Id==1 ? TEXT("锁定并攻击当前目标") : TEXT("攻击当前目标"));
     if (Act.Id==6 && Act.A==2) return FString(TEXT("向敌方基地推进"));
     return UI.Label(Book,K::Action,Act);
 };

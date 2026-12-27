@@ -644,6 +644,113 @@ bool FZAIInterceptTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAILowestHPInRadiusTest, "ZGame.Landscape.AI.LowestHPInRadius",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAILowestHPInRadiusTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false)) return false;
+    const auto& Preset = G.AI.Default(2);
+    const FAIRef Selector{FAIRef::LowestHPInRadius, 5};
+    if (!TestTrue(TEXT("Try skills, lock an existing target, acquire within five cells, then advance"),
+        Preset.TemplateId == 1001 && G.AI.Titles.FindChecked(1001).Contains(TEXT("5格内血量最少")) &&
+        Preset.Rules.Num() == 4 && Preset.Rules[0].Id == 1012 && Preset.Rules[1].Id == 1001 &&
+        Preset.Rules[1].Modifier.Id == 1 && Preset.Rules[1].Conditions.Num() == 1 &&
+        Preset.Rules[1].Conditions[0].Id == 29 && Preset.Rules[1].Target.Id == 2 &&
+        Preset.Rules[2].Target == Selector && !Preset.Rules[2].Modifier.Id &&
+        Preset.Rules[2].Conditions.IsEmpty() && Preset.Rules[3].Id == 1021)) return false;
+    FAILibrary Plans, Saved;
+    Plans.Chips.Add({TEXT("archer"), TEXT("追击"), Preset});
+    Plans.Equipped.Add(1003, TEXT("archer"));
+    if (!Saved.Decode(G.AI, Plans.Encode(G.AI))) return false;
+    Saved.Apply(G);
+    const int32 From = AIDuel(G, 1003, 2001, 1);
+    for (int32 Gap : {5, 6})
+        if (!G.GMSpawn(1, From + Gap, AICard(G, 2001), false).IsEmpty()) return false;
+    if (G.Army.Num() != 4) return false;
+    auto& U = G.Army[0];
+    auto& Near = G.Army[1];
+    auto& Edge = G.Army[2];
+    auto& Outside = G.Army[3];
+    Near.HP = 30;
+    Edge.HP = 10;
+    Outside.HP = 1;
+    auto Decide = [&]() { return FUnitBrain(G, U).Decide(); };
+    const auto Pursuit = Decide();
+    TestTrue(TEXT("Approach the wounded soldier at five, ignoring the weaker soldier at six"),
+        Pursuit.Kind == EAIIntent::Attack && Pursuit.Target.Id == Edge.Serial &&
+        Pursuit.Step >= 0 && G.AttackRange(U) < 5 && U.AI.Current == 2 && U.AI.Locked == INDEX_NONE);
+    Outside.Cell = From + 3;
+    G.IndexArmy();
+    TestTrue(TEXT("A weaker enemy entering range before the next decision cannot steal the target"),
+        Decide().Target.Id == Edge.Serial && U.AI.Current == 1 && U.AI.Locked == 1);
+    Edge.Cell = From + 7;
+    G.IndexArmy();
+    TestEqual(TEXT("The five-cell limit only applies to acquisition"), Decide().Target.Id, Edge.Serial);
+    Edge.HP = 0;
+    TestTrue(TEXT("After the locked target dies, acquire the weaker newcomer"),
+        Decide().Target.Id == Outside.Serial && U.AI.Current == 2);
+    Outside.Cell = From + 6;
+    Edge.Cell = From + 5;
+    Near.HP = Edge.HP = 10;
+    G.IndexArmy();
+    U.AI = {};
+    TestEqual(TEXT("Equal remaining HP prefers the closer target"), Decide().Target.Id, Near.Serial);
+    Near.HP = 0;
+    auto& Mine = G.Tiles[From - 4];
+    Mine.Site = ESite::Mine;
+    Mine.Side = 1;
+    Mine.HP = 7;
+    Mine.MaxHP = 100;
+    TestEqual(TEXT("Enemy buildings compete on remaining HP"), Decide().Target.Cell, From - 4);
+    Mine.HP = 0;
+    Edge.ShieldUntil = G.Tick + 2;
+    const auto Advance = Decide();
+    TestTrue(TEXT("With no valid target in range, advance without attacking the distant soldier"),
+        Advance.Kind == EAIIntent::Move && Advance.Target.Cell == G.Castle[1]);
+    Edge.ShieldUntil = 0;
+    TestEqual(TEXT("Reacquire as soon as the target is vulnerable"), Decide().Target.Id, Edge.Serial);
+
+    // A keep-target rule can win a fresh scan even without a persistent rule lock.
+    auto& Rules = G.Programs[0].FindChecked(1003).Rules;
+    Rules[1].Modifier = {};
+    Outside.Cell = From + 3;
+    G.IndexArmy();
+    TestTrue(TEXT("Without persistence the keep-target rule still precedes acquisition"),
+        Decide().Target.Id == Edge.Serial && U.AI.Current == 1 && U.AI.Locked == INDEX_NONE);
+    Rules.RemoveAt(1);
+    TestEqual(TEXT("Acquisition alone switches to the weaker newcomer"), Decide().Target.Id, Outside.Serial);
+
+    // Isolate the modifier on the selector itself. Run across the intermediate frame
+    // and the next decision so retaining a cached order alone cannot pass the test.
+    for (bool Persistent : {false, true})
+    {
+        Rules[1].Modifier = Persistent ? FAIRef{1} : FAIRef{};
+        const int32 Start = AIDuel(G, 1003, 2001, 5);
+        if (G.Army.Num() != 2) return false;
+        G.Army[1].HP = 10;
+        const int32 First = G.Army[1].Serial;
+        G.Step();
+        if (!TestEqual(TEXT("Pick the original soldier at five cells"), G.Army[0].AI.Selected.Id, First))
+            return false;
+        if (!G.GMSpawn(1, Start + 3, AICard(G, 2001), false).IsEmpty() || G.Army.Num() != 3)
+            return false;
+        G.Army[2].HP = 1;
+        const int32 Newcomer = G.Army[2].Serial;
+        G.Step();
+        TestEqual(TEXT("The intermediate frame keeps the original target"), G.Army[0].AI.Selected.Id, First);
+        G.Step();
+        const auto& AI = G.Army[0].AI;
+        TestTrue(TEXT("The selector has run through another decision"), AI.Decisions >= 2 && AI.Current == 1);
+        TestEqual(Persistent ? TEXT("Persistent selector stays on the original soldier") :
+                               TEXT("Fresh selector switches to the one-HP soldier"),
+                  AI.Selected.Id, Persistent ? First : Newcomer);
+        AddInfo(FString::Printf(TEXT("Five-cell selector only: persistent=%d, original=%d, newcomer=%d, selected=%d"),
+                                int32(Persistent), First, Newcomer, AI.Selected.Id));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAIMarchRadiusTest, "ZGame.Landscape.AI.MarchRadius",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZAIMarchRadiusTest::RunTest(const FString&)
@@ -1227,17 +1334,20 @@ bool FZAIRulesTest::RunTest(const FString&)
     G.GMSpawn(1, C + 2, AICard(G, 2001), false);
     G.Army[2].HP = 30;
     G.Step();
-    TestTrue(TEXT("Lowest life before nearest"), G.Army[0].AI.LastRule == 1002 &&
+    TestTrue(TEXT("Lowest life before nearest"), G.Army[0].AI.LastRule == 1026 &&
              G.Army[0].AI.Selected.Id == G.Army[2].Serial && G.Army[2].HP < 30);
     G.Army[1].HP = 5;
     G.Step();
     TestEqual(TEXT("No intervening policy scan"), G.Army[0].AI.Decisions, 1);
     G.Step();
-    TestTrue(TEXT("Selection survives cooldown"), G.Army[0].AI.LastRule == 1001 && G.Army[0].AI.Locked >= 0);
+    TestTrue(TEXT("The separate lock rule retains the selected target"), G.Army[0].AI.LastRule == 1001 && G.Army[0].AI.Locked == 1 &&
+             G.Army[0].AI.Selected.Id == G.Army[2].Serial);
     G.Army.RemoveAt(2);
     G.Step();
     G.Step();
-    TestTrue(TEXT("Target death releases lock"), G.Army[0].AI.Selected.Id == G.Army[1].Serial && G.Army[0].AI.Locked < 0);
+    TestTrue(TEXT("Target death runs the acquisition rule again"),
+             G.Army[0].AI.Selected.Id == G.Army[1].Serial && G.Army[0].AI.LastRule == 1026 &&
+             G.Army[0].AI.Locked == INDEX_NONE);
     const int32 Mage = AICard(G, 1007);
     G.Cards[Mage].Stars = 3;
     AIDuel(G, 1007, 2001, 7);

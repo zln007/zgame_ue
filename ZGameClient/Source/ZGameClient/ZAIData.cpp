@@ -74,7 +74,7 @@ struct FRuleReader
 
 int32 Arity(EAIBlock Block, int32 Id)
 {
-    static constexpr int32 Counts[] = {5, FAIRef::Command, FAIRef::TargetIsNotTower, FAIRef::RallyEnemy, FAIRef::ReturnToRally};
+    static constexpr int32 Counts[] = {5, FAIRef::Command, FAIRef::TargetIsNotTower, FAIRef::LowestHPInRadius, FAIRef::ReturnToRally};
     if (Block == EAIBlock::Condition && FAIRef{Id}.Join())
         return 0;
     if (Id < 1 || Id > Counts[int32(Block)])

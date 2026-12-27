@@ -16,11 +16,12 @@ struct FAIRef
     static constexpr int32 TargetIsTower = 32, TargetIsNotTower = 33;
     static constexpr int32 NearestEnemyUnit = 21, NearestEnemyMine = 22, NearestEnemyTower = 23,
                            NearestInvader = 24, EnemyCastle = 25, NearestInRadius = 26,
-                           NearestInRadiusWithCastle = 27, NearestUnitInRadius = 28, RallyEnemy = 29;
+                           NearestInRadiusWithCastle = 27, NearestUnitInRadius = 28, RallyEnemy = 29,
+                           LowestHPInRadius = 30;
     static constexpr int32 Reclaim = 21, FocusAttack = 22, ReturnToRally = 23;
     bool operator==(const FAIRef&) const = default;
     bool Join() const { return Id == And || Id == Or; }
-    bool RadiusTarget() const { return Id == NearestInRadius || Id == NearestInRadiusWithCastle || Id == NearestUnitInRadius || Id == RallyEnemy; }
+    bool RadiusTarget() const { return Id == NearestInRadius || Id == NearestInRadiusWithCastle || Id == NearestUnitInRadius || Id == RallyEnemy || Id == LowestHPInRadius; }
 };
 struct FAIRule
 {
