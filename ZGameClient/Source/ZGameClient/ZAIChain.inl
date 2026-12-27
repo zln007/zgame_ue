@@ -59,7 +59,7 @@ auto ActionName = [&](const FAIRule& R)
 {
     auto& Scroll = H.AIChain;
     constexpr float ViewY=144, ViewH=509, X=79, Width=636;
-    TArray<float,TInlineAllocator<5>> Heights;
+    TArray<float,TInlineAllocator<FAIProgram::MaxRules>> Heights;
     float Content=9, ActiveTop=0;
     for (int I=0; I<Rules.Num(); ++I)
     {
@@ -128,18 +128,22 @@ auto ActionName = [&](const FAIRule& R)
         else { Line(X+33,Mid-5,X+38,Mid,Cream); Line(X+38,Mid,X+33,Mid+5,Cream); }
         Label(FString::Printf(TEXT("规则 %d"),I+1),X+76,Mid,58,17,Cream);
         const FString Summary=ActionName(R);
-        const float SummaryW=FMath::Min(295.f,Length(Summary,16)+1);
+        constexpr float CopyX=X+Width-169, CopyW=46, StateW=62;
+        const float SummaryW=FMath::Min(CopyX-10-StateW-(X+132),Length(Summary,16)+1);
         Fill(X+110,Mid-1.5,3,3,Muted,1.5);
         Label(Summary,X+122+SummaryW*.5f,Mid,SummaryW,16,Paper);
         const float StateX=X+132+SummaryW;
         const L StateInk=R.Complete?RGB(0x9be5ae):Gold;
-        Surface(StateX,Mid-10,62,20,R.Complete?RGB(0x4e7863):RGB(0xaa8153),R.Complete?RGB(0x243937):RGB(0x473523),Deep,3);
+        Surface(StateX,Mid-10,StateW,20,R.Complete?RGB(0x4e7863):RGB(0xaa8153),R.Complete?RGB(0x243937):RGB(0x473523),Deep,3);
         if (R.Complete)
         {
             Line(StateX+5,Mid,StateX+9,Mid+4,StateInk);
             Line(StateX+9,Mid+4,StateX+16,Mid-4,StateInk);
         }
         Label(R.Complete?TEXT("已配置"):TEXT("待补全"),StateX+(R.Complete?38:31),Mid,43,12.5f,StateInk);
+        Metal(CopyX,Mid-14,CopyW,28);
+        Label(TEXT("复制"),CopyX+CopyW*.5f,Mid,CopyW-6,15,Full?Rim:Cream);
+        Tap(CopyX-2,Mid-18,CopyW+4,36,E::CopyRule,I);
         for(int J=0;J<3;++J)
         {
             const float BX=X+Width-113+J*36;
@@ -161,21 +165,21 @@ auto ActionName = [&](const FAIRule& R)
             float MX=X+(UI.Folded?10:31);
             for(int T=0;T<5;++T)
             {
-                const bool On=Counts[T]>0;
+                if (!Counts[T]) continue;
                 const bool Command=K(T)==K::Modifier && R.Modifier.Id==FAIRef::Command;
                 const float MW=UI.Folded?117:Command?126:Counts[T]>1?84:60;
-                const L Ink=On?Inks[T]:FMath::Lerp(Body,Inks[T],.38f);
-                Surface(MX,Y+42,MW,UI.Folded?40:24,FMath::Lerp(Body,Ink,.48f),On?Fills[T]:Body,Body,3);
+                const L Ink=Inks[T];
+                Surface(MX,Y+42,MW,UI.Folded?40:24,FMath::Lerp(Body,Ink,.48f),Fills[T],Body,3);
                 const float IconX=MX+(UI.Folded?34:6);
-                Pic(Icons[T],IconX,Y+45,16,On?1:.45);
+                Pic(Icons[T],IconX,Y+45,16);
                 FString Tag=Labels[T];
                 if (Command && !UI.Folded) Tag=R.CommandName;
                 if(!UI.Folded && Counts[T]>1) Tag+=FString::Printf(TEXT(" ×%d"),Counts[T]);
                 Label(Tag,Command&&!UI.Folded?MX+MW*.5f+10:IconX+(Tag.Len()>2?45:34),Y+53,MW-24,13,Ink);
                 if (UI.Folded)
                 {
-                    const FAIRef& Sample=T==0?R.Trigger:T==1?R.Modifier:T==2&&On?R.Conditions[0]:T==3?R.Target:R.Actions[0];
-                    FString Detail=!On?TEXT("无"):Counts[T]>1?FString::Printf(TEXT("%d 个%s"),Counts[T],Labels[T]):UI.Label(Book,K(T),Sample);
+                    const FAIRef& Sample=T==0?R.Trigger:T==1?R.Modifier:T==2?R.Conditions[0]:T==3?R.Target:R.Actions[0];
+                    FString Detail=Counts[T]>1?FString::Printf(TEXT("%d 个%s"),Counts[T],Labels[T]):UI.Label(Book,K(T),Sample);
                     if (Counts[T]==1)
                     {
                         if (Command)
@@ -202,7 +206,7 @@ auto ActionName = [&](const FAIRule& R)
                         }
                     }
                     if (Length(Detail,12)>MW-10) Detail=Detail.Left(7)+TEXT("…");
-                    Label(Detail,MX+MW*.5,Y+72,MW-9,13,On?Paper:Muted);
+                    Label(Detail,MX+MW*.5,Y+72,MW-9,13,Paper);
                 }
                 MX+=MW+7;
             }

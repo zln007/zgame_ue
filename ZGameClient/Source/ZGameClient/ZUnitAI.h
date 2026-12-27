@@ -37,6 +37,7 @@ struct FAIRule
 };
 struct FAIProgram
 {
+    static constexpr int32 MaxRules = 32; // One bit per rule in FAIState::Fired and the existing replay limit.
     int32 TemplateId = 0;
     TArray<FAIRule> Rules;
     void AppendCommands(TArray<FString>& Out) const;

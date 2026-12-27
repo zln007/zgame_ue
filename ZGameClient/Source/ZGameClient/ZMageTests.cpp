@@ -183,7 +183,7 @@ bool FZSkillBuildingTest::RunTest(const FString&)
             G.Army[0].Mage.Slot == FMageRules::Meteor &&
             G.Army[0].Mage.Cell == (Selector == FAIRef::NearestEnemyMine ? Mine : Target));
     }
-    for (const auto Version : {EReplayRules::Current, EReplayRules::Hand137Building74})
+    for (const auto Version : {EReplayRules::Current, EReplayRules::Hand138Building75, EReplayRules::Hand137Building74})
     {
         const int32 Center = Start(Version), Troops = Center + 1, Tower = Center - 1;
         if (!G.GMBuild(1, Center, ESite::Mine).IsEmpty() || !G.GMBuild(1, Tower, ESite::Tower).IsEmpty() ||
@@ -196,7 +196,7 @@ bool FZSkillBuildingTest::RunTest(const FString&)
             G.Volleys.Add({Caster, Center, 1, Rules.Guaranteed});
         G.Step();
         if (!TestEqual(TEXT("One shot per volley"), G.Meteors.Num(), 16)) return false;
-        if (Version == EReplayRules::Current)
+        if (Version != EReplayRules::Hand137Building74)
         {
             FRandomStream Expected(312 ^ 1056);
             for (const auto& Shot : G.Meteors)

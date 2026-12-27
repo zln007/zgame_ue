@@ -193,14 +193,19 @@ void FPaint::Tactics()
         Label(Scene->GetStringField(TEXT("tip")),1119,438,350,15,Dim);
         Label(!Hero ? TEXT("当前兵种阵亡") : Sim.Tick >= UI.Duration || Sim.Winner != -2 ? TEXT("模拟结束") :
               FString::Printf(TEXT("%s    生命 %.0f"),*CardInfo.Name,double(Hero->HP)),1119,480,350,18,Gold);
+        const float Pitch = FMath::Clamp(208.f/FMath::Max(1,UI.Matches.Num()),26.f,40.f);
+        auto& Results = H.AITemplates;
+        BeginList(Results,936*Kx,506*Kx,365*Kx,208*Kx,Pitch*Kx,UI.Matches.Num()*Pitch*Kx);
         for (int32 I = 0; I < UI.Matches.Num(); ++I)
         {
             const auto& R = UI.Draft.Rules[I];
             const bool On = Hero && Hero->AI.Current == I;
-            Plate(936,506+40*I,365,36,On ? Raised : Deep,On ? Blue : Edge);
-            Label(FString::Printf(TEXT("%d   %s"),I+1,*UI.Label(Book,K::Action,R.Actions[0])),1060,524+40*I,222,15,On ? Blue : Paper);
-            Label(R.Complete ? FString::Printf(TEXT("命中 %d 次"),UI.Matches[I]) : TEXT("未补全"),1247,524+40*I,102,15,R.Complete ? Green : Red);
+            const float Y = 506+Pitch*I-Results.Offset/Kx, Mid = Y+(Pitch-4)*.5f;
+            Plate(936,Y,365,Pitch-4,On ? Raised : Deep,On ? Blue : Edge);
+            Label(FString::Printf(TEXT("%d   %s"),I+1,*UI.Label(Book,K::Action,R.Actions[0])),1060,Mid,222,15,On ? Blue : Paper);
+            Label(R.Complete ? FString::Printf(TEXT("命中 %d 次"),UI.Matches[I]) : TEXT("未补全"),1247,Mid,102,15,R.Complete ? Green : Red);
         }
+        EndList();
         return;
     }
 
@@ -329,12 +334,14 @@ void FPaint::Tactics()
         Fill(X,Y-6,11,12,Gold,5); Fill(X+2,Y-4,7,8,RGB(0x332c47),4);
     }
     Line(41,115,49,108,Gold,2.5);
-    Label(FString::Printf(TEXT("%d / 5"),Rules.Num()),151,112,47,16,Gold);
+    const int32 RuleLimit = UI.RuleLimit();
+    const bool Full = Rules.Num() >= RuleLimit;
+    Label(FString::Printf(TEXT("%d / %d"),Rules.Num(),RuleLimit),158,112,62,16,Gold);
     Chevron(522,110,UI.Folded?2.f:-2.f,Dim); Chevron(522,116,UI.Folded?2.f:-2.f,Dim);
     Label(UI.Folded ? TEXT("展开选中") : TEXT("全部收起"),564,112,71,15,Dim);
     Tap(507,93,95,39,E::Fold,0);
     Metal(612,96,105,33,true);
-    Label(Rules.Num()==5 ? TEXT("规则已满") : TEXT("+ 添加规则"),664,112,96,15,Gold);
+    Label(Full ? TEXT("规则已满") : TEXT("+ 添加规则"),664,112,96,15,Gold);
     Tap(612,96,105,33,E::Add,0);
     #include "ZAIChain.inl"
     #include "ZAIPalette.inl"

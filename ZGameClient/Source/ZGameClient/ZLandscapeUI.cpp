@@ -3857,8 +3857,6 @@ void FPaint::SoldierInfo(float X, float Y, float Width, float Height)
         if (GTSummary.HasDomain)
         {
             GTBoosts.Add({FString::Printf(TEXT("鬼域范围 %d 格"), GTSummary.DomainRadius), Gold});
-            if (GTSummary.DomainSlowPercent > 0)
-                GTBoosts.Add({FString::Printf(TEXT("鬼域双速 -%s%%"), *FormatPct(GTSummary.DomainSlowPercent)), RGB(0xd58aff)});
             if (GTSummary.DomainHealReducePercent > 0)
                 GTBoosts.Add({FString::Printf(TEXT("鬼域减疗 -%s%%"), *FormatPct(GTSummary.DomainHealReducePercent)), RGB(0xd58aff)});
         }

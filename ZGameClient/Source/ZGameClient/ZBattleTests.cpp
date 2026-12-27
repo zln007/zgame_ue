@@ -2613,6 +2613,104 @@ static FORCENOINLINE void CheckRangePreview(AZBattleHUD& HUD, int32& TestStep, b
     TestStep = OK ? TestStep+1 : -1;
 }
 
+template<class TPress, class TGesture, class TTrackpad>
+static FORCENOINLINE void CheckAIExample(AZBattleHUD& HUD, int32& TestStep, bool Capture, bool OK,
+                                         TPress& Press, TGesture& Gesture, TTrackpad& Trackpad)
+{
+    using namespace ZGame;
+    using A = EZAction;
+    using E = EAIEdit;
+    auto& AIEditor = HUD.AIEditor;
+    auto Click = [&](E Op, int32 Value = 0) { return Press(A::EditAI, int32(Op), Value); };
+    // Recreate the two-condition mage example entirely through the game's hit regions.
+    const auto SlotOf = [](EAIBlock Kind, int32 I = 0) { return FAIEditor::SlotKey(Kind, I); };
+    using K = EAIBlock;
+    switch (TestStep)
+    {
+    case 0: HUD.Activate(A::Home); break;
+    case 1: OK &= Press(A::Slot,6) && HUD.Game.Cards[HUD.Inspect].Id == 1007; break;
+    case 2: OK &= Press(A::EditAI,int32(E::Open)); break;
+    case 3: OK &= Click(E::Library); break;
+    case 4: OK &= Click(E::Load,1005); break;
+    case 5: OK &= Click(E::ConfirmRemove,1); break;
+    case 6: OK &= Click(E::Remove,1) && AIEditor.Draft.Rules.Num()==3; break;
+    case 7: OK &= Click(E::Socket,SlotOf(K::Modifier)); break;
+    case 8: OK &= Click(E::Install,3); break;
+    case 9: OK &= Click(E::Value,3); break;
+    case 10: OK &= Click(E::Socket,SlotOf(K::Condition)); break;
+    case 11: OK &= Click(E::Install,3); break;
+    case 12: OK &= Click(E::Value,50); break;
+    case 13: OK &= Click(E::Socket,SlotOf(K::Condition,1)); break;
+    case 14: OK &= Click(E::Filter); break;
+    case 15: OK &= Click(E::Group,5); break;
+    case 16: OK &= Click(E::Install,21); break;
+    case 17: OK &= Click(E::Value,5); break;
+    case 18: OK &= Click(E::Pick,SlotOf(K::Action)); break;
+    case 19: OK &= Click(E::Value,5); break;
+    case 20: OK &= Click(E::Tab,int32(K::Condition)); break;
+    case 21: OK &= AIEditor.Draft.Rules[0].Complete && AIEditor.Draft.Rules[0].Conditions.Num()==3; break;
+    case 22: OK &= Trackpad((HUD.AIGrid.Bounds.Min+HUD.AIGrid.Bounds.Max)*.5,{0,-410}) && HUD.AIGrid.Offset>0 && HUD.AIChain.Offset==0; break;
+    case 24: OK &= Click(E::Join,1) && AIEditor.Draft.Rules[0].Conditions[1].Id == FAIRef::Or; break;
+    case 25: OK &= Click(E::Undo); break;
+    case 26: OK &= Click(E::Tab,int32(K::Action)); break;
+    case 27: OK &= Click(E::Filter); break;
+    case 28: OK &= Click(E::Group,2); break;
+    case 29: OK &= Click(E::Filter,1); break;
+    case 30: OK &= Click(E::Subgroup,102); break;
+    case 32: OK &= Click(E::Fold); break;
+    case 34: OK &= Click(E::Select,0); break;
+    case 35: OK &= Click(E::ClearSlot,SlotOf(K::Trigger)) && !AIEditor.Draft.Rules[0].Complete; break;
+    case 36: OK &= Click(E::Undo) && AIEditor.Draft.Rules[0].Complete; break;
+    case 37: OK &= Click(E::Tab,int32(K::Condition)); break;
+    case 38:
+    {
+        const auto CenterOf = [&](E Op,int Value)
+        {
+            for (const auto& Zone : HUD.Hits)
+                if (Zone.Action == A::EditAI && Zone.Index == int32(Op) && Zone.InlineLink == Value)
+                    return (Zone.Min + Zone.Max)*.5;
+            return FVector2D(-1,-1);
+        };
+        OK &= Gesture(CenterOf(E::Install,2), CenterOf(E::Socket,SlotOf(K::Condition))) &&
+              AIEditor.Draft.Rules[0].Conditions[0].Id==2;
+        break;
+    }
+    case 39: OK &= Click(E::Undo) && AIEditor.Draft.Rules[0].Conditions[0].Id==3; break;
+    // Copy from the open card and the folded overview, then try to exceed the limit.
+    case 40: OK &= Click(E::CopyRule,0) && AIEditor.Draft.Rules.Num()==4 && AIEditor.Rule==1; break;
+    case 41: OK &= Click(E::Join,1) && AIEditor.Draft.Rules[1].Conditions[1].Id==FAIRef::Or &&
+                   AIEditor.Draft.Rules[0].Conditions[1].Id==FAIRef::And; break;
+    case 42: OK &= Click(E::Fold) && AIEditor.Folded; break;
+    case 43: OK &= Click(E::CopyRule,3) && !AIEditor.Folded && AIEditor.Rule==4 && AIEditor.Draft.Rules.Num()==5; break;
+    case 44:
+    {
+        const int32 Count = AIEditor.Draft.Rules.Num();
+        if (Count < AIEditor.RuleLimit())
+        {
+            OK &= Click(E::CopyRule,Count-1) && AIEditor.Rule==Count && AIEditor.Draft.Rules.Num()==Count+1;
+            if (OK) return; // Wait for the new last row to scroll into view before copying it.
+        }
+        break;
+    }
+    case 45: OK &= Click(E::CopyRule,AIEditor.Rule) && AIEditor.Draft.Rules.Num()==AIEditor.RuleLimit(); break;
+    case 46: OK &= Click(E::Undo) && AIEditor.Draft.Rules.Num()==AIEditor.RuleLimit()-1; break;
+    case 47:
+        UE_LOG(LogTemp, Display, TEXT("Unit AI example OK (mobile=%d)"), HUD.Mobile);
+        TestStep=INDEX_NONE;
+        return;
+    }
+    if (Capture && (TestStep==14 || TestStep==21 || TestStep==23 || TestStep==31 || TestStep==33 || TestStep==41 || TestStep==44))
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("UnitAI-%s-Mage-%02d.png"),
+            HUD.Mobile?TEXT("Mobile"):TEXT("Desktop"), TestStep),true,false);
+    if (!OK)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Unit AI example failed at step %d"), TestStep);
+        TestStep=INDEX_NONE;
+        return;
+    }
+    ++TestStep;
+}
+
 void AZBattleHUD::CheckControls()
 {
     using A = EZAction;
@@ -7815,78 +7913,7 @@ void AZBattleHUD::CheckControls()
             return;
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("ZCheckAIExample")))
-        {
-            // Recreate the two-condition mage example entirely through the game's hit regions.
-            const auto SlotOf = [](EAIBlock Kind, int32 I = 0) { return FAIEditor::SlotKey(Kind, I); };
-            using K = EAIBlock;
-            switch (TestStep)
-            {
-            case 0: Activate(A::Home); break;
-            case 1: OK &= Press(A::Slot,6) && Game.Cards[Inspect].Id == 1007; break;
-            case 2: OK &= Press(A::EditAI,int32(E::Open)); break;
-            case 3: OK &= Click(E::Library); break;
-            case 4: OK &= Click(E::Load,1005); break;
-            case 5: OK &= Click(E::ConfirmRemove,1); break;
-            case 6: OK &= Click(E::Remove,1) && AIEditor.Draft.Rules.Num()==3; break;
-            case 7: OK &= Click(E::Socket,SlotOf(K::Modifier)); break;
-            case 8: OK &= Click(E::Install,3); break;
-            case 9: OK &= Click(E::Value,3); break;
-            case 10: OK &= Click(E::Socket,SlotOf(K::Condition)); break;
-            case 11: OK &= Click(E::Install,3); break;
-            case 12: OK &= Click(E::Value,50); break;
-            case 13: OK &= Click(E::Socket,SlotOf(K::Condition,1)); break;
-            case 14: OK &= Click(E::Filter); break;
-            case 15: OK &= Click(E::Group,5); break;
-            case 16: OK &= Click(E::Install,21); break;
-            case 17: OK &= Click(E::Value,5); break;
-            case 18: OK &= Click(E::Pick,SlotOf(K::Action)); break;
-            case 19: OK &= Click(E::Value,5); break;
-            case 20: OK &= Click(E::Tab,int32(K::Condition)); break;
-            case 21: OK &= AIEditor.Draft.Rules[0].Complete && AIEditor.Draft.Rules[0].Conditions.Num()==3; break;
-            case 22: OK &= Trackpad((AIGrid.Bounds.Min+AIGrid.Bounds.Max)*.5,{0,-410}) && AIGrid.Offset>0 && AIChain.Offset==0; break;
-            case 24: OK &= Click(E::Join,1) && AIEditor.Draft.Rules[0].Conditions[1].Id == FAIRef::Or; break;
-            case 25: OK &= Click(E::Undo); break;
-            case 26: OK &= Click(E::Tab,int32(K::Action)); break;
-            case 27: OK &= Click(E::Filter); break;
-            case 28: OK &= Click(E::Group,2); break;
-            case 29: OK &= Click(E::Filter,1); break;
-            case 30: OK &= Click(E::Subgroup,102); break;
-            case 32: OK &= Click(E::Fold); break;
-            case 34: OK &= Click(E::Select,0); break;
-            case 35: OK &= Click(E::ClearSlot,SlotOf(K::Trigger)) && !AIEditor.Draft.Rules[0].Complete; break;
-            case 36: OK &= Click(E::Undo) && AIEditor.Draft.Rules[0].Complete; break;
-            case 37: OK &= Click(E::Tab,int32(K::Condition)); break;
-            case 38:
-            {
-                const auto CenterOf = [&](E Op,int Value)
-                {
-                    for (const auto& Zone : Hits)
-                        if (Zone.Action == A::EditAI && Zone.Index == int32(Op) && Zone.InlineLink == Value)
-                            return (Zone.Min + Zone.Max)*.5;
-                    return FVector2D(-1,-1);
-                };
-                OK &= Gesture(CenterOf(E::Install,2), CenterOf(E::Socket,SlotOf(K::Condition))) &&
-                      AIEditor.Draft.Rules[0].Conditions[0].Id==2;
-                break;
-            }
-            case 39: OK &= Click(E::Undo) && AIEditor.Draft.Rules[0].Conditions[0].Id==3; break;
-            case 40:
-                UE_LOG(LogTemp, Display, TEXT("Unit AI example OK (mobile=%d)"), Mobile);
-                TestStep=INDEX_NONE;
-                return;
-            }
-            if (Capture && (TestStep==14 || TestStep==21 || TestStep==23 || TestStep==31 || TestStep==33))
-                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("UnitAI-%s-Mage-%02d.png"),
-                    Mobile?TEXT("Mobile"):TEXT("Desktop"), TestStep),true,false);
-            if (!OK)
-            {
-                UE_LOG(LogTemp, Error, TEXT("Unit AI example failed at step %d"), TestStep);
-                TestStep=INDEX_NONE;
-                return;
-            }
-            ++TestStep;
-            return;
-        }
+            return CheckAIExample(*this, TestStep, Capture, OK, Press, Gesture, Trackpad);
         switch (TestStep)
         {
         case 0: Activate(A::Home); break;

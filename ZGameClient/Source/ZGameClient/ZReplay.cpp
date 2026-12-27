@@ -20,6 +20,7 @@ struct FReplayVersion
 
 constexpr FReplayVersion Versions[] = {
     {EReplayRules::Current, Format, FMatchSetup::HandVersion, FMatchSetup::BuildingVersion},
+    {EReplayRules::Hand138Building75, Format, 138, 75}, // Any adjacent enemy building triggered a blast.
     {EReplayRules::Hand137Building74, Format, 137, 74}, // Meteor landings sampled all targets together.
     {EReplayRules::Hand136Building73, Format, 136, 73}, // Before circular skill areas and targeted possession.
     {EReplayRules::Hand135Building72, Format, 135, 72}, // Flanking before the bomber contact fix.
@@ -232,7 +233,7 @@ void Code(FArchive& Ar, FMatchTape& Tape)
             }
             auto& P = Programs.FindOrAdd(Key);
             Ar << P.TemplateId;
-            Items(Ar, P.Rules, 32, Rule);
+            Items(Ar, P.Rules, FAIProgram::MaxRules, Rule);
         });
     }
     Items(Ar, Setup.Levels, 512, [&](FMatchSetup::FLevel& L)

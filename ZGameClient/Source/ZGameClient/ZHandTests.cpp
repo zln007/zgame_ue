@@ -1961,7 +1961,10 @@ bool FZEquipmentTest::RunTest(const FString&)
     if (!G.GMSpawn(1, Cell, Bomber, false).IsEmpty()) return false;
     G.Army.Last().HandStars = 1; // The red roster otherwise uses the four-star splash attack.
     const auto& Blast = G.Cards[Bomber].Bomber;
-    for (int32 I = 0; I <= Blast.ImpactTicks; ++I) G.Step();
+    for (int32 I = 0; I < BattleTime::Hz && G.Army.Last().Bomber.BlastAt < 0; ++I) G.Step();
+    if (!TestEqual(TEXT("Start the castle windup after approaching"), G.Army.Last().Bomber.BlastAt, G.Tick + Blast.ImpactTicks))
+        return false;
+    for (int32 I = 0; I < Blast.ImpactTicks; ++I) G.Step();
     const FFixed BlastDamage = (G.Cards[Bomber].AttackPower(1) * Blast.AttackMul + Blast.FlatDamage) * 2.f * .85f;
     TestFixedEqual(*this, TEXT("Fortify reduces the siege blast on the castle"), Castle.MaxHP - Castle.HP, BlastDamage, .001f);
     TestFixedEqual(*this, TEXT("Bomber report records the reduced damage"), G.Reports[1][Bomber].Damage, BlastDamage, .001f);
@@ -1971,7 +1974,8 @@ bool FZEquipmentTest::RunTest(const FString&)
     G.Cards[Guard].Crit = 0;
     G.Army.Last().HandStars = 1;
     G.Army.Last().Cooldown = 0;
-    for (int32 I = 0; I <= BattleTime::DecisionPeriod; ++I) G.Step(); // Guard, then attack.
+    // The infantry also has to cross the gap before it can land its first hit.
+    for (int32 I = 0; I < 2 * BattleTime::Hz && Castle.HP == BeforeGuard; ++I) G.Step();
     const FFixed Expected = G.Cards[Guard].AttackPower(1) * .85f;
     TestFixedEqual(*this, TEXT("Fortify reduces a basic attack on the castle"), BeforeGuard - Castle.HP, Expected, .001f);
     TestFixedEqual(*this, TEXT("Battle report records actual damage"), G.Reports[1][Guard].Damage, Expected, .001f);

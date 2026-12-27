@@ -153,11 +153,13 @@ bool FZBomberTest::RunTest(const FString&)
     const FFixed UpgradedBlast = BaseBlast * 1.5f;
     const FFixed AdvancedBlast = (Adv.Attack * 2 + 50) * 1.5f;
     const int32 Source = Spawn(0, Cell, Id);
+    // Touch the north mine. The north-west mine is in the damage area only.
+    G.Army[0].Feet = G.Army[0].PreviousFeet = G.CenterXY(Cell) - FIntPoint(0, G.GridScale / 2 - G.BodyRadius(G.Army[0]));
     const int32 Friend = Spawn(0, Cell, Target);
     const int32 Outside = Spawn(1, Ring[3], Target);
     G.Step();
-    TestTrue(TEXT("An adjacent building starts the windup without a basic attack"),
-             G.Soldier(Source) && G.MovementLocked(G.Army[0]) && G.Impacts.IsEmpty());
+    TestTrue(TEXT("Only the touching mine starts the windup, even if another is scanned first"),
+             G.Soldier(Source) && G.Army[0].AimCell == Cell - G.Cols && G.MovementLocked(G.Army[0]) && G.Impacts.IsEmpty());
     const int32 First = Spawn(1, Cell, Target), Second = Spawn(1, Cell, Target);
     Steps(Card.Bomber.ImpactTicks - 1);
     TestTrue(TEXT("No premature damage"), G.Impacts.IsEmpty() && HP(First) == 500);
@@ -211,6 +213,53 @@ bool FZBomberTest::RunTest(const FString&)
     TestTrue(TEXT("Death blast retains the batch's +30% attack aura before the four-star bonus"),
              !G.Soldier(AuraSource) && G.TerminalAttacks.Num() == 2 && FixedNear(HP(AuraTarget), 500 - AuraHit, .001f));
 
+    // The last fraction of a stride is inside ordinary melee reach. A rooted
+    // bomber must wait there and take that step after the root expires.
+    for (bool Advanced : {false, true})
+    {
+        Reset(4);
+        const int32 Mine = Cell + 1;
+        if (!G.GMBuild(1, Mine, ESite::Mine).IsEmpty()) return false;
+        Spawn(0, Cell, Id, Advanced);
+        auto& U = G.Army[0];
+        const FIntPoint Edge = G.CenterXY(Cell) + FIntPoint(G.GridScale / 2 - G.BodyRadius(U), 0);
+        U.Feet = U.PreviousFeet = Edge - FIntPoint(400, 0);
+        U.TowerDebuffs.RootUntil = G.Tick + 2;
+        G.Step();
+        TestTrue(TEXT("No windup while stuck short of the wall"), U.Bomber.BlastAt < 0 && U.Feet != Edge);
+        G.Step();
+        TestTrue(TEXT("Finish the last stride before winding up"), U.Bomber.BlastAt < 0 && U.Feet == Edge);
+        G.Step();
+        TestTrue(TEXT("Both forms plant at the wall for the full windup"),
+                 U.Feet == Edge && U.AimCell == Mine && U.Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks);
+        Steps(Card.Bomber.ImpactTicks);
+        TestTrue(TEXT("One explosion at the planted foot"),
+                 G.TerminalAttacks.Num() == 1 && G.TerminalAttacks[0].Unit.Feet == Edge && G.Tiles[Mine].HP < MineHP);
+    }
+
+    // A diagonal radius rounded to (707,707) falls inside the foundation.
+    // The last step must approach from outside instead of waiting for a detour.
+    Reset(3);
+    const int32 CornerMine = Cell + G.Cols + 1;
+    if (!G.GMBuild(1, CornerMine, ESite::Mine).IsEmpty()) return false;
+    Spawn(0, Cell, Id);
+    G.Army[0].Feet = G.CenterXY(Cell) + FIntPoint(4000, 4000);
+    G.Step();
+    TestTrue(TEXT("Close the diagonal gap without entering the wall"),
+             G.Army[0].Walking && G.Army[0].Bomber.BlastAt < 0 && G.FreeFoot(G.Army[0].Feet, G.BodyRadius(G.Army[0]), false, 0));
+    G.Step();
+    TestTrue(TEXT("No stall on the last step into a corner"),
+             G.Army[0].AimCell == CornerMine && G.Army[0].Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks);
+
+    Scenario = EReplayRules::Hand138Building75;
+    Reset(3);
+    if (!G.GMBuild(1, Cell + 1, ESite::Mine).IsEmpty()) return false;
+    Spawn(0, Cell, Id);
+    G.Step();
+    TestTrue(TEXT("Archived adjacency starts a blast without moving"),
+             G.Army[0].Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks && G.Army[0].Feet == G.CenterXY(Cell));
+    Scenario = EReplayRules::Current;
+
     for (int32 Stars : {3, 4})
     {
         Reset(Stars);
@@ -221,6 +270,13 @@ bool FZBomberTest::RunTest(const FString&)
             G.Programs[0].Add(Card.Id).Rules.Add({1, {2}, {}, {}, {FAIRef::EnemyCastle}, {{FAIRef::FocusAttack}}});
         const int32 Bomber = Spawn(0, Near, Id);
         G.Step();
+        TestTrue(TEXT("An adjacent castle is still out of reach"), G.Army[0].Walking && G.Army[0].Bomber.BlastAt < 0);
+        for (int32 I = 0; I < BattleTime::Hz && G.Army[0].Bomber.BlastAt < 0; ++I) G.Step();
+        const FIntPoint Foot = G.FeetXY(G.Army[0]);
+        const FIntPoint D = Foot - G.CenterXY(Keep);
+        const int32 Gap = GroundLength(FMath::Max(0, FMath::Abs(D.X) - G.GridScale / 2),
+                                       FMath::Max(0, FMath::Abs(D.Y) - G.GridScale / 2)) - G.BodyRadius(G.Army[0]);
+        TestTrue(TEXT("Automatic and focused attacks reach the castle corner without clipping"), Gap >= 0 && Gap <= 1);
         TestTrue(TEXT("An enemy castle alone starts the normal or focused windup"),
             G.Army[0].AimCell == Keep && G.Army[0].Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks &&
             (Stars != 4 || G.Army[0].AI.Selected.Cell == Keep));
@@ -231,7 +287,8 @@ bool FZBomberTest::RunTest(const FString&)
             return false;
         const FFixed Damage = Stars == 3 ? BaseBlast * 2 : UpgradedBlast * (G.TerminalAttacks[0].SplashCell == Keep ? 3 : 2);
         TestTrue(TEXT("Siege damage and any rolled splash count towards the castle hit"),
-            !G.Soldier(Bomber) && G.Tiles[Keep].HP == Before - Damage && G.Reports[0][Id].Damage == Damage);
+            !G.Soldier(Bomber) && G.TerminalAttacks[0].Unit.Feet == Foot &&
+            G.Tiles[Keep].HP == Before - Damage && G.Reports[0][Id].Damage == Damage);
         G.Programs[0].Remove(Card.Id);
 
         Reset(Stars);

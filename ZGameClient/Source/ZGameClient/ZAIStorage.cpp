@@ -80,10 +80,11 @@ bool ParseEntries(const Array& List, const FAICatalog& Catalog, TArray<FAIEntry>
         const FRow* Row = nullptr;
         const Array* Rules = nullptr;
         FAIEntry E;
+        // Lowering the editor limit must not invalidate an existing library.
         if (!V->TryGetObject(Row) || !(*Row)->TryGetStringField(TEXT("id"), E.Id) || E.Id.IsEmpty() ||
             Out.ContainsByPredicate([&](const FAIEntry& Entry) { return E.Id == Entry.Id; }) ||
             !(*Row)->TryGetStringField(TEXT("name"), E.Name) || E.Name.IsEmpty() || E.Name.Len() > 24 ||
-            !(*Row)->TryGetArrayField(TEXT("rules"), Rules) || Rules->Num() > 5 || Rules->IsEmpty())
+            !(*Row)->TryGetArrayField(TEXT("rules"), Rules) || Rules->Num() > FAIProgram::MaxRules || Rules->IsEmpty())
             return false;
         for (const auto& Item : *Rules)
         {

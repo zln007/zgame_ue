@@ -29,7 +29,8 @@ enum class EAIEdit : uint8
     Fold, Tab, Pick, ClearSlot, MoveAction, Grip, MoveTo, Undo, Redo, Filter, Subgroup, Search, ResetSearch,
     ConfirmRemove, Dismiss, Rename, ConfirmBack, SaveName, LoadTemplate, LoadLegacy,
     NewTemplate, AskOverwrite, AskDeleteTemplate, ConfirmTemplate, OpenTower,
-    NewCommand, BindCommand, ToggleCommand, AskDeleteCommand, ConfirmDeleteCommand
+    NewCommand, BindCommand, ToggleCommand, AskDeleteCommand, ConfirmDeleteCommand,
+    CopyRule
 };
 enum class EAIPanel : uint8 { Library, Blocks, Params, Save, Sandbox, Filter, Remove, Leave, Rename, Overwrite, DeleteTemplate, Commands, NameCommand, DeleteCommand };
 struct FAIEditState
@@ -57,6 +58,8 @@ struct FAIEditor
     int32 Subgroup = 0, HelpTopic = 0, PendingRule = -1;
     FString Query, Name;
     TArray<FAIEditState> Undo, Redo;
+    static int32 RuleLimit();
+    bool RulesFull() const { return Draft.Rules.Num() >= RuleLimit(); }
     FAIEditState Snapshot() const;
     void Remember(FAIEditState Previous);
     void Choose(EAIBlock Kind, int32 Slot);

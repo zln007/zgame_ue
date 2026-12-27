@@ -276,7 +276,7 @@ bool FAICatalog::ValidTowerTarget(const FAIRef& Ref) const
 bool FAICatalog::Validate(FAIProgram& Program) const
 {
     using B = EAIBlock;
-    if (Program.Rules.Num() > 32 || (Program.TemplateId && !Templates.Contains(Program.TemplateId)))
+    if (Program.Rules.Num() > FAIProgram::MaxRules || (Program.TemplateId && !Templates.Contains(Program.TemplateId)))
         return false;
     for (auto& Rule : Program.Rules)
     {

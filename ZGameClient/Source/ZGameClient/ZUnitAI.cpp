@@ -584,6 +584,8 @@ bool FUnitBrain::Approach(FAIOrder& Order)
         bool Close = T.Distance <= Range;
         if (Other)
             Close |= T.Distance.Raw() <= Radius + G.BodyRadius(*Other) + 800;
+        else if (T.Kind == Kind::Building && G.RequiresBuildingContact(U))
+            Close = G.TouchesBuilding(U, T.Cell);
         else
         {
             const auto D = G.FeetXY(U) - G.CenterXY(T.Cell);

@@ -8,10 +8,19 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 
 namespace ZGame
 {
+int32 FAIEditor::RuleLimit()
+{
+    int32 Limit = 0;
+    if (GConfig)
+        GConfig->GetInt(TEXT("ZGame.AI"), TEXT("MaxRules"), Limit, GGameIni);
+    return Limit >= 1 && Limit <= FAIProgram::MaxRules ? Limit : 8;
+}
+
 FAIRef* FAIEditor::Selected()
 {
     if (!Draft.Rules.IsValidIndex(Rule))
@@ -340,12 +349,17 @@ void FAIEditor::Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog)
     }
     else
     {
-        if (Op == E::Add && Rules.Num() < 5)
+        if (Op == E::Add && !RulesFull())
         {
             Rule = Rules.AddDefaulted();
             Rules[Rule].Actions.Add({3});
             Rules[Rule].Target = {9};
             Choose(B::Trigger,0);
+        }
+        else if (Op == E::CopyRule && !RulesFull() && Rules.IsValidIndex(Value))
+        {
+            // Read from the snapshot so insertion cannot invalidate the source.
+            Rule = Rules.Insert(Before.Program.Rules[Value], Value + 1);
         }
         else if (Op == E::Remove && Rules.Num() > 1 && Rules.IsValidIndex(Value))
         {
@@ -354,8 +368,8 @@ void FAIEditor::Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog)
         }
         else if (Op == E::Up || Op == E::Down || Op == E::MoveTo)
         {
-            const int32 From = Op == E::MoveTo ? Value/16 : Value;
-            const int32 To = Op == E::MoveTo ? Value%16 : From + (Op == E::Up ? -1 : 1);
+            const int32 From = Op == E::MoveTo ? Value / FAIProgram::MaxRules : Value;
+            const int32 To = Op == E::MoveTo ? Value % FAIProgram::MaxRules : From + (Op == E::Up ? -1 : 1);
             if (!Rules.IsValidIndex(From) || !Rules.IsValidIndex(To) || From == To)
                 return;
             auto Moved = MoveTemp(Rules[From]);
@@ -372,7 +386,7 @@ void FAIEditor::Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog)
     if ((Op == E::Install || Op == E::Clear) && Block == B::Modifier)
         R.CommandName.Reset();
     Remember(MoveTemp(Before));
-    if (Op == E::Add || Op == E::Install || Op == E::BindCommand)
+    if (Op == E::Add || Op == E::CopyRule || Op == E::Install || Op == E::BindCommand)
         Folded = false;
     Reveal |= WasFolded != Folded;
     Highlight = Op == E::Add;
@@ -781,6 +795,7 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
         return Message(TEXT("请先补全触发和行为"));
     if (Op == E::Sandbox)
     {
+        AITemplates.Offset = 0;
         if (!UI.Simulate(Game, Inspect, UI.Preset))
             Message(TEXT("沙盘配置加载失败"));
         return;
@@ -834,8 +849,8 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
     }
     else if (Op != E::Equip && Op != E::Default)
     {
-        if (Op == E::Add && UI.Draft.Rules.Num() >= 5)
-            return Message(TEXT("最多 5 条规则"));
+        if ((Op == E::Add || Op == E::CopyRule) && UI.RulesFull())
+            return Message(FString::Printf(TEXT("最多 %d 条规则"), UI.RuleLimit()));
         if (Op == E::Install && UI.Block == EAIBlock::Condition)
         {
             const auto& Conditions = UI.Draft.Rules[UI.Rule].Conditions;

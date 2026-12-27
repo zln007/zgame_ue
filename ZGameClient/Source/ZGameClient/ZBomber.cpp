@@ -64,6 +64,11 @@ static bool BlastContact(const FBattle& G, const FSoldier& U, const FSoldier& V)
     return G.Reach(U, V).Raw() <= G.BodyRadius(U) + G.BodyRadius(V) + 800;
 }
 
+bool FBattle::BlastBuilding(const FSoldier& U, int32 Cell) const
+{
+    return Tiles[Cell].IsEnemyBuilding(U.Side) && (!RequiresBuildingContact(U) || TouchesBuilding(U, Cell));
+}
+
 int32 FBattle::BlastTarget(const FSoldier& U) const
 {
     const auto& Here = Tiles[U.Cell];
@@ -86,7 +91,7 @@ int32 FBattle::BlastTarget(const FSoldier& U) const
     const auto& Spec = Card.Spec(U.Form);
     if (Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(U.Stars(Card))))
         for (int32 N : Here.Adjacent)
-            if (Tiles[N].IsEnemyBuilding(U.Side))
+            if (BlastBuilding(U, N))
                 return N;
     return INDEX_NONE;
 }
@@ -106,7 +111,7 @@ bool FBattle::StartBlast(FSoldier& U, const FAIOrder& Order)
     else if (Order.Target.Kind == EAITarget::Building)
     {
         if (!Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(Stars)) ||
-            !Tiles[U.Cell].Adjacent.Contains(Target) || !Tiles[Target].IsEnemyBuilding(U.Side))
+            !Tiles[U.Cell].Adjacent.Contains(Target) || !BlastBuilding(U, Target))
             return false;
     }
     else if (Order.Target.Kind != EAITarget::Unit || !Army.IsValidIndex(Order.Target.Index) ||

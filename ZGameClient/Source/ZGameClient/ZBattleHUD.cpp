@@ -2298,7 +2298,7 @@ FZScroll* AZBattleHUD::ScrollAt(FVector2D Point)
     if (AIEditor.Open)
     {
         if (AIEditor.TowerKind) return nullptr;
-        if ((AIEditor.Panel == EAIPanel::Library || AIEditor.Panel == EAIPanel::Save) &&
+        if ((AIEditor.Panel == EAIPanel::Library || AIEditor.Panel == EAIPanel::Save || AIEditor.Panel == EAIPanel::Sandbox) &&
             AITemplates.Bounds.Contains(Point))
             return &AITemplates;
         if (AIEditor.Panel == EAIPanel::Blocks && !AIEditor.Help)
@@ -2857,7 +2857,7 @@ void AZBattleHUD::PointerInput(bool Press, const FKey& Button)
                 for (const auto& Zone : Hits)
                     if (Zone.Action == A::EditAI && Zone.Index == int32(EAIEdit::Select) && Zone.Contains(Pointer))
                     {
-                        EditAI(EAIEdit::MoveTo, 16*First.InlineLink + Zone.InlineLink);
+                        EditAI(EAIEdit::MoveTo, FAIProgram::MaxRules * First.InlineLink + Zone.InlineLink);
                         break;
                     }
         }

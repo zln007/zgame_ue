@@ -25,7 +25,7 @@ bool FMatchInput::Valid(const FBattle& Game, int32 TileCount) const
             [this](const FTowerRoute& Route) { return B <= Route.Branches.Num(); }));
     case EMatchOp::Cast: return Game.Skills.IsValidIndex(A) && (!B || (!A && B > 0 && B <= TileCount));
     case EMatchOp::Auto: return (A == 0 || A == 1) && !B;
-    case EMatchOp::ToggleCommand: return A >= 0 && A < PreviousDeckLimits.Size * 32 && !B;
+    case EMatchOp::ToggleCommand: return A >= 0 && A < PreviousDeckLimits.Size * FAIProgram::MaxRules && !B;
     default: return false;
     }
 }

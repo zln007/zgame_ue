@@ -92,7 +92,8 @@ struct FMatchSetup
     // Bombers require uninterrupted travel and hit each soldier once at detonation.
     // Circular skill areas, ranged pact, death targeting and local ship aura.
     // Astrologers prefer soldiers and towers for the centre and each random meteor landing.
-    static constexpr uint32 BuildingVersion = 75, HandVersion = 138;
+    // Ground bombers must reach the foundation before starting their windup.
+    static constexpr uint32 BuildingVersion = 76, HandVersion = 139;
     static constexpr uint32 RulesVersion = HandRules::Enabled ? HandVersion : BuildingVersion;
     bool HandMode = false;
     EReplayRules ReplayRules = EReplayRules::Current;

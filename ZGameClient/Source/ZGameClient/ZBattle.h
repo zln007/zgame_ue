@@ -1424,14 +1424,15 @@ struct FBattleSources
     bool Read(const FString& Folder = TEXT("B/config"));
 };
 
-enum class EReplayRules : uint8 { Current, Hand99Building56, Hand98Building55, Hand102, Hand103, Hand105, Hand106, Hand107, Hand109, Hand113, Hand114, Hand115, Hand116, Hand117Building57, Hand118, Hand119Building58, Hand120Building59, Hand121Building60, Hand122Building61, Hand123Building62, Hand124Building63, Hand126, Hand127Building65, Hand128, Hand129Building66, Hand130Building67, Hand131Building68, Hand132Building69, Hand133Building70, Hand134Building71, Hand135Building72, Hand136Building73, Hand137Building74 };
+enum class EReplayRules : uint8 { Current, Hand99Building56, Hand98Building55, Hand102, Hand103, Hand105, Hand106, Hand107, Hand109, Hand113, Hand114, Hand115, Hand116, Hand117Building57, Hand118, Hand119Building58, Hand120Building59, Hand121Building60, Hand122Building61, Hand123Building62, Hand124Building63, Hand126, Hand127Building65, Hand128, Hand129Building66, Hand130Building67, Hand131Building68, Hand132Building69, Hand133Building70, Hand134Building71, Hand135Building72, Hand136Building73, Hand137Building74, Hand138Building75 };
 
 struct FBattle
 {
     TSharedPtr<const FBattleSources> Sources;
     bool WithArtLoaded = false;
     EReplayRules ReplayRules = EReplayRules::Current;
-    static bool RevisedSkillAreas(EReplayRules Rules) { return Rules == EReplayRules::Current || Rules == EReplayRules::Hand137Building74; }
+    static bool MeteorPriority(EReplayRules Rules) { return Rules == EReplayRules::Current || Rules == EReplayRules::Hand138Building75; }
+    static bool RevisedSkillAreas(EReplayRules Rules) { return MeteorPriority(Rules) || Rules == EReplayRules::Hand137Building74; }
     bool RevisedSkillAreas() const { return RevisedSkillAreas(ReplayRules); }
     static bool BomberContact(EReplayRules Rules) { return RevisedSkillAreas(Rules) || Rules == EReplayRules::Hand136Building73; }
     static bool FlankMovement(EReplayRules Rules) { return BomberContact(Rules) || Rules == EReplayRules::Hand135Building72; }
@@ -2006,13 +2007,19 @@ struct FBattle
     void Possess(const FSoldier& FallenGhost, const FAITarget& Request = {});
     int32 ConversionCell(const FSoldier& Unit) const;
     void TickBomberDecay(FSoldier& Unit);
+    bool RequiresBuildingContact(const FSoldier& U) const
+    {
+        return ReplayRules == EReplayRules::Current && !U.OnTower() && Cards[U.Card].Spec(U.Form).Bomber.Enabled();
+    }
+    bool TouchesBuilding(const FSoldier& U, int32 Cell) const;
+    bool BlastBuilding(const FSoldier& U, int32 Cell) const;
     int32 BlastTarget(const FSoldier& Unit) const;
     bool StartBlast(FSoldier& Unit, const FAIOrder& Order);
     void ResolveBlasts();
     void Detonate(const FSoldier& Unit, FFixed Attack, bool Delivered = false);
     void Fight(FSoldier& Unit);
     FRandomStream MeteorRandom;
-    bool MeteorPriority() const { return ReplayRules == EReplayRules::Current; }
+    bool MeteorPriority() const { return MeteorPriority(ReplayRules); }
     bool PreferMeteorTargets(const FSoldier& U, FAIAbility& Spell) const;
     void MageTargets(const FSoldier& U, FAIAbility& Spell) const;
     bool TryMageCast(FSoldier& Unit, const FAIOrder& Order);

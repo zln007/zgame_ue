@@ -377,6 +377,12 @@ TArray<int32> FBattle::InTarget(int32 Cell, FFixed Radius) const
     return Hits;
 }
 
+bool FBattle::TouchesBuilding(const FSoldier& U, int32 Cell) const
+{
+    // Match WalkTo's arrival tolerance, including the last rounded step at a corner.
+    return Ground::Length(Ground::ToEdge(CenterXY(Cell) - FeetXY(U))) <= BodyRadius(U) + 1;
+}
+
 bool FBattle::SiteClear(int32 Cell) const
 {
     if (!RTS()) return !Tiles[Cell].Occupied();
@@ -489,7 +495,11 @@ EAIOutcome FBattle::WalkTo(FSoldier& U, const FAIOrder& Order, int32 Goal)
     const int32 Gap=Ground::Length(Direct-A);
     if (Gap<=Stop+1) { U.InterruptCharge(); return E::Arrived; }
     const int32 Index=int32(&U-Army.GetData());
-    const auto StraightEnd=Direct-Ground::ScaleTo(Direct-A,Stop+1);
+    // Rounding the radius vector down can put the probe inside a corner.
+    // For wall contact, round the travel down instead, just like the final step.
+    const auto StraightEnd=Building && RequiresBuildingContact(U)
+        ? A+Ground::ScaleTo(Direct-A,Gap-Stop)
+        : Direct-Ground::ScaleTo(Direct-A,Stop+1);
     auto Clear=[&](FIntPoint P){ return Ground::ClearSegment(*this,A,P,R,C.Flying,Index,false); };
     const bool Active=FlankMovement(ReplayRules);
     const bool Melee=Other && Order.Kind==EAIIntent::Attack && AttackRange(U)<=0;

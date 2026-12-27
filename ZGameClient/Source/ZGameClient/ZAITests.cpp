@@ -972,7 +972,7 @@ bool FZAIFocusTest::RunTest(const FString&)
             Place(Dest, 1-Side, Goal);
             G.Step();
             TestTrue(TEXT("Bypass a soldier and other buildings to reach the preferred building"),
-                G.Army[0].Next >= 0 && G.Army[0].AI.Plan.Focused && G.Army[0].AI.Selected.Cell == Dest);
+                G.Army[0].PathGoal == Dest && G.Army[0].AI.Plan.Focused && G.Army[0].AI.Selected.Cell == Dest);
             for (int32 I = 0; I < 4 * BattleTime::Hz && G.Tiles[Dest].HP == 500; ++I)
                 G.Step();
             TestTrue(TEXT("The selected building takes the first hit"),
@@ -998,13 +998,13 @@ bool FZAIFocusTest::RunTest(const FString&)
             return false;
         const FFixed HP = G.Army[1].HP;
         G.Step();
-        TestTrue(TEXT("No mine means no opportunistic casts or attacks"), G.Army[0].Next < 0 &&
+        TestTrue(TEXT("No mine means no opportunistic casts or attacks"), !G.Army[0].Walking &&
             G.Army[0].Bomber.BlastAt < 0 && G.Army[0].CastingUntil == 0 && G.Army[1].HP == HP);
         Place(Cell + 3, 1, ESite::Mine);
         G.Step();
         G.Step();
         TestTrue(TEXT("No bomb, swarm or mage spell on a bystander while en route"),
-            G.Army[0].Next >= 0 && G.Army[0].Bomber.BlastAt < 0 && G.Army[1].HP == HP && G.Army[0].AI.Plan.Focused);
+            G.Army[0].PathGoal == Cell + 3 && G.Army[0].Bomber.BlastAt < 0 && G.Army[1].HP == HP && G.Army[0].AI.Plan.Focused);
     }
     return true;
 }
@@ -1643,6 +1643,8 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
         {
             if (!Setup(1005, Stars))
                 return false;
+            // GM placement spreads same-cell units beyond the blast trigger.
+            G.Army[2].Feet = G.Army[0].Feet + FIntPoint(0, G.BodyRadius(G.Army[0]) + G.BodyRadius(G.Army[2]));
             if (Slot >= 0)
                 Rule(Slot);
             G.Step();
@@ -1668,16 +1670,99 @@ bool FZAIActiveSkillTest::RunTest(const FString&)
     {
         if (!Setup(1006, 1))
             return false;
+        G.Army.SetNum(1); // Keep the route clear for the final charge step.
         auto& U = G.Army[0];
-        U.Next = U.Cell + 1;
-        ++G.Tiles[U.Next].Count[0];
+        U.PathGoal = G.Castle[1];
         U.ChargeTicks = Rider.ChargeMs / BattleTime::Ms - 1;
         if (Directed)
             Rule(5);
         G.Step();
         TestTrue(TEXT("Movement alone cannot activate a directed charge"),
-                 U.Progress > 0 && Rider.Charged(U.ChargeTicks) == Directed && (U.SkillSlot == 5) == Directed);
+                 U.Walking && Rider.Charged(U.ChargeTicks) == Directed && (U.SkillSlot == 5) == Directed);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZAICopyRuleTest, "ZGame.Landscape.AI.CopyRule",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZAICopyRuleTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 Limit = FAIEditor::RuleLimit();
+    AddInfo(FString::Printf(TEXT("AI rule limit = %d"), Limit));
+
+    // Build a full chain via the editor. Only the last row can match a living unit.
+    FAIEditor Chain;
+    FAIProgram Initial;
+    Initial.Rules.Add({1, {2}, {}, {}, {}, {{4}}});
+    Chain.Load(Initial, TEXT("待命"));
+    for (int32 I = 1; I < Limit; ++I)
+        Chain.Edit(I == 1 ? EAIEdit::Add : EAIEdit::CopyRule, I-1, G.AI);
+    const int32 History = Chain.Undo.Num();
+    Chain.Edit(EAIEdit::CopyRule, 0, G.AI);
+    Chain.Edit(EAIEdit::Add, 0, G.AI);
+    if (!TestTrue(TEXT("Add and copy share the configured limit and ignore overflow"),
+        Chain.Draft.Rules.Num() == Limit && Chain.Rule == Limit-1 && Chain.Undo.Num() == History))
+        return false;
+    Chain.Edit(EAIEdit::MoveTo, (Limit-1) * FAIProgram::MaxRules, G.AI);
+    TestEqual(TEXT("Move last rule to the front"), Chain.Rule, 0);
+    if (Limit > 1) Chain.Edit(EAIEdit::Undo, 0, G.AI);
+    for (int32 I = 0; I < Limit-1; ++I)
+        Chain.Draft.Rules[I].Trigger = {3};
+    Chain.Library.Chips.Add({TEXT("unit-1001"), Chain.Name, Chain.Draft});
+    Chain.Library.Equipped.Add(1001, TEXT("unit-1001"));
+    // A library authored with a higher setting remains readable.
+    FAIProgram Longer;
+    Longer.Rules.Init(Initial.Rules[0], FAIProgram::MaxRules);
+    Chain.Library.Templates.Add({TEXT("t1"), Chain.Name, Longer});
+    FAILibrary Saved;
+    if (!TestTrue(TEXT("Reload the full plan and a longer template"), Saved.Decode(G.AI, Chain.Library.Encode(G.AI)) &&
+        Saved.Templates.Num() == 1 && Saved.Templates[0].Program.Rules.Num() == FAIProgram::MaxRules &&
+        Saved.Chips.Num() == 1 && Saved.Chips[0].Program.Rules.Num() == Limit))
+        return false;
+    Saved.Apply(G);
+    AIDuel(G, 1001, 2001, 1);
+    if (G.Army.Num() != 2) return false;
+    FUnitBrain(G, G.Army[0]).Decide();
+    TestEqual(TEXT("Battle reaches the last saved rule"), G.Army[0].AI.LastRule, Limit);
+
+    if (Limit < 5) return true; // The following fixture needs room for two copies.
+    FAIProgram Source;
+    Source.Rules.Add({1, {2}, {}, {}, {}, {{4}}});
+    Source.Rules.Add({2, {5,2}, {FAIRef::Command}, {{1,50},{FAIRef::Or},{28,0,1}}, {6,25}, {{1,0},{3}}, true, TEXT("冲锋")});
+    Source.Rules.Add({3, {2}, {}, {}, {10}, {{3}}, false});
+    FAIEditor Copies;
+    Copies.Load(Source, TEXT("冲锋"), INDEX_NONE, 1);
+    auto Edit = [&](EAIEdit Op, int32 Value = 0) { Copies.Edit(Op, Value, G.AI); };
+    const auto& Lines = Copies.Draft.Rules;
+    Edit(EAIEdit::Fold);
+    Edit(EAIEdit::CopyRule, INDEX_NONE);
+    TestTrue(TEXT("Invalid copy leaves the draft alone"), Copies.Folded && !Copies.Dirty && Copies.Undo.IsEmpty());
+    Edit(EAIEdit::CopyRule, 1);
+    if (!TestTrue(TEXT("Copy the tapped row, expand its neighbor and detach from the template"),
+        Lines.Num() == 4 && Copies.Rule == 2 && !Copies.Folded && Copies.Reveal && Copies.Dirty && Copies.TemplateIndex == INDEX_NONE))
+        return false;
+    const auto& From = Source.Rules[1];
+    TestTrue(TEXT("Copy preserves command, parameters, joins, action order and the following rule"),
+        Lines[2].Id == 3 && Lines[2].Complete && Lines[2].Trigger == From.Trigger && Lines[2].Modifier == From.Modifier &&
+        Lines[2].CommandName == From.CommandName && Lines[2].Conditions == From.Conditions && Lines[2].Target == From.Target &&
+        Lines[2].Actions == From.Actions && Lines[3].Id == 4 && Lines[3].Target == Source.Rules[2].Target);
+    Edit(EAIEdit::Join, 1);
+    TestTrue(TEXT("Editing the copy leaves the source intact"),
+        Lines[1].Conditions == From.Conditions && Lines[2].Conditions[1].Id == FAIRef::And);
+    Edit(EAIEdit::Undo);
+    Edit(EAIEdit::Undo);
+    TestTrue(TEXT("Undo copy restores selection and template"), Lines.Num() == 3 && Copies.Rule == 0 &&
+        !Copies.Dirty && Copies.TemplateIndex == 1);
+    Edit(EAIEdit::Redo);
+    Edit(EAIEdit::CopyRule, 3);
+    TestTrue(TEXT("Copying the last rule preserves missing parameters"),
+        Lines.Num() == 5 && Copies.Rule == 4 && !Lines[4].Complete && Lines[4].Target == FAIRef{10});
+    Copies.Library.Templates.Add({TEXT("t1"), Copies.Name, Copies.Draft});
+    TestTrue(TEXT("Copied rules survive save and reload"), Saved.Decode(G.AI, Copies.Library.Encode(G.AI)) &&
+        Saved.Templates.Num() == 1 && Saved.Templates[0].Program.Rules.Num() == 5 &&
+        Saved.Templates[0].Program.Rules[2].CommandName == From.CommandName && !Saved.Templates[0].Program.Rules.Last().Complete);
     return true;
 }
 
@@ -1732,6 +1817,7 @@ bool FZAIEditorTest::RunTest(const FString&)
     Drafts.Restore(false);
     TestTrue(TEXT("Undo keeps the name without selecting a replaced template"),
         Drafts.TemplateIndex == INDEX_NONE && Drafts.Name == TEXT("回防"));
+
     G.Start(G.MapFor(false), 312);
     const int32 Seed = G.Random.GetCurrentSeed();
     for (int32 I = 0; I < 11; ++I)
