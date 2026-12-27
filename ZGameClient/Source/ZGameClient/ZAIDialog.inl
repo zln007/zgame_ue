@@ -21,7 +21,7 @@ Hit(-H.Origin.X/H.Ratio,-H.Origin.Y/H.Ratio,H.Screen.X/H.Ratio,H.Screen.Y/H.Rati
 auto Dialog=[&](const FString& Caption,float X,float Y,float Width,float Height)
 {
     Board(X*Kx,Y*Kx,Width*Kx,Height*Kx);
-    if (UI.Panel!=P::Rename)
+    if (UI.Panel!=P::Rename && UI.Panel!=P::NameCommand)
         Hit(X*Kx,Y*Kx,Width*Kx,Height*Kx,A::None);
     Label(Caption,X+Width/2,Y+28,Width-106,20,Cream);
     Fill(X+12,Y+55,Width-24,1.5f,Hall::Brass);
@@ -45,6 +45,7 @@ if(UI.Help)
     else if(UI.HelpTopic>=100)
     {
         Heading=Phrase(UI.Block,UI.HelpTopic-100);
+        Heading.RemoveFromEnd(TEXT("{}"));
         Tip=Table.Rows.FindChecked(UI.HelpTopic-100).Tip;
     }
     const int Lines=FMath::Max(1,FMath::DivideAndRoundUp(Tip.Len(),29));
@@ -53,12 +54,50 @@ if(UI.Help)
     for(int I=0;I<Lines;++I) Label(Tip.Mid(I*29,29),667,Y+87+I*30,526,17,Paper);
     return;
 }
-if (UI.Panel==P::Rename)
+if (UI.Panel==P::Commands)
 {
-    Dialog(TEXT("修改 AI 名称"),436,272,462,212);
+    Dialog(TEXT("战场指令"),361,166,612,418);
+    Label(TEXT("同名指令共用开关。开启后按规则顺序优先判断，未命中则继续普通规则。"),667,252,556,15,Dim);
+    Btn(TEXT("+ 新建指令"),549,276,236,46,E::NewCommand,0,false,true);
+    constexpr int PerPage=9;
+    const int Pages=FMath::Max(1,FMath::DivideAndRoundUp(UI.CommandOptions.Num(),PerPage));
+    const int CurrentPage=FMath::Clamp(UI.Page,0,Pages-1);
+    if (UI.CommandOptions.IsEmpty())
+        Label(TEXT("还没有指令。新建后可在其他规则和兵种中使用。"),667,415,535,17,Paper);
+    for (int J=0;J<PerPage;++J)
+    {
+        const int I=CurrentPage*PerPage+J;
+        if (!UI.CommandOptions.IsValidIndex(I)) break;
+        const auto& Name=UI.CommandOptions[I];
+        const float X=388+189*(J%3), Y=342+56*(J/3);
+        Btn(Name,X,Y,128,46,E::BindCommand,I,Name==Rules[UI.Rule].CommandName);
+        Btn({},X+132,Y,48,46,E::AskDeleteCommand,I);
+        Label(TEXT("删除"),X+156,Y+23,42,14,Red);
+    }
+    if (CurrentPage>0) Btn(TEXT("上一页"),431,522,120,42,E::Page,CurrentPage-1);
+    if (Pages>1) Label(FString::Printf(TEXT("%d / %d"),CurrentPage+1,Pages),667,543,132,16,Dim);
+    if (CurrentPage+1<Pages) Btn(TEXT("下一页"),783,522,120,42,E::Page,CurrentPage+1);
+    return;
+}
+if (UI.Panel==P::DeleteCommand)
+{
+    const auto& Name=UI.CommandOptions[UI.PendingCommand];
+    Dialog(FString::Printf(TEXT("删除指令「%s」？"),*Name),355,236,624,278);
+    Label(TEXT("将同时修改当前草稿、已保存的兵种方案和自定义模板。"),667,327,570,17,Paper);
+    Label(TEXT("只删指令会将对应规则改为普通规则。"),667,367,570,16,Gold);
+    Label(TEXT("连同规则删除后，若没有剩余规则，士兵将原地待命。"),667,398,570,16,Dim);
+    Btn(TEXT("取消"),381,441,156,48,E::Dismiss,1);
+    Btn(TEXT("只删指令"),549,441,182,48,E::ConfirmDeleteCommand,0);
+    Btn(TEXT("连同规则删除"),743,441,210,48,E::ConfirmDeleteCommand,1,false,true);
+    return;
+}
+if (UI.Panel==P::Rename || UI.Panel==P::NameCommand)
+{
+    const bool NamingCommand=UI.Panel==P::NameCommand;
+    Dialog(NamingCommand?TEXT("新建战场指令"):TEXT("修改 AI 名称"),436,272,462,212);
     // The native input is centered on the same 1334 x 750 canvas.
     Btn(TEXT("取消"),468,418,189,46,E::Dismiss,1);
-    Btn(TEXT("保存"),677,418,189,46,E::SaveName,0,false,true);
+    Btn(NamingCommand?TEXT("使用指令"):TEXT("保存"),677,418,189,46,E::SaveName,0,false,true);
     return;
 }
 if (UI.Panel==P::Overwrite || UI.Panel==P::DeleteTemplate)

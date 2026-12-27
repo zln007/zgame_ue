@@ -52,6 +52,9 @@ bool FHandConfig::Load(const FString& Text, bool Archive)
     // Pre-116 recordings embed a hand table without a construction delay.
     if (Archive && !Root->HasField(TEXT("towerBuildMs"))) TowerBuildTicks = 0;
     else if (!ReadTime(TEXT("towerBuildMs"), TowerBuildTicks, 0)) return false;
+    // Pre-127 recordings embed a hand table without a camp construction delay.
+    if (Archive && !Root->HasField(TEXT("campBuildMs"))) CampBuildTicks = 0;
+    else if (!ReadTime(TEXT("campBuildMs"), CampBuildTicks, 0)) return false;
     int32 Base = 0;
     double RefundRate = 0;
     if (!Root->TryGetNumberField(TEXT("troopCapacity"), TroopCapacity) || TroopCapacity < 2 ||
@@ -602,7 +605,7 @@ FTowerStatus FBattle::TowerStatus(int32 Side, int32 Kind) const
     for (int32 I = 0; I < Tiles.Num(); ++I)
     {
         const auto& T = Tiles[I];
-        if (T.Side != Side || T.Site != ESite::Tower || T.Garrisoned() || T.HP <= 0) continue;
+        if (T.Side != Side || T.Site != ESite::Tower || T.Garrisoned() || T.Ship() || T.HP <= 0) continue;
         if (!T.TowerState.GMPlaced) ++Status.TotalCount;
         if (!Kind || Towers[T.Tower]->GetIntegerField(TEXT("kind")) != Kind) continue;
         if (!T.TowerState.GMPlaced) ++Status.KindCount;
@@ -624,26 +627,61 @@ FString FBattle::TowerLimitMessage(int32 Side, int32 Kind) const
     return FString::Printf(TEXT("该塔种额度不足，%d 秒后补充"), HandConfig.TowerQuota.SecondsUntilNext(Tick));
 }
 
+#include "ZPortal.inl"
+
 bool FBattle::CanDrop(int32 Side, int32 Token, int32 Cell, int32 CommandTick) const
 {
+    int32 Gate, Landing;
+    return ResolveDrop(Side, Token, Cell, CommandTick == INDEX_NONE ? Tick : CommandTick, Gate, Landing);
+}
+
+bool FBattle::ResolveDrop(int32 Side, int32 Token, int32 Cell, int32 At, int32& Gate, int32& Landing) const
+{
+    Gate = INDEX_NONE;
+    Landing = Cell;
     if (!HandMode || Tick < 0 || Winner != -2 || (Side != 0 && Side != 1) || !Tiles.IsValidIndex(Cell))
         return false;
     const auto& T = Tiles[Cell];
-    if (T.Terrain || T.Site != ESite::Empty || DropLocked(Cell, CommandTick == INDEX_NONE ? Tick : CommandTick)) return false;
-    // Troops and towers can reclaim home tiles. Away from home we must still control the tile.
+    if (T.Terrain || DropLocked(Cell, At)) return false;
     const bool Home = T.InitialSide == Side;
-    if (!Home && T.Side != Side) return false;
     if (const int32 Kind = HandRules::TowerKind(Token))
-        return !T.Occupied() && TowerRoot(Kind) >= 0 &&
-               (Home || (T.InitialSide == 1 - Side && HandConfig.CapturedTowerKinds.Contains(Kind))) &&
-               TowerStatus(Side, Kind).CanBuild();
+    {
+        const int32 Root = TowerRoot(Kind);
+        return Root >= 0 && T.Site == ESite::Empty &&
+               (Home || (T.InitialSide == 1 - Side && (RTS() ? TowerStats[Root].Portal() :
+                T.Side == Side && HandConfig.CapturedTowerKinds.Contains(Kind)))) &&
+               SiteClear(Cell) && TowerStatus(Side, Kind).CanBuild();
+    }
     const auto* C = Hands[Side].Find(Token);
+    if (RTS() && C && C->IsTroop() && IsPlayerCard(C->Card) && (!Home || T.Site != ESite::Empty))
+    {
+        if (T.Site != ESite::Empty)
+        {
+            if (!PortalSlots(Side, Cell)) return false;
+            Gate = Cell;
+            // Clicking the doorway requests the nearest free exit. Never place a body inside a foundation.
+            Landing = INDEX_NONE;
+            for (int32 I = 0; I < Tiles.Num(); ++I)
+                if ((Landing < 0 || Distance(Gate, I) < Distance(Gate, Landing)) && PortalLanding(Gate, I, *C, At))
+                    Landing = I;
+            return Landing >= 0;
+        }
+        // Nearest ready gate wins. Tile order breaks ties deterministically.
+        for (int32 I = 0; I < Tiles.Num(); ++I)
+            if (PortalSlots(Side, I) && Distance(I, Cell) <= TowerStats[Tiles[I].Tower].PortalRadius() &&
+                (Gate < 0 || Distance(I, Cell) < Distance(Gate, Cell))) Gate = I;
+        return Gate >= 0 && PortalLanding(Gate, Cell, *C, At);
+    }
+    if (T.Site != ESite::Empty || (!Home && (RTS() || T.Side != Side))) return false;
     // Validate the stored troop before applying the tower bonus, including a promoted or GM-issued card.
     if (C && IsArrowTower(*C) && !CanTargetTroop(HandConfig.Specials[C->Special], {INDEX_NONE, C->Card, C->Level}))
         return false;
     // A mine card already grants a build, including special rewards above the refill cap.
-    if (C && (C->IsMine() || C->IsBuilding())) return T.Side == Side && !T.Occupied();
-    return C && C->IsTroop() && IsPlayerCard(C->Card) && CanSpawn(Side, Cell, C->Card);
+    if (C && (C->IsMine() || C->IsBuilding())) return T.Side == Side && SiteClear(Cell);
+    if (!C || !C->IsTroop() || !IsPlayerCard(C->Card)) return false;
+    if (!RTS()) return CanSpawn(Side,Cell,C->Card);
+    FIntPoint Foot;
+    return FindFoot(Cell,Cards[C->Card].Spec(C->Advanced() ? EUnitForm::Advanced : EUnitForm::Base),Foot);
 }
 
 bool FBattle::RollMirror(int32 Side)
@@ -663,11 +701,12 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell, int32 CommandTick
     if (Price < 0) return TEXT("该卡牌不可用");
     if (Gold[Side] < Price) return TEXT("金币不足");
     const int32 Kind = HandRules::TowerKind(Token);
-    if (Kind && Tiles.IsValidIndex(Cell) && Tiles[Cell].Side == Side &&
+    if (Kind && !RTS() && Tiles.IsValidIndex(Cell) && Tiles[Cell].Side == Side &&
         Tiles[Cell].InitialSide == 1 - Side && !HandConfig.CapturedTowerKinds.Contains(Kind))
         return TEXT("该塔只能建在己方本土");
     const int32 AtTick = CommandTick == INDEX_NONE ? Tick : CommandTick;
-    if (!CanDrop(Side, Token, Cell, AtTick))
+    int32 Gate, Landing;
+    if (!ResolveDrop(Side, Token, Cell, AtTick, Gate, Landing))
     {
         if (Tiles.IsValidIndex(Cell) && DropLocked(Cell, AtTick)) return TEXT("封关期间无法在此出兵或建造");
         if (Kind) return TowerStatus(Side, Kind).CanBuild() ? TEXT("请选择可建塔的无人空地") : TowerLimitMessage(Side, Kind);
@@ -675,7 +714,8 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell, int32 CommandTick
         if (C && C->IsMine()) return TEXT("金矿需要己方无人空地");
         if (C && IsArrowTower(*C)) return TEXT("箭塔需要己方无人空地");
         if (C && C->IsBuilding()) return TEXT("兵营需要己方无人空地");
-        return TEXT("请选择本土或己方领地的空位");
+        if (RTS()) return TEXT("请选己方空地或可用传送门范围内的空位");
+        return TEXT("请选择己方半场的空位");
     }
     Gold[Side] -= Price;
     auto& Hand = Hands[Side];
@@ -706,32 +746,35 @@ FString FBattle::PlayCard(int32 Side, int32 Token, int32 Cell, int32 CommandTick
             Place(Side, At, Slot.Card, INDEX_NONE, Slot.Advanced() ? EUnitForm::Advanced : EUnitForm::Base,
                   FMath::Min(4, Slot.Level));
     };
-    Deploy(Cell);
-    // Only the original hand deployment can carry a soul. Mirror, camp and revived soldiers start false.
-    if (Index >= 0 && Hand.Slots[Index].IsTroop() && HasSet(Side, Equipment::SoulFerry))
-        Army.Last().Gear.Direct = true;
-    // Only the original tower was paid for. A mirror starts at zero until upgraded.
-    if (Kind) Tiles[Cell].TowerState.SpentGold = Price;
     if (Index >= 0 && Hand.Slots[Index].IsTroop())
     {
-        if (Hand.FreeTroop(Tick)) --Hand.FreeCount;
-        for (auto& R : RuleEffects)
-            if (R.Side == Side && R.PendingNote())
-            {
-                R.First = Hand.Slots[Index].Level;
-                R.End = AtTick + R.Value;
-            }
+        DeployHandTroop(Side, Hand.Slots[Index], Landing, AtTick);
+        if (Gate >= 0)
+        {
+            PortalArrival(*this, Gate, Landing, 3080);
+            SpendPortal(Gate, 1);
+        }
     }
+    else Deploy(Cell);
+    if (Kind) Tiles[Cell].TowerState.SpentGold = Price;
     // Recheck capacity, reservations and tower quotas after the first deployment, before consuming the token.
     // The spent card is still in the stack here, so it reserves the extra mine's slot.
     const bool Mine = !Kind && Index == INDEX_NONE;
     if (RollMirror(Side) && (!Mine || BuiltMines(Side) + Hand.Mines() <= HandConfig.MineQuota.Limit))
     {
-        auto Legal = [&](int32 At) { return CanDrop(Side, Token, At, AtTick); };
-        const int32* Extra = Legal(Cell) ? &Cell : Tiles[Cell].Adjacent.FindByPredicate(Legal);
-        if (Extra)
+        int32 MirrorGate, MirrorLanding;
+        auto Legal = [&](int32 At)
         {
-            Deploy(*Extra);
+            return ResolveDrop(Side, Token, At, AtTick, MirrorGate, MirrorLanding) && MirrorGate == Gate;
+        };
+        if (Legal(Landing) || Tiles[Landing].Adjacent.ContainsByPredicate(Legal))
+        {
+            Deploy(MirrorLanding);
+            if (Gate >= 0)
+            {
+                PortalArrival(*this, Gate, MirrorLanding, 3080);
+                SpendPortal(Gate, 1);
+            }
             Hand.MirroredAt = Tick;
         }
     }
@@ -799,7 +842,7 @@ FString FBattle::MergeCards(int32 Side, int32 From, int32 To)
     }
     if (Source.IsBuilding() && Target.IsBuilding()) return TEXT("两张建筑卡不能合成");
     if (!Source.CanMerge(Target)) return TEXT("仅相同兵种的未突破手牌可合成");
-    const int32 Sum = FHandConfig::MergeSum(Source.Level, Target.Level);
+    const int32 Sum = HandConfig.MergeSum(Source.Level, Target.Level, LegacyMergeOverflow());
     const int32 Refund = HandConfig.MergeRefund(Sum);
     const int32 Kit = Source.IsBuilding() ? Source.Special : Target.Special;
     Target = {Hand.NextToken++, Target.Card, HandConfig.MergeLevel(Sum), Tick, true, Kit, CreditGold(Side, Refund)};

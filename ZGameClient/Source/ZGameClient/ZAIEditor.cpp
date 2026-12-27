@@ -66,6 +66,28 @@ void FAIEditor::ForgetTemplate(int32 Index, bool Removed)
             Update(State.TemplateIndex);
 }
 
+void FAIEditor::ForgetCommand(const FString& Command, bool DeleteRules)
+{
+    // The library has already been saved. Undoing an unrelated draft edit must not revive a deleted name.
+    for (auto* History : {&Undo, &Redo})
+        for (auto& State : *History)
+            if (State.Program.RemoveCommand(Command, DeleteRules))
+            {
+                State.Rule = FMath::Min(State.Rule, State.Program.Rules.Num() - 1);
+                State.Dirty |= State.Chip < 0;
+            }
+    if (Draft.RemoveCommand(Command, DeleteRules))
+    {
+        Rule = FMath::Min(Rule, Draft.Rules.Num() - 1);
+        Dirty |= Chip < 0;
+        Reveal = true;
+    }
+    CommandOptions.Remove(Command);
+    PendingCommand = INDEX_NONE;
+    Panel = EAIPanel::Commands;
+    Page = 0;
+}
+
 FAIEditState FAIEditor::Snapshot() const
 {
     return {Draft, Rule, Chip, TemplateIndex, Dirty, Name};
@@ -203,10 +225,27 @@ void FAIEditor::Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog)
         if (Kind != Block)
             Choose(Kind, Code % 16);
         Socket = Code % 16;
-        if (Op == E::Pick) { Param = Value / 128; Page = 0; Panel = EAIPanel::Params; return; }
-        Op = E::Clear;
+        if (Op == E::ClearSlot)
+            Op = E::Clear;
+        else if (Kind == B::Modifier && R.Modifier.Id == FAIRef::Command)
+        {
+            Op = E::Install;
+            Value = FAIRef::Command;
+        }
+        else { Param = Value / 128; Page = 0; Panel = EAIPanel::Params; return; }
     }
     auto* Ref = Selected();
+    if (Op == E::Install && Block == B::Modifier && Value == FAIRef::Command)
+    {
+        // Keep names on the rules themselves. Cancelling the picker preserves the previous modifier.
+        CommandOptions.Reset();
+        Draft.AppendCommands(CommandOptions);
+        for (const auto& Entry : Library.Chips) Entry.Program.AppendCommands(CommandOptions);
+        for (const auto& Entry : Library.Templates) Entry.Program.AppendCommands(CommandOptions);
+        Panel = EAIPanel::Commands;
+        Page = 0;
+        return;
+    }
     if (Op == E::Param && Ref)
     {
         Param = Value;
@@ -216,7 +255,17 @@ void FAIEditor::Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog)
     }
     FAIEditState Before = Snapshot();
     const bool WasFolded = Folded;
-    if (Op == E::Install && Block == B::Condition && FAIRef{Value}.Join())
+    if (Op == E::BindCommand)
+    {
+        if (Block != B::Modifier || !CommandOptions.IsValidIndex(Value) ||
+            !FAIRule::ValidCommandName(CommandOptions[Value]))
+            return;
+        R.Modifier = {FAIRef::Command};
+        R.CommandName = CommandOptions[Value];
+        Panel = EAIPanel::Blocks;
+        Page = 0;
+    }
+    else if (Op == E::Install && Block == B::Condition && FAIRef{Value}.Join())
     {
         if (R.Conditions.Num() < 3)
             return;
@@ -320,8 +369,10 @@ void FAIEditor::Edit(EAIEdit Op, int32 Value, const FAICatalog& Catalog)
         Panel = EAIPanel::Blocks;
         Reveal = true;
     }
+    if ((Op == E::Install || Op == E::Clear) && Block == B::Modifier)
+        R.CommandName.Reset();
     Remember(MoveTemp(Before));
-    if (Op == E::Add || Op == E::Install)
+    if (Op == E::Add || Op == E::Install || Op == E::BindCommand)
         Folded = false;
     Reveal |= WasFolded != Folded;
     Highlight = Op == E::Add;
@@ -546,12 +597,23 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
     }
     if (!UI.Open)
         return;
-    if (UI.Panel == P::Rename)
+    if (UI.Panel == P::Rename || UI.Panel == P::NameCommand)
     {
+        const bool NamingCommand = UI.Panel == P::NameCommand;
         if (Op == E::SaveName && AINameInput)
         {
             const FString Value = AINameInput->GetText().ToString().TrimStartAndEnd();
-            if (Value != UI.Name)
+            if (NamingCommand)
+            {
+                if (!FAIRule::ValidCommandName(Value))
+                {
+                    Message(TEXT("请输入 1 到 8 个字的指令名"));
+                    FSlateApplication::Get().SetKeyboardFocus(AINameInput);
+                    return;
+                }
+                UI.Edit(E::BindCommand, UI.CommandOptions.AddUnique(Value), Game.AI);
+            }
+            else if (Value != UI.Name)
             {
                 if (Value.IsEmpty() || Value.Len() > 12)
                 {
@@ -567,7 +629,7 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
         }
         CloseAINameInput();
         NoticeTime = 0;
-        UI.Panel = P::Blocks;
+        UI.Panel = NamingCommand && Op != E::SaveName ? P::Commands : P::Blocks;
         return;
     }
     if (Op == E::ConfirmBack)
@@ -579,6 +641,12 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
     {
         if (UI.Help)
             UI.Help = false;
+        else if (UI.Panel == P::DeleteCommand)
+        {
+            UI.Panel = P::Commands;
+            UI.PendingCommand = INDEX_NONE;
+            return;
+        }
         else if (UI.Panel == P::Overwrite || UI.Panel == P::DeleteTemplate)
         {
             UI.Panel = UI.Panel == P::Overwrite ? P::Save : P::Library;
@@ -599,13 +667,37 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
         UI.Page = 0;
         return;
     }
-    if (Op == E::Rename)
+    if (Op == E::AskDeleteCommand && UI.Panel == P::Commands && UI.CommandOptions.IsValidIndex(Index))
+    {
+        UI.PendingCommand = Index;
+        UI.Panel = P::DeleteCommand;
+        return;
+    }
+    if (Op == E::ConfirmDeleteCommand && UI.Panel == P::DeleteCommand && UI.CommandOptions.IsValidIndex(UI.PendingCommand))
+    {
+        const FString Name = UI.CommandOptions[UI.PendingCommand];
+        const bool DeleteRules = Index == 1;
+        FAILibrary Copy = Lib;
+        bool Changed = false;
+        for (auto* Entries : {&Copy.Chips, &Copy.Templates})
+            for (auto& Entry : *Entries)
+                Changed |= Entry.Program.RemoveCommand(Name, DeleteRules);
+        if (Changed)
+        {
+            if (!SaveAI(MoveTemp(Copy))) return;
+            Lib.Apply(Game);
+        }
+        UI.ForgetCommand(Name, DeleteRules);
+        return;
+    }
+    if (Op == E::Rename || (Op == E::NewCommand && UI.Panel == P::Commands))
     {
         auto* Viewport = GetWorld()->GetGameViewport();
         if (!Viewport)
             return;
         NoticeTime = 0;
-        UI.Panel = P::Rename;
+        const bool NamingCommand = Op == E::NewCommand;
+        UI.Panel = NamingCommand ? P::NameCommand : P::Rename;
         // Only the text field takes Slate input. The HUD owns Save and swallows outside clicks.
         AINameOverlay = SNew(SScaleBox).Stretch(EStretch::ScaleToFit).Visibility(EVisibility::SelfHitTestInvisible)
         [
@@ -615,8 +707,8 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
                 SNew(SBox).WidthOverride(398).HeightOverride(46)
                 [
                     SAssignNew(AINameInput, SEditableTextBox)
-                    .Text(FText::FromString(UI.Name))
-                    .HintText(FText::FromString(TEXT("最多 12 个字")))
+                    .Text(NamingCommand ? FText::GetEmpty() : FText::FromString(UI.Name))
+                    .HintText(FText::FromString(NamingCommand ? TEXT("例如 冲锋、集结，最多 8 个字") : TEXT("最多 12 个字")))
                     .Style(&AIRuleInputStyle())
                     .SelectAllTextWhenFocused(true)
                     .ClearKeyboardFocusOnCommit(false)
@@ -668,7 +760,9 @@ void AZBattleHUD::EditAI(ZGame::EAIEdit Op, int32 Index)
     }
     if (UI.Sandbox)
     {
-        if (Op == E::Pause)
+        if (Op == E::ToggleCommand)
+            UI.Sandbox->ToggleCommand(0, Index);
+        else if (Op == E::Pause)
             UI.Paused = !UI.Paused;
         else if (Op == E::Next)
         {

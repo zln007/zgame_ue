@@ -50,7 +50,7 @@ bool FBattle::TryBlizzard(FSoldier& U, int32 TargetCell)
     U.BlizzardReady = StartCooldown(U, S.Slot, Cooldown);
     U.PlaySkill(S.Slot, Tick);
     const int32 Release = Tick + S.ReleaseTicks;
-    Blizzards.Add(FBlizzard{U.Serial, TargetCell, Release, Release + BattleTime::Hz * S.Waves});
+    Blizzards.Add(FBlizzard{U.Serial, TargetCell, Release, Release + BattleTime::Hz * S.Waves, INDEX_NONE, AttackKind(U)});
     return true;
 }
 
@@ -63,7 +63,7 @@ void FBattle::TickBlizzards()
         if (B.Stopped != INDEX_NONE)
             continue;
         auto* U = Army.FindByPredicate([&](const FSoldier& C) { return C.Serial == B.Source; });
-        if (U && U->HP > 0 && !U->Frost.Frozen(Tick))
+        if (U && U->HP > 0 && !U->Frost.Disabled(Tick))
         {
             const auto& S = Cards[U->Card].Spec(U->Form).Blizzard;
             const int32 Age = Tick - B.Release;
@@ -71,12 +71,14 @@ void FBattle::TickBlizzards()
                 AddMageMark(*U);
             if (Age > 0)
             {
+                const EDamageKind Kind = TypedSkillDamage() ? B.Kind : EDamageKind::NonPhysical;
+                const FFixed DefenseScale = TypedSkillDamage() ? DefenseScaleFor(Kind) : FFixed(0);
+                const FFixed Radius = SkillRadius(TEXT("3035"));
                 if (Age % BattleTime::Hz == 0 && Cards[U->Card].Spec(U->Form).CanDamageBuildings(S.Slot))
                 {
-                    const FMageSource Owner{U->Serial, U->Side, U->Card, U->Cell, U->Form};
-                    StrikeSkillBuilding(Owner, S.Slot, B.Cell, S.Damage, EDamageKind::NonPhysical);
-                    for (int32 N : Tiles[B.Cell].Adjacent)
-                        StrikeSkillBuilding(Owner, S.Slot, N, S.Damage, EDamageKind::NonPhysical);
+                    const FMageSource Owner{U->Serial, U->Side, U->Card, U->Cell, U->Form, Kind};
+                    VisitSkillCells(B.Cell, Radius.Ceil(), [&](int32 N)
+                        { StrikeSkillBuilding(Owner, S.Slot, N, S.Damage, Kind); });
                 }
                 const int32 Earlier = BattleTime::FromSeconds(Passive(U->Side, Equipment::EEffect::FrostMoon));
                 // Only Frost Moon measures continuous exposure in ticks. Preserve the ordinary wave counter.
@@ -87,7 +89,9 @@ void FBattle::TickBlizzards()
                     auto& T = Army[I];
                     if (T.Side == U->Side || T.HP <= 0)
                         continue;
-                    if (T.Invincible(Tick) || Distance(B.Cell, T.Cell) > 1)
+                    const bool Inside = RevisedSkillAreas() ? Distance(T.Cell, B.Cell) <= Radius : InArea(T, B.Cell, Radius);
+                    if (T.Invincible(Tick) || !Inside ||
+                        (TypedSkillDamage() && Kind == EDamageKind::Physical && Cards[T.Card].Spec(T.Form).Ghost.ImmunePhysical))
                     {
                         B.Hits.Remove(T.Serial);
                         continue;
@@ -96,7 +100,7 @@ void FBattle::TickBlizzards()
                     if (Age % BattleTime::Hz == 0)
                     {
                         const FFixed Before = T.HP;
-                        Strike(I, S.Damage, 0, U);
+                        Strike(I, S.Damage, DefenseScale, U, false, -1, false, nullptr, EMageHit::None, Kind);
                         if (T.HP <= 0) continue;
                         Ice.ChillMove = Ice.Chilled(Tick) ? FMath::Min(Ice.ChillMove, S.MoveMul) : S.MoveMul;
                         Ice.ChillAttack = Ice.Chilled(Tick) ? FMath::Min(Ice.ChillAttack, S.AttackMul) : S.AttackMul;

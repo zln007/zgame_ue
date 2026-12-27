@@ -10,7 +10,7 @@ const {runDensity} = require('./run_sampling.cjs');
 const project = path.resolve(__dirname,'..'), content = path.join(project,'Content/B');
 const input = path.resolve(project,'../../../SrcTexture/character2/炽天使');
 const dest = path.join(input,'animation_source_registered');
-const unit = 'angel_v2', folder = path.join(content,'battleunits',unit);
+const unit = 'angel_v2', folder = path.join(project,'ArtSource/battleunits',unit);
 const ffmpeg = process.env.FFMPEG || execFileSync('python3',['-c','import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'],{encoding:'utf8'}).trim();
 const sha = data=>createHash('sha256').update(data).digest('hex');
 const json = p=>JSON.parse(fs.readFileSync(p));
@@ -33,9 +33,10 @@ const front={pivot:[657,680],pixelsPerUnit:12.5};
 const ready={source:'seraph_ready_v1_source.png',pivot:[734,1060],pixelsPerUnit:19.4,
   width:1402,height:1122,padding:0};
 const takes={
-  idle:{...front,window:[0,96],poses:[
-    [0,664,472,664,679],[16,664,480,664,687],[32,664,478,664,685],
-    [48,663,471,663,678],[64,663,479,663,686],[80,664,479,663,685]]},
+  idle:{...front,window:[0,96],ms:[87,88,87,88,87,88,87,88,87,87,87,87],poses:[
+    [0,664,472,664,679],[8,664,476,664,683],[16,664,480,664,687],[24,664,479,664,686],
+    [32,664,478,664,685],[40,664,475,664,682],[48,663,471,663,678],[56,663,475,663,682],
+    [64,663,479,663,686],[72,664,479,663,686],[80,664,479,663,685],[88,664,476,664,682]]},
   // Both takes have a ~195 px halo. Share the body scale even with the wings folded.
   // Frame 79 bridges the fast upstroke. Skip the repeated downbeat at 88–89.
   // Allow room for the raised wing tips in the fallback crop only.
@@ -222,8 +223,15 @@ async function main(){
     const clip=action===skill?spells.clip:manifest.actions[action];
     const shift=spec.windowShift||0, origin=[-30,-14-shift];
     const {poses,flip=false}=spec, hdSide=action==='run'?size*runDensity:Math.round(size*2.5);
-    assert.equal(clip.frameCount,poses.length);
-    assert.deepEqual(clip.durationMs,action===skill?form.skillClips.find(c=>c.action===action).durationMs:form.clips[action]);
+    if(spec.ms){
+      clip.frameCount=poses.length;
+      clip.frames=poses.map((_,i)=>(i+1)+'.png');
+      clip.durationMs=spec.ms;
+      form.clips[action]=spec.ms;
+    }else{
+      assert.equal(clip.frameCount,poses.length);
+      assert.deepEqual(clip.durationMs,action===skill?form.skillClips.find(c=>c.action===action).durationMs:form.clips[action]);
+    }
     const movie=decode(action,poses);
     const track={source:movie.source,sha256:movie.sha256,sourceSize:[W,H],sourceFps:24.15,
       sourceFrameCount:movie.pts.length,loop:clip.loop,window0:spec.window,flipped:flip,pivot:spec.pivot,
@@ -274,7 +282,8 @@ async function main(){
     fs.writeFileSync(file,bytes);
   }
   // Same layout measurement as Tools/export.cjs, only for this form.
-  [form.idleLayout]=JSON.parse(execFileSync('python3',[path.join(__dirname,'idle_layout.py')],
+  const python = process.env.ZGAME_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  [form.idleLayout]=JSON.parse(execFileSync(python,[path.join(__dirname,'idle_layout.py')],
     {input:JSON.stringify([[unit,form.clips.idle.length]])}));
   save(landscape,config);
   if(pending.has(landscape))fs.writeFileSync(landscape,pending.get(landscape));

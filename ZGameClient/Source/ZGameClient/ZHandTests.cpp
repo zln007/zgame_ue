@@ -170,9 +170,9 @@ bool FZCastleTraitsTest::RunTest(const FString&)
         G.Step();
         const auto& T = G.Tiles[Cell];
         TestTrue(TEXT("Free nearby camp snapshots the owner's unlocked tier at the boundary"),
-            T.CastleCamp() && T.TemporaryCamp() && T.BuiltTick == Period && G.Distance(Cell, G.Castle[0]) == 1 &&
+            T.CastleCamp() && T.TemporaryCamp() && !G.CampBuilding(T) && T.BuiltTick == Period && G.Distance(Cell, G.Castle[0]) == 1 &&
             T.Card == Skeleton && T.CampForm() == Form && T.CampStars == Card.Stars && T.HP == Card.BuildingHP &&
-            T.CampEnd(Spec) == Period + Spec.CampDuration && G.Army.IsEmpty() &&
+            G.CampEnd(T, Spec) == Period + Spec.CampDuration && G.Army.IsEmpty() &&
             H.Count() == G.HandConfig.TroopCapacity && Token == H.NextToken && Seed == H.Random.GetCurrentSeed() &&
             G.Gold[0] == G.Tiles[G.Castle[0]].Income && !G.CanMoveSite(0, Cell, INDEX_NONE) && !G.Upgrade(0, Cell).IsEmpty());
         for (int32 Age = 1; Age <= Spec.CampDuration; ++Age)
@@ -311,6 +311,17 @@ bool FZRankRoundsTest::RunTest(const FString&)
         for (int32 I = 0; I < 4; ++I)
             TestTrue(TEXT("Displayed percentages match observed draws"), FMath::Abs(Hits[I] / 200.f - Odds.Percent(I)) < 1.f);
     }
+    Rules.Rarity[LegendaryRank - 1] = Rules.Rarity[EpicRank - 1] = 100;
+    for (int32 Side : {0, 1})
+    {
+        auto& Hand = G.Hands[Side];
+        Hand = {};
+        for (int32 I = 0; I < Rules.TroopCapacity; ++I)
+        {
+            G.DrawTroop(Side);
+            TestEqual(TEXT("Deck limits do not cap repeated epic or legendary draws"), Hand.Slots[I].Card, Side ? 6 : 4);
+        }
+    }
     return true;
 }
 
@@ -365,7 +376,7 @@ bool FZHandTest::RunTest(const FString&)
         {
             H.Slots[0] = {1, Id, A};
             H.Slots[1] = {2, Id, B};
-            const int32 Sum = A && B ? A + B : FMath::Max(A, B) + 1;
+            const int32 Sum = G.HandConfig.MergeSum(A, B);
             const int32 Before = G.Gold[0];
             const int32 Refund = FMath::Max(0, Sum - G.HandConfig.MergeThreshold) * Rate;
             TestTrue(TEXT("Sum stars, refund only excess stars, consume exactly one slot"),
@@ -468,6 +479,7 @@ bool FZMergeRefundTest::RunTest(const FString&)
     if (!G.Load(false)) return false;
     G.Start(G.MapFor(false), 715, true);
     G.Tick = 0;
+    const FHandConfig DefaultConfig = G.HandConfig;
     G.HandConfig.MergeThreshold = 4;
     G.HandConfig.OverflowGoldPerStar = 7;
     auto& Hand = G.Hands[1];
@@ -486,6 +498,58 @@ bool FZMergeRefundTest::RunTest(const FString&)
     TestTrue(TEXT("Zero rate disables refunds without blocking breakthrough"),
         G.MergeCards(1, Hand.Slots[0].Token, Hand.Slots[2].Token).IsEmpty() &&
         Hand.Slots[2].Advanced() && Hand.Slots[2].RefundGold == 0 && G.Gold[1] == 7);
+
+    // Default threshold (5) and refund rate (5): merging with a 4-star card treats every companion star as overflow.
+    G.HandConfig = DefaultConfig;
+    G.Start(G.MapFor(false), 715, true);
+    G.Tick = 0;
+    auto& DefaultHand = G.Hands[0];
+    const struct FCase { int32 A, B, Level, Refund; } Cases[] = {
+        {1, 1, 2, 0},
+        {2, 2, 4, 0},
+        {3, 2, HandRules::Breakthrough, 0},
+        {3, 3, HandRules::Breakthrough, 5},
+        {4, 0, HandRules::Breakthrough, 0},
+        {0, 4, HandRules::Breakthrough, 0},
+        {4, 1, HandRules::Breakthrough, 5},
+        {1, 4, HandRules::Breakthrough, 5},
+        {4, 2, HandRules::Breakthrough, 10},
+        {4, 3, HandRules::Breakthrough, 15},
+        {4, 4, HandRules::Breakthrough, 20},
+    };
+    for (const auto& Case : Cases)
+    {
+        G.Gold[0] = 0;
+        const int32 First = DefaultHand.NextToken++, Second = DefaultHand.NextToken++;
+        DefaultHand.Slots[0] = {First, Id, Case.A};
+        DefaultHand.Slots[1] = {Second, Id, Case.B};
+        TestTrue(FString::Printf(TEXT("Default merge %d+%d gives level %d and %d gold"),
+                                 Case.A, Case.B, Case.Level, Case.Refund),
+            G.MergeCards(0, First, Second).IsEmpty() &&
+            DefaultHand.Slots[1].Level == Case.Level &&
+            DefaultHand.Slots[1].RefundGold == Case.Refund &&
+            G.Gold[0] == Case.Refund);
+    }
+
+    // Legacy Hand128 replays preserve the pre-fix overflow sums.
+    G.ReplayRules = EReplayRules::Hand128;
+    const FCase LegacyCases[] = {
+        {4, 1, HandRules::Breakthrough, 0},
+        {4, 4, HandRules::Breakthrough, 15},
+    };
+    for (const auto& Case : LegacyCases)
+    {
+        G.Gold[0] = 0;
+        const int32 First = DefaultHand.NextToken++, Second = DefaultHand.NextToken++;
+        DefaultHand.Slots[0] = {First, Id, Case.A};
+        DefaultHand.Slots[1] = {Second, Id, Case.B};
+        TestTrue(FString::Printf(TEXT("Legacy Hand128 merge %d+%d gives level %d and %d gold"),
+                                 Case.A, Case.B, Case.Level, Case.Refund),
+            G.MergeCards(0, First, Second).IsEmpty() &&
+            DefaultHand.Slots[1].Level == Case.Level &&
+            DefaultHand.Slots[1].RefundGold == Case.Refund &&
+            G.Gold[0] == Case.Refund);
+    }
     return true;
 }
 
@@ -855,8 +919,10 @@ bool FZSpecialHandTest::RunTest(const FString&)
     if (!Prepare(4)) return false;
     G.Deck[0][4] = G.Deck[1][2];
     G.Deck[0][5] = G.Deck[1][3];
+    auto LegacyDeck = Deck;
+    LegacyDeck.Append({8, 9});
     TestTrue(TEXT("No purple in deck discards without borrowing an off-deck unit"),
-        !G.ValidDeck(Deck) && G.ValidDeck(Deck, EReplayRules::Hand117Building57) &&
+        !G.ValidDeck(Deck) && G.ValidDeck(LegacyDeck, EReplayRules::Hand117Building57) &&
         !G.UseSpecial(0, 1).IsEmpty() && !H.Find(1) && H.Count() == 3 && !H.LastSpecial.Hits);
     TestEqual(TEXT("Enemy RNG unaffected"), G.Hands[1].Random.GetCurrentSeed(), RedSeed);
     if (!Prepare(1)) return false;
@@ -1304,8 +1370,16 @@ bool FZCampCardTest::RunTest(const FString&)
         G.Cards[Unit].Speed = G.Cards[Unit].AdvancedSpec.Speed = 0;
         const auto& Spec = G.Cards[Unit].Spec(Site.CampForm());
         const int32 Interval = Spec.SpawnTicks();
+        const int32 Build = G.CampBuildDuration(Site);
         const int32 Duration = (Side ? 14 : 17) * BattleTime::Hz;
         TestEqual(TEXT("Zombie and zombie king use separate lifetimes"), Spec.CampDuration, Duration);
+        for (int32 Frame = 1; Frame <= Build; ++Frame)
+        {
+            G.Step();
+            if (!TestTrue(TEXT("No spawns before camp construction completes"),
+                G.Army.IsEmpty() && Site.TemporaryCamp() && G.CampBuilding(Site) == (Frame < Build)))
+                return false;
+        }
         for (int32 Frame = 1; Frame <= Duration + Interval; ++Frame)
         {
             G.Step();
@@ -1333,7 +1407,7 @@ bool FZCampCardTest::RunTest(const FString&)
                 H.Slots[0] = {1, Unit, Camp, 0, false, Kit};
                 H.Slots[1] = {2, Unit, Troop};
                 const int32 Token = H.NextToken;
-                const int32 Sum = Camp && Troop ? Camp + Troop : Camp + Troop + 1;
+                const int32 Sum = G.HandConfig.MergeSum(Camp, Troop);
                 const int32 Before = G.Gold[0];
                 const int32 Refund = FMath::Max(0, Sum - G.HandConfig.MergeThreshold) * G.HandConfig.OverflowGoldPerStar;
                 const auto& Result = H.Slots[To];
@@ -1366,6 +1440,9 @@ bool FZCampCardTest::RunTest(const FString&)
     H.Slots[2] = {H.NextToken++, Unit, 0};
     TestTrue(TEXT("An advanced camp is final"), !G.MergeCards(0, 10, 9).IsEmpty() && H.Find(10));
     if (!G.PlayCard(0, 9, At).IsEmpty()) return false;
+    const int32 AdvBuild = G.CampBuildDuration(G.Tiles[At]);
+    for (int32 I = 0; I < AdvBuild; ++I) G.Step();
+    TestTrue(TEXT("No spawn during breakthrough camp construction"), !G.CampBuilding(G.Tiles[At]) && G.Army.IsEmpty());
     for (int32 I = 0; I < 5; ++I) G.Step();
     TestTrue(TEXT("Breaking through before deployment replaces the base interval"), G.Army.IsEmpty());
     G.Step();
@@ -1382,6 +1459,8 @@ bool FZCampCardTest::RunTest(const FString&)
     G.Cards[H.Slots[1].Card].Spawn = .25f;
     G.Cards[H.Slots[1].Card].CampDuration = 12;
     if (!G.MergeCards(0, 1, 2).IsEmpty() || !G.PlayCard(0, 4, At).IsEmpty()) return false;
+    const int32 BlockedBuild = G.CampBuildDuration(G.Tiles[At]);
+    for (int32 I = 0; I < BlockedBuild; ++I) G.Step();
     for (int32 N : G.Tiles[At].Adjacent)
         if (G.Tiles[N].Site == ESite::Empty) G.Tiles[N].Terrain = 102;
     for (int32 I = 0; I < 5; ++I) G.Step();
@@ -1511,7 +1590,14 @@ bool FZCampNeutralTest::RunTest(const FString&)
             G.PlayCard(Side, 3, Cell).IsEmpty() && !H.Find(3) && T.TemporaryCamp() && T.Side == Side &&
             T.Card == Unit && T.Level == 2 && T.HP > 0 && !G.IsPlayerCard(Unit))) return false;
         const auto& Spec = G.Cards[Unit].AdvancedSpec;
+        const int32 Build = G.CampBuildDuration(T);
         const int32 Interval = Spec.SpawnTicks(), Life = Rule.Params[1] * BattleTime::Hz;
+        for (int32 I = 1; I <= Build; ++I)
+        {
+            G.Step();
+            if (!TestTrue(TEXT("Neutral camp waits for construction before summoning"),
+                G.Army.IsEmpty() && T.TemporaryCamp() && G.CampBuilding(T) == (I < Build))) return false;
+        }
         for (int32 I = 1; I <= 2 * Interval + Life; ++I)
         {
             G.Step();
@@ -1522,7 +1608,7 @@ bool FZCampNeutralTest::RunTest(const FString&)
                 auto& U = G.Army.Last();
                 TestTrue(TEXT("Summon keeps its own slots, form, traits and lifetime"),
                     U.Side == NeutralSide && U.Card == Unit && U.HandStars == 4 && U.VoidBody &&
-                    U.Form == EUnitForm::Advanced && U.Home == Cell && U.ExpiresAt == I + Life &&
+                    U.Form == EUnitForm::Advanced && U.Home == Cell && U.ExpiresAt == Build + I + Life &&
                     G.Tiles[U.Cell].Count[NeutralSide] > 0 && T.HP == T.MaxHP);
             }
             if (I == Spec.CampDuration)
@@ -1593,17 +1679,17 @@ bool FZCampCardReplayTest::RunTest(const FString&)
         !Record.Step(Live) || !Hand.Slots[0].IsBuilding() ||
         !Record.Submit(Live, 0, {EMatchOp::MergeCards, Hand.Slots[1].Token, Hand.Slots[0].Token}) ||
         !Record.Step(Live) || !Hand.Slots[0].IsBuilding() || !Hand.Slots[0].Advanced() ||
-        Hand.Slots[0].RefundGold != Live.HandConfig.MergeRefund(8) ||
+        Hand.Slots[0].RefundGold != Live.HandConfig.MergeRefund(Live.HandConfig.MergeSum(4, 4)) ||
         !Record.Submit(Live, 0, {EMatchOp::PlayCard, Hand.Slots[0].Token, At}) || !Record.Step(Live)) return false;
     const auto& Camp = Live.Tiles[At];
     if (!TestTrue(TEXT("Recorded placement built an advanced timed camp"),
         Camp.TemporaryCamp() && Camp.Level == 2)) return false;
     const auto& Spec = Live.Cards[Camp.Card].AdvancedSpec;
-    while (Live.Tick < Camp.BuiltTick + Spec.CampDuration - 1)
+    while (Live.Tick < Live.CampEnd(Camp, Spec) - 1)
         if (!Record.Step(Live)) return false;
     if (!Record.Submit(Live, 0, {EMatchOp::UseSpecial, Refresh, 0}) || !Record.Step(Live)) return false;
     TestTrue(TEXT("Refresh on the original last tick precedes expiry"),
-        Camp.TemporaryCamp() && !Hand.Find(Refresh) && Camp.CampEnd(Spec) == Live.Tick + Spec.CampDuration);
+        Camp.TemporaryCamp() && !Hand.Find(Refresh) && Live.CampEnd(Camp, Spec) == Live.Tick + Spec.CampDuration);
     while (Live.Winner == -2)
         if (!Record.Step(Live)) return false;
     if (!Replay.Replay(View, MoveTemp(Record.Tape))) return false;
@@ -1621,7 +1707,7 @@ bool FZHandHomeTest::RunTest(const FString&)
     const int32 Tower = HandRules::TowerToken(1);
     for (int32 Side : {0, 1})
     {
-        G.Start(G.MapFor(false), 715, true);
+        G.Start(G.MapFor(false), 715, true, EReplayRules::Hand131Building68);
         G.RedAuto = false;
         G.Tick = 0;
         G.Gold[Side] = 1000;
@@ -1813,19 +1899,26 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZEquipmentTest, "ZGame.Landscape.Hand.Equipmen
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZEquipmentTest::RunTest(const FString&)
 {
+    using E = Equipment::EEffect;
     FBattle G;
     if (!G.Load(false)) return false;
-    const auto& Death = G.EquipmentText[int32(Equipment::EEffect::DeathBook)];
-    TestTrue(TEXT("Zombie forms share one binding"), Death.BoundUnitIds == TArray<int32>{2002} &&
-             Death.ExclusiveLabel == TEXT("丧尸、尸王专属"));
-    for (const auto Id : {Equipment::EEffect::CourageSword, Equipment::EEffect::CourageBow, Equipment::EEffect::CourageSpear})
+    for (const auto Id : {E::DeathBook, E::Crown, E::Cloak, E::Ring})
+    {
+        const auto& Piece = G.EquipmentText[int32(Id)];
+        TestTrue(FString::Printf(TEXT("%s has no exclusive label"), *Piece.Name),
+                 Piece.BoundUnitIds.IsEmpty() && Piece.ExclusiveLabel.IsEmpty());
+    }
+    const auto& Seal = G.EquipmentText[int32(E::WaxSeal)];
+    TestTrue(TEXT("Both ghost forms share one binding"), Seal.BoundUnitIds == TArray<int32>{2003} &&
+             Seal.ExclusiveLabel == TEXT("鬼魂、怨灵专属"));
+    for (const auto Id : {E::CourageSword, E::CourageBow, E::CourageSpear})
     {
         const auto& Courage = G.EquipmentText[int32(Id)];
         TestTrue(TEXT("Every courage piece shows the three bound troops in sheet order"),
                  Courage.BoundUnitIds == TArray<int32>{1001, 1003, 1002} &&
                  Courage.ExclusiveLabel == TEXT("步兵、弓兵、枪兵专属"));
     }
-    const auto& Horn = G.EquipmentText[int32(Equipment::EEffect::Haste)];
+    const auto& Horn = G.EquipmentText[int32(E::Haste)];
     TestTrue(TEXT("A general set has no exclusive label"), Horn.BoundUnitIds.IsEmpty() && Horn.ExclusiveLabel.IsEmpty());
     const auto& Set = G.Loadouts[0];
     TestTrue(TEXT("Active and passive equipment start at rank one, empty slots have no rank"),
@@ -1970,6 +2063,8 @@ bool FZEquipmentCooldownTest::RunTest(const FString&)
     FMatchSetup Previous;
     Previous.Capture(G, 901);
     Previous.ReplayRules = EReplayRules::Hand105;
+    Previous.Deck[0].Append({2001, 2002});
+    Previous.Deck[1].Append({1001, 1002});
     if (!Previous.Apply(G)) return false;
     G.Tick = 0;
     const int32 HornUses = int32(G.HandConfig.EquipmentRules[int32(E::Haste)].Params[3]);
@@ -2258,7 +2353,7 @@ bool FZHandReplayTest::RunTest(const FString&)
         for (const auto& B : H.Slots)
             if (A.CanMerge(B) && Match.Tape.Inputs.IsEmpty())
             {
-                Expected = FMath::Min(5, FHandConfig::MergeSum(A.Level, B.Level));
+                Expected = FMath::Min(5, Live.HandConfig.MergeSum(A.Level, B.Level));
                 Match.Submit(Live, 0, {EMatchOp::MergeCards, A.Token, B.Token});
             }
     if (!TestTrue(TEXT("Sample has a pair"), !Match.Tape.Inputs.IsEmpty()) || !Match.Step(Live)) return false;
@@ -2331,6 +2426,9 @@ bool FZTowerHandTest::RunTest(const FString&)
         TestFalse(TEXT("Unequipped tower blocked"), G.CanDrop(0, Token, At));
         G.TowerSets[0] = {{Kind, 0, 0}};
         TestTrue(TEXT("Can build on owned home land"), G.CanDrop(0, Token, At));
+        // Reservations and recapturing territory apply to recorded hex battles.
+        const auto LiveRules = G.ReplayRules;
+        G.ReplayRules = EReplayRules::Hand131Building68;
         Tile.Count[1] = 1;
         TestFalse(TEXT("Enemy reservation blocks construction"), G.CanDrop(0, Token, At));
         Tile.Count[1] = 0;
@@ -2354,6 +2452,7 @@ bool FZTowerHandTest::RunTest(const FString&)
         Tile.Side = 0;
         Tile.Terrain = 102;
         TestFalse(TEXT("Terrain remains blocked"), G.CanDrop(0, Token, At));
+        G.ReplayRules = LiveRules;
         Tile = Original;
         const int32 Price = FMath::DivideAndRoundUp(G.Towers[Route.Base]->GetIntegerField(TEXT("price")) * 8, 10);
         TestEqual(TEXT("Every tower family receives the human build discount"), G.HandCost(0, Token), Price);
@@ -2370,7 +2469,7 @@ bool FZTowerHandTest::RunTest(const FString&)
             TestTrue(TEXT("Reusable tower always builds level one"), G.PlayCard(0, Token, At).IsEmpty() &&
                 G.Gold[0] == Gold - Price && Tile.Site == ESite::Tower && Tile.Tower == Route.Base && Tile.Level == 1);
             TestFalse(TEXT("No double build"), G.PlayCard(0, Token, At).IsEmpty());
-            G.Tick += G.HandConfig.TowerBuildTicks;
+            G.Tick += G.TowerBuildDuration(Tile);
             TestFalse(TEXT("Cannot skip to branch"), G.Upgrade(0, At, Branch).IsEmpty());
             for (int32 Step : {Route.Second, Route.Third, Route.Branches[Branch - 1]})
             {
@@ -2541,10 +2640,11 @@ bool FZTowerLimitTest::RunTest(const FString&)
     G.HandConfig.CapturedTowerKinds.Add(3);
     const int32 Captured = G.Tiles[G.Castle[1]].Adjacent[1];
     G.Capture(Captured, 0);
+    TestFalse(TEXT("Ordinary towers cannot use the portal's enemy deployment exception"), G.CanDrop(0, Mage, Captured));
     const uint32 Full = G.StateHash();
-    TestTrue(TEXT("Two arrows plus one cannon block a fourth tower even on captured land"),
+    TestTrue(TEXT("Two arrows plus one cannon block a fourth tower even on a free home tile"),
         G.TowerStatus(0).TotalFull() && G.TowerStatus(0, 2).UpgradeCell == INDEX_NONE &&
-        !G.CanDrop(0, Mage, Captured) && G.PlayCard(0, Mage, Captured).Contains(TEXT("总上限")) &&
+        !G.CanDrop(0, Mage, Ring[5]) && G.PlayCard(0, Mage, Ring[5]).Contains(TEXT("总上限")) &&
         G.StateHash() == Full);
     TestTrue(TEXT("GM towers and their upgrades do not occupy either cap"),
         G.GMBuild(0, Ring[4], ESite::Tower, G.TowerRoot(1)).IsEmpty() && G.Upgrade(0, Ring[4]).IsEmpty() &&
@@ -2552,8 +2652,13 @@ bool FZTowerLimitTest::RunTest(const FString&)
     G.Tiles[First].HP = 0;
     G.Step();
     TestTrue(TEXT("Destruction frees total room, but does not refund an arrow credit"),
-        G.Tiles[First].Ruin && G.TowerStatus(0, 1).KindCount == 1 && !G.CanDrop(0, Arrow, Captured) &&
-        G.CanDrop(0, Mage, Captured));
+        G.Tiles[First].Ruin && G.TowerStatus(0, 1).KindCount == 1 && !G.CanDrop(0, Arrow, First) &&
+        G.CanDrop(0, Mage, First) && !G.CanDrop(0, Mage, Captured));
+    // Archived captured-land rules retain the same balances and limits.
+    G.ReplayRules = EReplayRules::Hand131Building68;
+    G.Capture(Captured, 0);
+    TestTrue(TEXT("Only a credited tower can use captured land in old recordings"),
+        !G.CanDrop(0, Arrow, Captured) && G.CanDrop(0, Mage, Captured));
     while (G.Tick < 4 * Interval) G.Step();
     TestTrue(TEXT("Captured land uses the same route balance and total"),
         Credits[0] == 1 && G.PlayCard(0, Arrow, Captured).IsEmpty() && !G.CanDrop(0, Mage, First));
@@ -2786,6 +2891,165 @@ bool FZTowerHandReplayTest::RunTest(const FString&)
     TestTrue(TEXT("Replay restores both target and parameter"), View.TowerTargets[0].FindRef(3) == FAIRef{2} &&
              View.TowerTargets[1].FindRef(3) == FAIRef{7, 25});
     TestTrue(TEXT("Full tower replay in sync"), Replay.Error.IsEmpty() && View.StateHash() == Live.StateHash());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZCampConstructionTest, "ZGame.Landscape.Hand.CampConstruction",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZCampConstructionTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false)) return false;
+    const int32 Map = G.MapFor(false);
+    const int32 Duration = G.HandConfig.CampBuildTicks;
+    TestEqual(TEXT("Default camp construction is five seconds"), Duration, 5 * BattleTime::Hz);
+    const int32 Kit = G.HandConfig.Specials.IndexOfByPredicate(
+        [](const FSpecialCard& C) { return C.Id == 13 && C.Effect == ESpecialEffect::Camp; });
+    const int32 Mobilize = G.HandConfig.Specials.IndexOfByPredicate(
+        [](const FSpecialCard& C) { return C.Effect == ESpecialEffect::Mobilize; });
+    const int32 Refresh = G.HandConfig.Specials.IndexOfByPredicate(
+        [](const FSpecialCard& C) { return C.Effect == ESpecialEffect::RefreshBuildings; });
+    const int32 Move = G.HandConfig.Specials.IndexOfByPredicate(
+        [](const FSpecialCard& C) { return C.Id == 20 && C.Effect == ESpecialEffect::MoveSite; });
+    const int32 Infantry = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    const int32 Archer = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1003; });
+    if (!TestTrue(TEXT("Required cards present"), Kit >= 0 && Mobilize >= 0 && Refresh >= 0 &&
+        Move >= 0 && Infantry >= 0 && Archer >= 0)) return false;
+
+    const auto& Spec = G.Cards[Infantry];
+    const int32 SpawnTicks = Spec.SpawnTicks();
+    G.Start(Map, 47, true);
+    G.RedAuto = false;
+    G.Tick = 0;
+    G.Gold[0] = 1000;
+    G.SpecialPool = {Kit, Mobilize, Refresh, Move};
+    G.Hands[0].Slots[0] = {1, Infantry, 2, 0, false, Kit};
+    const int32 Cell = G.Tiles[G.Castle[0]].Adjacent[0];
+    if (!G.PlayCard(0, 1, Cell).IsEmpty()) return false;
+    auto& Site = G.Tiles[Cell];
+    TestTrue(TEXT("Placement reserves the lot immediately and starts construction"),
+        G.CampBuilding(Site) && G.SiteBuilding(Site) && G.SiteBuildProgress(Site, 0) == 0 &&
+        G.CampStart(Site) == Duration && G.CampEnd(Site, Spec) == Duration + Spec.CampDuration &&
+        G.Army.IsEmpty());
+    while (G.Tick < Duration / 2) G.Step();
+    TestEqual(TEXT("Halfway through camp construction"), G.SiteBuildProgress(Site, 0), .5f);
+    while (G.Tick < Duration - 1) G.Step();
+    G.Hands[0].Slots[0] = {10, INDEX_NONE, 0, G.Tick, false, Mobilize};
+    G.Hands[0].Slots[1] = {11, INDEX_NONE, 0, G.Tick, false, Refresh};
+    TestTrue(TEXT("No spawn and tactics ignore unfinished camps on the last build tick"),
+        G.CampBuilding(Site) && G.Army.IsEmpty() && G.CampEnd(Site, Spec) == Duration + Spec.CampDuration &&
+        !G.UseSpecial(0, 10).IsEmpty() && !G.UseSpecial(0, 11).IsEmpty());
+    G.Step();
+    TestTrue(TEXT("Construction finishes with full camp lifetime intact"),
+        !G.CampBuilding(Site) && !G.SiteBuilding(Site) && G.SiteBuildProgress(Site, 0) == 1 &&
+        G.CampEnd(Site, Spec) - G.Tick == Spec.CampDuration && G.Army.IsEmpty());
+    while (G.Tick < Duration + SpawnTicks - 1) G.Step();
+    TestTrue(TEXT("No spawn before the first post-build interval"), G.Army.IsEmpty());
+    G.Step();
+    TestEqual(TEXT("First unit spawns one interval after completion"), G.Army.Num(), 1);
+    while (G.Tick < Duration + Spec.CampDuration - 1) G.Step();
+    TestTrue(TEXT("Camp stays active on the last tick before expiry"), Site.TemporaryCamp());
+    G.Step();
+    TestTrue(TEXT("Camp expires exactly CampDuration after completion"),
+        Site.Site == ESite::Empty && Site.CampExpired && !Site.Ruin);
+
+    for (auto Rules : {EReplayRules::Current, EReplayRules::Hand126})
+    {
+        G.Start(Map, 47, true, Rules);
+        G.Tick = 1;
+        G.RedAuto = false;
+        G.Gold[0] = 1000;
+        G.HandConfig.CampBuildTicks = 3;
+        G.Hands[0].Slots[0] = {1, Infantry, 2, 1, false, Kit};
+        if (!G.PlayCard(0, 1, Cell).IsEmpty()) return false;
+        if (Rules == EReplayRules::Hand126)
+        {
+            TestTrue(TEXT("Hand 126 retains instant camp construction"),
+                !G.CampBuilding(G.Tiles[Cell]) && G.CampStart(G.Tiles[Cell]) == G.Tiles[Cell].BuiltTick);
+            continue;
+        }
+        G.Step();
+        G.Step();
+        TestTrue(TEXT("Custom camp delay is still building after two ticks"), G.CampBuilding(G.Tiles[Cell]));
+        G.Step();
+        TestFalse(TEXT("Custom three-tick camp delay completes"), G.CampBuilding(G.Tiles[Cell]));
+        G.HandConfig.CampBuildTicks = 0;
+        G.Hands[0].Slots[0] = {2, Infantry, 2, G.Tick, false, Kit};
+        const int32 OtherCell = G.Tiles[G.Castle[0]].Adjacent[1];
+        TestTrue(TEXT("Zero disables camp construction"), G.PlayCard(0, 2, OtherCell).IsEmpty() &&
+            !G.CampBuilding(G.Tiles[OtherCell]) && G.CampStart(G.Tiles[OtherCell]) == G.Tiles[OtherCell].BuiltTick);
+    }
+
+    // Undead castle camps remain instant.
+    G.Start(Map, 47, true);
+    G.RedAuto = false;
+    G.CastleRaces[0] = ECastleRace::Undead;
+    while (G.Tick < CastleTraits::CampInterval && G.Winner == -2) G.Step();
+    const FTile* CastleCamp = G.Tiles.FindByPredicate([](const FTile& T) { return T.CastleCamp(); });
+    TestTrue(TEXT("Undead castle camp has no construction delay"),
+        CastleCamp && !G.CampBuildDuration(*CastleCamp) && !G.CampBuilding(*CastleCamp));
+
+    // Mirror and relocation during construction.
+    G.Start(Map, 47, true);
+    G.RedAuto = false;
+    G.Tick = 0;
+    G.Gold[0] = 1000;
+    G.SpecialPool = {Kit, Move};
+    G.Loadouts[0] = {{0, INDEX_NONE, 7, INDEX_NONE}};
+    G.HandConfig.MirrorChance = HandRules::Scale;
+    G.Hands[0].Slots[0] = {1, Infantry, 2, 0, false, Kit};
+    const int32 Mid = G.Cols / 2 - 1;
+    if (!G.PlayCard(0, 1, Mid).IsEmpty()) return false;
+    const int32 Mirrored = G.Tiles.IndexOfByPredicate([&](const FTile& T)
+        { return &T != &G.Tiles[Mid] && T.TemporaryCamp() && T.Side == 0; });
+    TestTrue(TEXT("Mirrored camp shares the construction delay"),
+        Mirrored >= 0 && G.CampBuilding(G.Tiles[Mirrored]) && G.Tiles[Mirrored].BuiltTick == G.Tiles[Mid].BuiltTick);
+    G.Tick += Duration / 2;
+    const float MidProgress = G.SiteBuildProgress(G.Tiles[Mid], 0);
+    const int32 Dest = G.Tiles[G.Castle[0]].Adjacent.IndexOfByPredicate([&](int32 At)
+        { return At != Mid && At != Mirrored && G.CanMoveSite(0, Mid, At); });
+    const int32 MoveTo = Dest >= 0 ? G.Tiles[G.Castle[0]].Adjacent[Dest] : INDEX_NONE;
+    G.Hands[0].Slots[0] = {2, INDEX_NONE, 0, G.Tick, false, Move};
+    TestTrue(TEXT("Relocating a building camp preserves partial progress and clears the old hex"),
+        MoveTo >= 0 && G.AimSpecial(0, 2, Mid, MoveTo).IsEmpty() && !G.CampBuilding(G.Tiles[Mid]) &&
+        G.CampBuilding(G.Tiles[MoveTo]) && G.SiteBuildProgress(G.Tiles[MoveTo], 0) == MidProgress);
+
+    // Enemy tower destroys a camp under construction.
+    G.Start(Map, 47, true);
+    G.RedAuto = false;
+    G.Tick = 0;
+    G.Gold[0] = 1000;
+    const int32 Cannon = G.NextTower(G.NextTower(G.TowerRoot(2), 0), 0);
+    G.Hands[0].Slots[0] = {1, Infantry, 2, 0, false, Kit};
+    if (!G.GMBuild(1, Mid + 1, ESite::Tower, Cannon).IsEmpty() || !G.PlayCard(0, 1, Mid).IsEmpty()) return false;
+    G.Step();
+    TestTrue(TEXT("Enemy tower damages the camp during construction"),
+        G.CampBuilding(G.Tiles[Mid]) && G.Tiles[Mid].HP < G.Tiles[Mid].MaxHP);
+    G.Tiles[Mid].HP = 1;
+    while (G.Tick < Duration && G.Tiles[Mid].Site == ESite::Camp && G.Winner == -2) G.Step();
+    TestTrue(TEXT("Destroying the camp during construction leaves a ruin, captures the tile and spawns nothing"),
+        G.Tick < Duration && G.Tiles[Mid].Site == ESite::Empty && G.Tiles[Mid].Ruin &&
+        !G.Tiles[Mid].CampExpired && G.Tiles[Mid].Side == 1 && G.Army.IsEmpty());
+
+    // Melee and ranged units target and damage the camp during construction.
+    for (int32 UnitCard : {Infantry, Archer})
+    {
+        G.Start(Map, 47, true);
+        G.RedAuto = false;
+        G.Tick = 0;
+        G.Gold[0] = 1000;
+        const int32 From = Mid + (UnitCard == Infantry ? 1 : 2);
+        G.Hands[0].Slots[0] = {1, Infantry, 2, 0, false, Kit};
+        if (!G.PlayCard(0, 1, Mid).IsEmpty() || !G.GMSpawn(1, From, UnitCard, false).IsEmpty()) return false;
+        G.Army[0].HandStars = 0;
+        const int32 End = G.Tiles[Mid].BuiltTick + Duration;
+        while (G.Tick < End && G.Tiles[Mid].HP == G.Tiles[Mid].MaxHP && G.Winner == -2) G.Step();
+        if (!TestTrue(TEXT("Melee and ranged units damage the camp during construction"),
+            G.CampBuilding(G.Tiles[Mid]) && G.Tiles[Mid].HP > 0 && G.Tiles[Mid].HP < G.Tiles[Mid].MaxHP &&
+            G.Impacts.ContainsByPredicate([Mid, UnitCard](const FImpact& Hit)
+                { return Hit.Target == INDEX_NONE && Hit.To == Mid && Hit.SourceCard == UnitCard && Hit.Amount > 0; })))
+            return false;
+    }
     return true;
 }
 #endif

@@ -5,6 +5,293 @@
 #if WITH_DEV_AUTOMATION_TESTS
 using namespace ZGame;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZBattleFramesTest, "ZGame.Landscape.BattleFrames",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZBattleFramesTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load())
+        return false;
+    int32 Forms = 0, Tracks = 0, Frames = 0;
+    auto Check = [&](const FRow& Row)
+    {
+        FUnitSpec Spec{};
+        Spec.LoadClips(Row);
+        const TArray<TSharedPtr<FJsonValue>>* Skills = nullptr;
+        if (Row->TryGetArrayField(TEXT("skillClips"), Skills))
+            TestEqual(*Spec.Dir, Spec.SkillClips.Num(), Skills->Num());
+        FCardIdle Fallback;
+        TestTrue(*Spec.Dir, Fallback.Load(Row, {}) && Fallback.CardDir.IsEmpty() &&
+                 Fallback.IdleOffsets.Num() == Spec.Frames[0].Num());
+        FBattleFrames Set;
+        if (!TestTrue(*Spec.Dir, Set.Load(Spec.Dir)))
+            return false;
+        ++Forms;
+        for (int32 K = 0; K < Spec.TrackCount(); ++K)
+        {
+            if (Spec.Ends(K).IsEmpty())
+                continue;
+            TArray<FMotionFrame> Poses;
+            TArray<int32> Ends;
+            if (!TestTrue(*Spec.FrameKey(K, 0), Set.Read(Spec.Action(K), Poses, Ends) && Ends == Spec.Ends(K)))
+                return false;
+            for (int32 I = 0; I < Poses.Num(); ++I)
+                TestEqual(*Spec.Dir, Poses[I].Key, Spec.FrameKey(K, I));
+            ++Tracks;
+            Frames += Poses.Num();
+        }
+        return true;
+    };
+    for (const TCHAR* Key : {TEXT("units"), TEXT("neutralUnits")})
+        for (const auto& Value : G.Data->GetArrayField(Key))
+        {
+            const auto& Row = Value->AsObject();
+            if (!Check(Row) || (Row->HasField(TEXT("advPortrait")) && !Check(Row->GetObjectField(TEXT("advPortrait")))))
+                return false;
+        }
+    FBodyMotion Skin;
+    if (!TestTrue(TEXT("Zombie decay"), Skin.Load(TEXT("zombie_v2"), TEXT("decay"))))
+        return false;
+    for (const auto& Poses : Skin.Poses)
+    {
+        ++Tracks;
+        Frames += Poses.Num();
+    }
+    UE_LOG(LogTemp, Display, TEXT("Registered battle art: %d forms, %d tracks, %d frames"), Forms + 1, Tracks, Frames);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGhostCaptainTest, "ZGame.Landscape.GhostCaptain",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZGhostCaptainTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load()) return false;
+    const int32 Captain = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2014; });
+    const int32 Guard = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    if (!TestTrue(TEXT("Captain and opponent available"), Captain != INDEX_NONE && Guard != INDEX_NONE))
+        return false;
+    for (EUnitForm Form : {EUnitForm::Base, EUnitForm::Advanced})
+    {
+        G.Start(G.MapFor(false), 312);
+        const FCard& Card = G.Cards[Captain];
+        const FUnitSpec& Spec = Card.Spec(Form);
+        const bool Advanced = Form == EUnitForm::Advanced;
+        TestTrue(TEXT("Legendary undead summoner"), Card.Rank == LegendaryRank && Card.RaceId == 2 && Card.JobId == 9);
+        TestEqual(TEXT("Appearance"), Spec.Dir, FString(Advanced ? TEXT("ghost_captain_v2") : TEXT("ghost_captain")));
+        TestEqual(TEXT("HD portrait"), (Advanced ? Card.AdvIdle : Card.Idle).CardDir,
+                  FString(Advanced ? TEXT("card_hd/2014_v2") : TEXT("card_hd/2014")));
+        TestEqual(TEXT("Idle"), Spec.Frames[0].Num(), 6);
+        TestEqual(TEXT("Run"), Spec.Frames[1].Num(), 8);
+        if (!TestEqual(TEXT("Slash"), Spec.Frames[2].Num(), 24)) return false;
+        TestEqual(TEXT("Slash hits at frame ten"), Spec.Frames[2][8], Spec.ImpactMs);
+        TestTrue(TEXT("Full slash before pursuit"), Spec.RecoveryTicks(Form) * BattleTime::Ms >= Spec.Frames[2].Last());
+
+        // The saber raise is available as art independently of the assigned skill slots.
+        FBattleFrames Set;
+        TArray<FMotionFrame> Poses;
+        TArray<int32> Ends;
+        if (!TestTrue(TEXT("Saber raise"), Set.Load(Spec.Dir) && Set.Read(TEXT("skill/skill1"), Poses, Ends)))
+            return false;
+        TestEqual(TEXT("Raise frames"), Poses.Num(), 24);
+        TestTrue(TEXT("Raise duration"), !Ends.IsEmpty() && Ends.Last() == 1080);
+
+        G.Tick = BattleTime::FromTenths(3) - 1;
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = 0;
+        auto& Sailor = G.Army.Add_GetRef(FSoldier{0, Captain, Cell, -1, 460});
+        Sailor.Serial = 101;
+        Sailor.Form = Form;
+        Sailor.RamReady = Sailor.TideReady = G.Tick + BattleTime::Hz; // Isolate the basic slash.
+        G.Army.Add_GetRef(FSoldier{1, Guard, Cell, -1, 300}).Serial = 102;
+        G.Step();
+        TestTrue(TEXT("Melee impact follows the saber"), G.Impacts.ContainsByPredicate([&](const FImpact& E)
+        {
+            return E.Source == 101 && E.SourceCard == Captain && E.Melee && E.DelayMs == 180;
+        }));
+
+        G.Start(G.MapFor(false), 312, false);
+        G.RedAuto = G.Auto = false;
+        G.Tick = 2;
+        const int32 Home = G.Castle[0] + 1;
+        if (!TestTrue(TEXT("Build captain camp"), G.GMBuild(0, Home, ESite::Camp, Captain).IsEmpty()) ||
+            (Advanced && !TestTrue(TEXT("Upgrade captain camp"), G.GMUpgradeCamp(Home).IsEmpty())))
+            return false;
+        G.Tiles[Home].Timer = G.Cards[Captain].Spec(Form).Spawn;
+        G.Step();
+        if (!TestEqual(TEXT("One recruit from captain camp"), G.Army.Num(), 1)) return false;
+        const auto& Recruit = G.Army[0];
+        TestTrue(TEXT("Camp level determines recruit form"),
+                 Recruit.Home == Home && Recruit.Card == Captain && Recruit.Form == Form);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGhostFleetTest, "ZGame.Landscape.GhostFleet",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZGhostFleetTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!G.Load(false)) return false;
+    const int32 Captain = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2014; });
+    const int32 Guard = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    if (Captain < 0 || Guard < 0 || !G.Cards[Captain].Fleet) return false;
+    const auto& R = *G.Cards[Captain].Fleet;
+    TestTrue(TEXT("Star and promotion limits"), R.Cap(0,false)==0 && R.Cap(1,false)==2 && R.Cap(2,false)==2 &&
+             R.Cap(3,false)==3 && R.Cap(4,false)==4 && R.Cap(4,true)==5);
+    auto ShipCell = [&] { return G.Tiles.IndexOfByPredicate([](const FTile& T) { return T.Ship(); }); };
+    auto Advance = [&](int32 Count) { for (int32 I=0; I<Count; ++I) G.Step(); };
+    for (int32 Stars : {0, 4})
+    {
+        G.Start(G.MapFor(false), 312, false);
+        G.Auto = G.RedAuto = false;
+        G.Tick = 2;
+        const int32 Mid = (G.Rows/2)*G.Cols + G.Cols/2;
+        for (int32 I=0; I<G.Tiles.Num(); ++I)
+            if (G.Distance(Mid,I)<=4) G.Tiles[I].Terrain = 0;
+        int32 Serial = 500;
+        auto Add = [&](int32 Card, int32 Side, int32 Cell, int32 RankStars, int32 HP) -> FSoldier&
+        {
+            auto& V = G.Army.Add_GetRef(FSoldier{Side,Card,Cell,-1,HP});
+            V.HandStars = RankStars;
+            V.Serial = Serial++;
+            if (Side) V.CastingUntil = 10000;
+            return V;
+        };
+        Add(Captain,0,Mid-2,Stars,500).Form = Stars ? EUnitForm::Advanced : EUnitForm::Base;
+        Add(Guard,1,Mid,0,9000);
+        Add(Guard,1,Mid+1,0,9000);
+        Add(Guard,1,Mid+2,0,9000);
+        Add(Guard,1,Mid+1+G.Cols,0,9000);
+        Add(Guard,1,Mid+2+G.Cols,0,9000);
+        Add(Guard,1,Mid+2+2*G.Cols,0,9000);
+        Advance(4);
+        const int32 Arrival = G.Army[0].FleetRelease;
+        if (!TestTrue(TEXT("Ship sails before contact"), Arrival>G.Tick && Arrival-G.Tick <= R.SailTicks)) return false;
+        Advance(Arrival - G.Tick - 1);
+        TestTrue(TEXT("No early hull or damage"), ShipCell()==INDEX_NONE && G.Army[1].HP==9000);
+        // Test continuous movement separately from the cell-centre samples.
+        if (!Stars)
+        {
+            auto& Outside = Add(Guard,1,Mid-2*G.Cols,0,9000);
+            Outside.FeetCell = Outside.Cell;
+            Outside.PreviousFeet = Outside.Feet = G.CenterXY(Outside.Cell) - FIntPoint(0,1);
+            auto& Inside = Add(Guard,1,Mid+2-G.Cols,0,9000);
+            Inside.FeetCell = Inside.Cell;
+            Inside.PreviousFeet = Inside.Feet = G.CenterXY(Inside.Cell) - FIntPoint(3*FBattle::GridScale/10,0);
+        }
+        G.Step();
+        TestTrue(TEXT("Ram uses knowledge times 1.5"), R.Ram==FFixed(1.5));
+        TestTrue(TEXT("Radius two includes (2,0) and (1,1), excludes (2,1) and (2,2)"),
+            R.RamRadius==2 && R.ShellRadius==1 && R.Range==3 && G.Army[3].HP<9000 &&
+            G.Army[5].HP==9000 && G.Army[6].HP==9000);
+        TestTrue(TEXT("Circular stun lasts 2.5 seconds"),
+            G.Army[4].HP<9000 && G.Army[4].Frost.StunUntil==G.Tick+50 &&
+            G.Army[1].Frost.Stunned(G.Tick+49) && !G.Army[1].Frost.Stunned(G.Tick+50) &&
+            G.Army[3].Frost.Stunned(G.Tick) && !G.Army[5].Frost.Stunned(G.Tick) && !G.Army[0].Frost.Stunned(G.Tick));
+        if (!TestTrue(TEXT("AI casts and strikes real target and neighbours only"),
+            G.Army[0].RamReady >= R.RamCD && G.Army[1].HP < 9000 && G.Army[2].HP < 9000 && G.Army[3].HP < 9000))
+            return false;
+        const int32 Cell = ShipCell();
+        if (!Stars)
+        {
+            TestTrue(TEXT("A foot one fixed unit beyond the boundary escapes the ram"),
+                     G.Army[7].HP==9000 && !G.Army[7].Frost.Stunned(G.Tick));
+            TestTrue(TEXT("A foot at (1.7,-1) in a cell centred outside the circle is hit"),
+                     G.Army[8].HP<9000 && G.Army[8].Frost.Stunned(G.Tick));
+            TestEqual(TEXT("Zero stars leaves no tower"), Cell, INDEX_NONE);
+            TestTrue(TEXT("Zero stars breaks up at contact"), !G.FleetCues.IsEmpty() &&
+                G.FleetCues.Last().Cell==Mid && G.FleetCues.Last().From==INDEX_NONE);
+            continue;
+        }
+        if (!TestTrue(TEXT("Ship stays exactly on the struck cell"), Cell==Mid && G.SiteClear(Mid))) return false;
+        auto& T = G.Tiles[Cell];
+        auto& S = T.TowerState.Ship;
+        TestTrue(TEXT("Summon has independent tower statistics"), T.MaxHP == R.Levels[0].HP &&
+                 S.Attack > R.Levels[0].Attack && S.Owner == G.Army[0].Serial && S.Cap == 5);
+        Advance(21);
+        TestTrue(TEXT("Tidal vortex gathers enemies and starts its own cooldown"),
+                 G.Army[0].TideReady >= R.TideCD && G.Army[1].Cell == G.Army[2].Cell);
+        G.Army[0].CastingUntil = 10000;
+        const int32 Other = Mid - 4;
+        if (!TestTrue(TEXT("Second ship for soul arbitration"),
+                      G.GMBuild(0, Other, ESite::Tower, T.Tower).IsEmpty())) return false;
+        auto& Second = G.Tiles[Other];
+        Second.TowerState = T.TowerState;
+        Second.TowerState.Ship.Owner = 899;
+        G.Army[1].HP = 0;
+        G.Step();
+        TestTrue(TEXT("One ordinary 0-star soul gives one XP"), S.XP == 1 && S.Souls.Num()==1);
+        TestTrue(TEXT("No duplicate XP or soul on a farther ship"), Second.TowerState.Ship.XP == 0 &&
+                 Second.TowerState.Ship.Souls.IsEmpty());
+        Second.ClearSite();
+        Add(Captain,1,Mid,4,0);
+        G.Step();
+        TestTrue(TEXT("4-star rank 4 soul gives 17, carrying excess XP to the next level"),
+                 T.Level == 2 && S.XP == 18-R.Levels[0].XP && S.Souls.Num()==2);
+        Add(Captain,1,Mid,4,0);
+        G.Step();
+        TestTrue(TEXT("Level three applies star and rank advantages"), G.ShipAura(T) &&
+                 G.ShipBonus(G.Army[0],G.Army[1]) == R.StarBonus * 4 + R.RankBonus * 3);
+        auto Ally = G.Army[0];
+        Ally.Cell = Cell + 2 + 2*G.Cols;
+        TestTrue(TEXT("Ship aura includes corners of its two-tile square"), G.ShipBonus(Ally, G.Army[1]) > 0);
+        Ally.Cell = Cell + 3;
+        TestTrue(TEXT("Ship aura no longer buffs distant allies"), G.ShipBonus(Ally, G.Army[1]) == 0);
+        Add(Captain,1,Mid,4,0);
+        G.Step();
+        if (!TestTrue(TEXT("Level four begins revenge clock"), G.ShipRevives(T) && S.ReviveAt == G.Tick+R.ReviveCD))
+            return false;
+        const int32 Count = S.Souls.Num();
+        Advance(R.ReviveCD-1);
+        TestEqual(TEXT("No early revival"), S.Souls.Num(), Count);
+        G.Step();
+        TestTrue(TEXT("One soul returns as friendly undead"), S.Souls.Num()==Count-1 &&
+                 G.Army.Last().Side==0 && G.Army.Last().Card==Guard && G.Race(G.Army.Last())==2);
+        G.Army.Last().HP = 0;
+        G.Step();
+        TestEqual(TEXT("Raised soldier cannot be recycled"), S.Souls.Num(), Count-1);
+        Add(Captain,1,Mid,4,0);
+        Add(Captain,1,Mid,4,0);
+        G.Step();
+        if (!TestTrue(TEXT("Promotion transforms level five hull"), G.Gunship(T) && S.Phase == ETowerPhase::Charging))
+            return false;
+        const FFixed OldRate = S.Rate;
+        G.Army[0].RallyEnd = G.Tick + 100;
+        G.Army[0].RallyPercent = 50;
+        G.Step();
+        TestTrue(TEXT("Captain haste affects guns and charge work"), S.Rate > OldRate && S.ChargeWork == S.RateFactor);
+        G.Army.SetNum(1);
+        for (int32 Delta : {-1,1,-G.Cols-1,-G.Cols+1,G.Cols-1,G.Cols+1,-G.Cols})
+            Add(Guard,1,Cell+Delta,0,20000);
+        S.ChargeWork = R.Charge - S.RateFactor;
+        T.Cooldown = 1;
+        G.Step();
+        TestTrue(TEXT("Beam fires"), S.Phase == ETowerPhase::Firing);
+        for (int32 I=1; I<=6; ++I) TestTrue(TEXT("Each of six rays hits"), G.Army[I].HP < 20000);
+        TestTrue(TEXT("No vertical seventh ray"), G.Army[7].HP == 20000);
+        G.TowerCues.Reset();
+        T.Cooldown = 0;
+        G.Step();
+        if (!TestTrue(TEXT("Shell fires while beams are active"), !G.TowerCues.IsEmpty() && S.Phase == ETowerPhase::Firing))
+            return false;
+        const int32 Burst = G.TowerCues.Last().To;
+        for (int32 I=1; I<=7; ++I)
+            TestEqual(TEXT("Broadside hits by distance to the centre, not by square rings"),
+                      G.Impacts.ContainsByPredicate([&](const FImpact& E)
+                      { return E.Tick==G.Tick && E.Tower && E.From==Cell && E.Target==G.Army[I].Serial; }),
+                      FVector2D(G.FeetXY(G.Army[I])-G.CenterXY(Burst)).Size() <= R.ShellRadius*FBattle::GridScale);
+        Advance(R.Duration-1);
+        TestTrue(TEXT("Full beam duration then cooldown"), S.Phase == ETowerPhase::Cooling);
+        Advance(R.Cooldown);
+        TestTrue(TEXT("Charge cycle resumes"), S.Phase == ETowerPhase::Charging);
+        TestTrue(TEXT("Summon cannot be sold"), G.TowerRefund(0, Cell) == INDEX_NONE);
+        T.ClearSite();
+        TestTrue(TEXT("Losing the ship removes its aura"), G.ShipBonus(G.Army[0], G.Army[1]) == 0);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGrimReaperTest, "ZGame.Landscape.GrimReaper",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZGrimReaperTest::RunTest(const FString&)
@@ -24,7 +311,7 @@ bool FZGrimReaperTest::RunTest(const FString&)
     TestTrue(TEXT("Flying, no corpse, full-width stats"), C.Flying && !C.LeavesCorpse &&
         C.HP == Row->GetNumberField(TEXT("hp")) && C.Knowledge == Row->GetIntegerField(TEXT("knowledge")) &&
         C.AdvancedSpec.HP == Row->GetObjectField(TEXT("advStats"))->GetNumberField(TEXT("hp")));
-    TestTrue(TEXT("Exactly three tracks"), C.TrackCount() == 3 && C.Frames[0].Num() == 6 &&
+    TestTrue(TEXT("Exactly three tracks"), C.TrackCount() == 3 && C.Frames[0].Num() == 12 &&
         C.Frames[1].Num() == 8 && C.Frames[2].Num() == 16);
     for (bool Hand : {false, true})
     {
@@ -117,7 +404,7 @@ bool FZUnitMotionTest::RunTest(const FString&)
             for (int32 K = 0; K < C.TrackCount(); ++K)
             {
                 const auto& Times = C.Ends(K);
-                const FString Dir = C.Dir / C.Action(K);
+                const FString Dir = FBattleFrames::Folder(C.Dir) / C.Action(K);
                 if (!TestFalse(*Dir, Times.IsEmpty()))
                     return false;
                 ++Clips;
@@ -140,8 +427,8 @@ bool FZUnitMotionTest::RunTest(const FString&)
                 int32 Start = 0;
                 for (int32 I = 0; I < Times.Num(); ++I)
                 {
-                    const FString File = Dir / FString::Printf(TEXT("%d.png"), I + 1);
-                    TestTrue(*File, FPaths::FileExists(FPaths::ProjectContentDir() / TEXT("B/battleunits") / File));
+                    const FString File = C.FrameKey(K, I) + TEXT(".png");
+                    TestTrue(*File, FPaths::FileExists(FPaths::ProjectContentDir() / TEXT("B") / File));
                     TestTrue(*File, Start < Times[I]);
                     for (int32 Ms : {Start, Times[I] - 1})
                     {
@@ -178,6 +465,9 @@ bool FZUnitCueTest::RunTest(const FString&)
             G.Start(G.MapFor(false), 312);
             G.Tick = 2;
             const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+            // The rider's collision disc can extend past this tile during the approach.
+            G.Tiles[Cell].Terrain = 0;
+            for (const int32 Adjacent : G.Tiles[Cell].Adjacent) G.Tiles[Adjacent].Terrain = 0;
             const int32 Index = Find(Id);
             G.Cards[Index].Stars = 4;
             const auto& Spec = G.Cards[Index].Spec(Form);
@@ -186,13 +476,20 @@ bool FZUnitCueTest::RunTest(const FString&)
             G.Army[0].Serial = 1;
             G.Army.Add(FSoldier{1, Find(1001), Cell, -1, 1000});
             G.Army[1].Serial = 2;
+            const int32 Contact = G.BodyRadius(G.Army[0]) + G.BodyRadius(G.Army[1]);
+            G.Army[0].FeetCell = G.Army[1].FeetCell = Cell;
+            G.Army[0].Feet = G.CenterXY(Cell) - FIntPoint(2000, 0);
+            G.Army[1].Feet = G.Army[0].Feet + FIntPoint(Contact, 0);
             if (Id == 1006)
             {
-                G.Army[0].Cell = G.Tiles[Cell].Adjacent[0];
-                G.Army[0].Next = Cell;
-                G.Army[0].Progress = .999f;
+                // A real step from just outside the 0.08-cell melee tolerance.
+                G.Army[0].Feet.X -= 900;
                 G.Army[0].ChargeTicks = Spec.ChargeMs / BattleTime::Ms - 1;
                 G.Step();
+                TestTrue(*FString::Printf(TEXT("Final charge step reaches contact (walk %d, charge %d, range %lld, contact %d)"),
+                         int32(G.Army[0].Walking), G.Army[0].ChargeTicks, int64(G.Reach(G.Army[0], G.Army[1]).Raw()), Contact),
+                         G.Army[0].Walking &&
+                         G.Reach(G.Army[0], G.Army[1]).Raw() <= Contact + 800);
                 TestEqual(TEXT("Charge loop on approach"), G.Army[0].SkillSlot, 5);
             }
             G.Step();
@@ -265,9 +562,9 @@ bool FZAngelStanceTest::RunTest(const FString&)
         if (I == BattleTime::Hz - 1)
         {
             TestFalse(TEXT("Ready does not lock movement"), G.MovementLocked(G.Army[1]));
-            G.Army[1].Next = 1;
+            G.Army[1].Walking = true;
             TestFalse(TEXT("Grounded seraph remains free to act"), G.MovementLocked(G.Army[3]));
-            G.Army[3].Next = 1;
+            G.Army[3].Walking = true;
             G.Army[4].Angel.Slot = FAngelSpell::Sword;
             G.Army[4].Angel.Start = G.Tick;
             G.Army[4].PlaySkill(FAngelSpell::Sword, G.Tick);

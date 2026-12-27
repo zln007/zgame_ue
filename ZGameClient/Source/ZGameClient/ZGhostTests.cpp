@@ -339,7 +339,7 @@ bool FZGhostSkillsTest::RunTest(const FString&)
     TestTrue(TEXT("Refresh, no stacking"), G.Army[2].SealUntil == Refresh && !G.Army[2].Sealed(Refresh));
     Reset(4);
     Add(Spirit, 0);
-    Add(Guard, 1, 2);
+    Add(Guard, 1, 4);
     Add(Guard, 1).ShieldUntil = 10;
     G.Step();
     TestEqual(TEXT("No cooldown on an empty candidate set"), G.Army[0].SealReady, 0);
@@ -377,6 +377,8 @@ bool FZGhostSkillsTest::RunTest(const FString&)
     Add(Guard, 0);
     G.Programs[1].Add(1001).Rules.Add({1004, {2}, {}, {}, {9}, {{3}}});
     Add(Guard, 1).Cooldown = 0;
+    G.Army[1].Feet = G.Army[1].PreviousFeet = G.CenterXY(At);
+    G.Army[2].Feet = G.Army[2].PreviousFeet = G.CenterXY(At) + FIntPoint(2*G.BodyRadius(G.Army[1]),0);
     G.Step();
     TestTrue(TEXT("Physical AI retargets past an immune enemy"), G.Army[0].Ward.Amount == 20 &&
              G.Impacts.Num() == 1 && G.Impacts[0].Target == G.Army[1].Serial);
@@ -425,6 +427,21 @@ bool FZGhostSkillsTest::RunTest(const FString&)
         Add(Spirit, 1, 1, true).HP = 0;
         G.Step();
         TestTrue(TEXT("Cannot possess the same soldier twice"), G.Army[1].Side == 0 && G.Army[1].PossessedAt == 1);
+    }
+    for (bool Custom : {false,true})
+    {
+        Reset(4);
+        if (Custom)
+            G.Programs[0].Add(2003).Rules.Add({1, {3}, {}, {}, {3}, {{1, FGhostRules::PossessSlot}}});
+        Add(Spirit, 0, 0, true).HP = 0;
+        Add(Guard, 1, 1);
+        Add(Guard, 1, 3).HP = 10;
+        Add(Guard, 1, 4).HP = 1;
+        for (auto& V : G.Army) V.Feet = V.PreviousFeet = G.CenterXY(V.Cell);
+        G.Step();
+        TestTrue(TEXT("Possession defaults to nearest, death selector can pick lowest HP within three"),
+            G.Army.Num() == 3 && G.Army[0].Side == int32(Custom) && G.Army[1].Side == int32(!Custom) &&
+            G.Army[2].Side == 1 && G.SpiritLinks.Num() == 1);
     }
     FBattle Headless;
     if (!Headless.Load(false))

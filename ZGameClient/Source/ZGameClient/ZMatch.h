@@ -5,7 +5,7 @@ namespace ZGame
 {
 // A frame contains the ordered inputs applied immediately before Step advances to its tick.
 enum class EMatchOp : uint8 { Build, Upgrade, Cast, Auto, PlayCard, MergeCards, UseSpecial, ChooseChest,
-                              AimSpecial, PairSpecial, DiscardSpecial, Recruit, SellTower };
+                              AimSpecial, PairSpecial, DiscardSpecial, Recruit, SellTower, ToggleCommand, PortalBatch, BeaconMove };
 struct FMatchInput
 {
     EMatchOp Op = EMatchOp::Build;
@@ -16,6 +16,17 @@ struct FMatchInput
     {
         return {EMatchOp::PairSpecial, Token, int32(uint32(First) | (uint32(Second) << 16))};
     }
+    // Batch packs the slot mask and deal generation. Beacon packs two stable tower tokens.
+    static FMatchInput Batch(int32 Gate, int32 Mask, int32 NextToken)
+    {
+        return {EMatchOp::PortalBatch, Gate, Mask | (NextToken << HandRules::MaxCards)};
+    }
+    static FMatchInput Beacon(int32 Gate, int32 Tower, int32 Dest)
+    {
+        return {EMatchOp::BeaconMove, Dest, int32(uint32(Gate) | (uint32(Tower) << 16))};
+    }
+    int32 PortalMask() const { return B & ((1 << HandRules::MaxCards) - 1); }
+    int32 PortalGeneration() const { return uint32(B) >> HandRules::MaxCards; }
     int32 FirstTarget() const { return B & 0xffff; }
     int32 SecondTarget() const { return uint32(B) >> 16; }
     bool AllowedInMode(bool HandMode) const
@@ -24,7 +35,8 @@ struct FMatchInput
         if (Op == EMatchOp::Cast) return B == 0;
         return Op != EMatchOp::PlayCard && Op != EMatchOp::MergeCards && Op != EMatchOp::UseSpecial &&
                Op != EMatchOp::ChooseChest && Op != EMatchOp::PairSpecial && Op != EMatchOp::AimSpecial &&
-               Op != EMatchOp::DiscardSpecial && Op != EMatchOp::Recruit;
+               Op != EMatchOp::DiscardSpecial && Op != EMatchOp::Recruit &&
+               Op != EMatchOp::PortalBatch && Op != EMatchOp::BeaconMove;
     }
     bool Valid(const FBattle& Game, int32 TileCount) const;
 };
@@ -65,7 +77,22 @@ struct FMatchSetup
     // Both modes allow smaller decks. Hand battles check troop ranks from highest to lowest.
     // Undead Court banners recruit within two hexes for ten seconds.
     // Both modes choose the highest unlocked, usable skill for an unspecified cast.
-    static constexpr uint32 BuildingVersion = 59, HandVersion = 120;
+    // Unspecified casts skip skills explicitly assigned to earlier rules.
+    // Named AI commands are toggled by deck-order index before the next simulation step.
+    // Eight deployment slots, with up to two epics and two legendaries.
+    // Commanded marches re-evaluate at cell centers and can turn back to intercept a passing unit.
+    // A directed cast reserves its slot for all later "any" actions, including across command switches.
+    // Pikeman 3073 reduces damage taken from cavalry by its exported multiplier.
+    // Card-built temporary camps wait for construction before spawning and counting down.
+    // Unit skills without an explicit damage exception use the caster's damage type and target defense.
+    // Merging at one star below breakthrough counts every star on the second card as overflow.
+    // 3074 collects souls on undead deaths and executes low-health enemy undead.
+    // Hand 133 adds portal deployment, batch selection and beacon relocation.
+    // Both modes now anticipate allied traffic when choosing a local step.
+    // Bombers require uninterrupted travel and hit each soldier once at detonation.
+    // Circular skill areas, ranged pact, death targeting and local ship aura.
+    // Astrologers prefer soldiers and towers for the centre and each random meteor landing.
+    static constexpr uint32 BuildingVersion = 75, HandVersion = 138;
     static constexpr uint32 RulesVersion = HandRules::Enabled ? HandVersion : BuildingVersion;
     bool HandMode = false;
     EReplayRules ReplayRules = EReplayRules::Current;

@@ -7,7 +7,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 project = Path(__file__).resolve().parents[1]
 source = project.parents[2] / 'tools/fonts/src/NotoSansSC[wght].ttf'
 font = TTFont(source, recalcTimestamp=False)
-text = ''.join(map(chr, range(32, 127))) + '闪闪军团部队集结中进入游戏'
+text = ''.join(map(chr, range(32, 127))) + '肉鸽兵团部队集结中进入游戏'
 missing = set(text).difference(map(chr, font.getBestCmap()))
 if missing:
     raise ValueError(f'Missing title glyphs: {sorted(missing)}')

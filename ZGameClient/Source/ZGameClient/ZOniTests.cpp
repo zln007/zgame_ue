@@ -234,8 +234,10 @@ bool FZOniTest::RunTest(const FString&)
     const FFixed MagicArmor = G.Armor(G.Army[1]) * .8f;
     const FFixed Slash = Card.AttackPower(3) - MagicArmor;
     const FFixed Pulse = Card.AttackPower(3) * BaseRules.AttackPerStack;
-    const FFixed AfterPulse = 5000.f - 2 * (Slash + Pulse);
-    TestFixedEqual(*this, TEXT("Refresh retains the original pulse clock and ignores armor"), G.Army[1].HP, AfterPulse, .001f);
+    const FFixed TwoStackPulse = FMath::Max(FFixed(1), 2 * Pulse - MagicArmor);
+    const FFixed OneStackPulse = FMath::Max(FFixed(1), Pulse - MagicArmor);
+    const FFixed AfterPulse = 5000.f - 2 * Slash - TwoStackPulse;
+    TestFixedEqual(*this, TEXT("Refresh retains the original pulse clock and subtracts magic armor"), G.Army[1].HP, AfterPulse, .001f);
     for (int32 Stack = 2; Stack < BaseRules.MaxStacks; ++Stack)
         Swing();
     const FFixed Blast = BaseRules.MaxStacks * Card.AttackPower(3) * BaseRules.BlastAttackMul - MagicArmor;
@@ -251,8 +253,28 @@ bool FZOniTest::RunTest(const FString&)
     G.Step();
     const int32 Pulses = BaseRules.YomiDuration / BattleTime::Hz;
     TestTrue(TEXT("Fire survives owner removal and expires on schedule"), G.Army.Num() == 1 &&
-        FixedNear(G.Army[0].HP, AfterBlast - Slash - Pulses * Pulse, .002f) && !G.Army[0].Yomi.Stacks &&
+        FixedNear(G.Army[0].HP, AfterBlast - Slash - Pulses * OneStackPulse, .002f) && !G.Army[0].Yomi.Stacks &&
         G.Army[0].NoHealUntil == G.Tick - BaseRules.YomiDuration % BattleTime::Hz + BaseRules.CurseTicks);
+
+    // Living Oni loses Yomi Blade while Yomi Fire is still burning: fire stays locked to magic (0.8x armor, 2x ghost).
+    {
+        TGuardValue<FFixed> ForceCleave(Card.Oni.Chance, 1);
+        Reset(3, 5);
+        Spawn(Guard, 1).HP = 5000;
+        const int32 Ghost = Find(2003);
+        if (Ghost < 0) return false;
+        Spawn(Ghost, 1).HP = 5000;
+        G.Step();
+        Swing();
+        const int32 FireTick = G.Tick + BattleTime::Hz;
+        G.Army[0].Oni.BladeUntil = G.Tick + 1;
+        Advance(FireTick - G.Tick);
+        TestFalse(TEXT("Blade expired before pulse"), G.Army[0].Oni.BladeActive(G.Tick));
+        const FFixed ExpectedGuard = 5000.f - Slash - OneStackPulse;
+        const FFixed ExpectedGhost = 5000.f - Card.AttackPower(3) * 2 - Pulse * 2;
+        TestFixedEqual(*this, TEXT("Yomi fire stays magic after blade expiry on guard"), G.Army[1].HP, ExpectedGuard, .001f);
+        TestFixedEqual(*this, TEXT("Yomi fire stays magic after blade expiry on ghost"), G.Army[2].HP, ExpectedGhost, .001f);
+    }
 
     Reset(1, 5);
     Card.Oni.Chance = 1;
@@ -333,10 +355,49 @@ bool FZOniTest::RunTest(const FString&)
     TestTrue(TEXT("Default awakening respects the configured radius, one hit per eligible neighbour"),
         G.Army[0].Oni.Stacks(G.Tick) == Neighbours && G.Impacts.Num() == Neighbours && G.Army[0].HP == G.MaxHP(G.Army[0]) &&
         G.Army[7].HP == G.MaxHP(G.Army[7]) && G.Army[8].HP == G.MaxHP(G.Army[8]));
-    auto MaskDamage = [&](const FSoldier& Target) { return FMath::Max(FFixed(1), G.MaxHP(Target) * DamageFraction); };
+    auto MaskDamage = [&](const FSoldier& Target) { return FMath::Max(FFixed(1), G.MaxHP(Target) * DamageFraction - G.Armor(Target)); };
     for (int32 I = 1; I <= 6; ++I)
-        TestFixedEqual(*this, TEXT("Both sides take the configured fraction of max HP"), G.Army[I].HP,
+        TestFixedEqual(*this, TEXT("Both sides take the configured fraction of max HP minus physical armor"), G.Army[I].HP,
             InitialHP - (MaskRules.MaskRadius ? MaskDamage(G.Army[I]) : 0.f), .001f);
+
+    // Awakening switches between physical (skips ghost, 1.0x armor) and magic (hits ghost 2x, 0.8x armor) with Blade.
+    // Legacy Hand127Building65 replay retains untyped awakening and yomi fire damage.
+    {
+        const int32 Ghost = Find(2003);
+        if (Ghost < 0) return false;
+        Reset(4, FOniRules::Mask, true);
+        Spawn(Guard, 1).HP = 500;
+        Spawn(Ghost, 1).HP = 500;
+        const FFixed ZArmor = G.Armor(G.Army[1]);
+        const FFixed PhysExpected = FMath::Max(FFixed(1), G.MaxHP(G.Army[1]) * DamageFraction - ZArmor);
+        G.Step();
+        TestFixedEqual(*this, TEXT("Unenchanted awakening uses physical armor"), 500.f - G.Army[1].HP, PhysExpected, .001f);
+        TestFixedEqual(*this, TEXT("Unenchanted awakening skips physical-immune ghost"), G.Army[2].HP, 500.f);
+        TestEqual(TEXT("Skipped ghost does not count as an awakening hit"), G.Army[0].Oni.Stacks(G.Tick), 1);
+
+        Reset(4, FOniRules::Mask, true);
+        G.Army[0].Oni.BladeUntil = 100;
+        Spawn(Guard, 1).HP = 500;
+        Spawn(Ghost, 1).HP = 500;
+        const FFixed MagicExpected = FMath::Max(FFixed(1), G.MaxHP(G.Army[1]) * DamageFraction - FFixed::Percent(80) * ZArmor);
+        const FFixed GhostExpected = G.MaxHP(G.Army[2]) * DamageFraction * 2;
+        G.Step();
+        TestFixedEqual(*this, TEXT("Enchanted awakening uses magic armor"), 500.f - G.Army[1].HP, MagicExpected, .001f);
+        TestFixedEqual(*this, TEXT("Enchanted awakening deals 2x non-physical damage to ghost"), 500.f - G.Army[2].HP, GhostExpected, .001f);
+        TestEqual(TEXT("Enchanted awakening counts ghost as a hit"), G.Army[0].Oni.Stacks(G.Tick), 2);
+
+        Reset(4, FOniRules::Mask, true);
+        G.ReplayRules = EReplayRules::Hand127Building65;
+        G.Army[0].Oni.BladeUntil = 100;
+        Spawn(Guard, 1).HP = 500;
+        Spawn(Ghost, 1).HP = 500;
+        G.Step();
+        TestFixedEqual(*this, TEXT("Hand127 replay retains untyped awakening on guard"), 500.f - G.Army[1].HP, G.MaxHP(G.Army[1]) * DamageFraction, .001f);
+        TestFixedEqual(*this, TEXT("Hand127 replay retains untyped awakening on ghost"), 500.f - G.Army[2].HP, G.MaxHP(G.Army[2]) * DamageFraction, .001f);
+        Advance(BattleTime::Hz);
+        TestFixedEqual(*this, TEXT("Hand127 replay retains untyped yomi fire pulse"),
+            500.f - G.MaxHP(G.Army[1]) * DamageFraction - G.Army[1].Yomi.Damage, G.Army[1].HP, .001f);
+    }
 
     Reset(4, 6, true);
     Spawn(Guard, 1, 1).ShieldUntil = 80;
@@ -639,7 +700,7 @@ bool FZOniArtTest::RunTest(const FString&)
                 TestTrue(TEXT("The edge crosses the opposing rank at contact"), Reach > 56 && Reach < 88);
         }
     }
-    return TestEqual(TEXT("All registered guard, run, attack and ritual frames"), Count, 96);
+    return TestEqual(TEXT("All registered guard, run, attack and ritual frames"), Count, 117);
 }
 
 namespace

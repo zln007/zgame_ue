@@ -14,6 +14,11 @@ const FAIProgram& FBattle::ProgramFor(int32 Side, int32 Card) const
 
 FBattlePosition FBattle::UnitPosition(const FSoldier& U) const
 {
+    if (RTS())
+    {
+        const auto P = FeetXY(U);
+        return {FFixed::FromRaw(P.X), FFixed::FromRaw(P.Y), 0};
+    }
     const FBattlePosition A(Tiles[U.Cell].Cube);
     if (U.Next < 0) return A;
     const auto D = Tiles[U.Next].Cube - Tiles[U.Cell].Cube;
@@ -22,7 +27,8 @@ FBattlePosition FBattle::UnitPosition(const FSoldier& U) const
 
 FFixed FBattle::Reach(const FSoldier& U, const FSoldier& Target) const
 {
-    return (UnitPosition(U) - UnitPosition(Target)).GetAbsMax();
+    const auto Delta = UnitPosition(U) - UnitPosition(Target);
+    return RTS() ? Delta.Length() : Delta.GetAbsMax();
 }
 
 int32 FBattle::EngageCell(const FSoldier& U) const
@@ -36,6 +42,7 @@ int32 FBattle::EngageCell(const FSoldier& U) const
 // can be propagated without a second traversal or retaining a full path.
 int32 FBattle::Route(const FSoldier& U, int32 Dest, FFixed Range, bool AllowPartial)
 {
+    if (RTS()) return Tiles.IsValidIndex(Dest) ? Dest : INDEX_NONE; // WalkTo resolves sub-cell waypoints.
     const bool Air = Cards[U.Card].Spec(U.Form).Flying;
     auto Screen2 = [&](int32 A, int32 B)
     {

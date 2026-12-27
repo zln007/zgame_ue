@@ -21,12 +21,13 @@ inline FLinearColor CampGateColor(int32 Id, bool Advanced)
     case 2004: return FLinearColor(.085f, 1.f, .79f);
     case 2005: return ManorTint(Advanced);
     case 2006: return GrimoireTint(Advanced);
+    case 2014: return Advanced ? FLinearColor(.12f, 1.f, .38f) : FLinearColor(.06f, .91f, 1.f);
     default: return FLinearColor(1.f, .54f, .12f);
     }
 }
 
 // Fold the original door leaves towards their hinges. The stone arch, windows
-// and emblems stay on the facade. The two open portals only catch the light.
+// and emblems stay on the facade. Open portals only catch the light.
 inline void DrawCampDoors(FSurface& Art, FSurface& Ink, FSurface& Light, const FAtlasRect& Plate,
                           const FCampGate& Gate, FVector Up, FVector Look, bool Red, bool Advanced,
                           int32 Age, FLinearColor Hue, bool Mobile)

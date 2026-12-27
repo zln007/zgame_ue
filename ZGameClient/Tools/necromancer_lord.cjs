@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict');
 const skill='skill/skill1';
 const takes={
-  idle:{anchor:[422,666],ppu:14.25,window:[43,89],ids:[43,52,59,67,75,82]},
+  idle:{anchor:[422,666],ppu:14.25,window:[43,89],ids:[43,46,50,53,56,59,63,66,69,73,76,79,82,86]},
   run:{size:[438,500],gifMs:70,anchor:[232,469],ppu:9.95,window:[4,20],ids:[4,6,8,10,12,14,16,18]},
   attack:{size:[896,390],gifMs:70,anchor:[462,379],ppu:8.4,
     ids:[0,1,2,3,4,6,8,9,10,11,12,13,14,16],

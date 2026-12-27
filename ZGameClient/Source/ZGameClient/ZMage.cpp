@@ -61,9 +61,13 @@ FBattle::FAuras FBattle::AurasAt(const FSoldier& Unit) const
     if (!Tiles.IsValidIndex(Origin))
         return {};
     FAuras Bonus = TowerAuras(Unit);
+    const int32 ArcaneRadius = int32(SkillRadius(TEXT("1055")));
+    const int32 DarkRadius = int32(SkillRadius(TEXT("1071")));
+    const int32 BloodRadius = int32(SkillRadius(TEXT("1067")));
     auto Visit = [&](int32 Cell)
     {
-        for (int32 I : Tiles[Cell].Occupants)
+        const int32 D = Distance(Origin, Cell);
+        for (int32 I : InTarget(Cell))
         {
             const auto& T = Army[I];
             if (T.HP <= 0 || T.Side != Side)
@@ -71,17 +75,15 @@ FBattle::FAuras FBattle::AurasAt(const FSoldier& Unit) const
             const auto& C = Cards[T.Card];
             const auto& Spec = C.Spec(T.Form);
             const int32 Stars = T.Stars(C);
-            if (Spec.Mage.AuraSlot && Stars >= Spec.Mage.AuraSlot)
+            if (D <= ArcaneRadius && Spec.Mage.AuraSlot && Stars >= Spec.Mage.AuraSlot)
                 Bonus.Arcane = FMath::Max(Bonus.Arcane, Spec.Mage.Aura);
-            if (Spec.Knight.Enabled() && Stars >= Spec.Knight.Aura)
+            if (D <= DarkRadius && Spec.Knight.Enabled() && Stars >= Spec.Knight.Aura)
                 Bonus.Dark = FMath::Max(Bonus.Dark, Spec.Knight.DarkAura);
-            if (!Unit.OnTower() && Spec.Vampire.GivesAura(Stars))
+            if (D <= BloodRadius && !Unit.OnTower() && Spec.Vampire.GivesAura(Stars))
                 Bonus.Blood = FMath::Max(Bonus.Blood, Spec.Vampire.Aura);
         }
     };
-    Visit(Origin);
-    for (int32 Cell : Tiles[Origin].Adjacent)
-        Visit(Cell);
+    VisitSkillCells(Origin, FMath::Max3(ArcaneRadius, DarkRadius, BloodRadius), Visit);
     return Bonus;
 }
 
@@ -93,6 +95,13 @@ int32 FBattle::SkillCooldown(const FSoldier& U, int32 Ticks, int32 Slot) const
     FFixed Scale = (1 - ArcaneAura(U)) * (1 - U.Mage.Marks(Tick) * S.PerMark);
     if (Slot == FOniRules::Split && Spec.Oni.Enabled() && ReplayRules != EReplayRules::Hand102)
         Scale *= 1 - Passive(U.Side, Equipment::EEffect::YomiMask) / 100;
+    const auto& GT = Spec.GhostTamer;
+    if (GT.Enabled() && U.Stars(Cards[U.Card]) >= GT.LifeSlot && U.GhostTamer.JobCounts[4] > 0)
+    {
+        const FFixed Reduce = FMath::Min(FFixed::Percent(80),
+            (GT.CDReducePercent / 100) * U.GhostTamer.JobCounts[4] * U.GhostTamer.EnhanceMul(U.Stars(Cards[U.Card]), GT));
+        Scale *= 1 - Reduce;
+    }
     return FMath::Max(0, (Ticks * Scale).Ceil());
 }
 
@@ -113,29 +122,43 @@ int32 FBattle::TeleportLanding(const FSoldier& Mage, const FSoldier& Ally) const
     auto Fits = [&](int32 Cell)
     {
         const auto& T = Tiles[Cell];
-        return Cell != Ally.Cell && T.Site == ESite::Empty && (Cell == Ally.Next || T.Count[Ally.Side] < 5) &&
+        return Cell != Ally.Cell && T.Site == ESite::Empty && (RTS() || Cell == Ally.Next || T.Count[Ally.Side] < 5) &&
                (T.Terrain != 102 || Cards[Ally.Card].Spec(Ally.Form).Flying);
     };
-    if (Fits(Mage.Cell))
-        return Mage.Cell;
-    for (int32 Adj : Tiles[Mage.Cell].Adjacent)
-        if (Fits(Adj))
-            return Adj;
-    return INDEX_NONE;
+    int32 Landing = INDEX_NONE;
+    VisitSkillCells(Mage.Cell, int32(SkillRadius(TEXT("3053"))), [&](int32 Cell)
+    {
+        if (Landing == INDEX_NONE && Fits(Cell)) Landing = Cell;
+    });
+    return Landing;
 }
 
 void FBattle::MageTargets(const FSoldier& U, FAIAbility& Spell) const
 {
     const bool Pull = Spell.Slot == Cards[U.Card].Spec(U.Form).Mage.TeleportSlot;
+    const bool PhysicalStorm = Spell.Slot == Cards[U.Card].Spec(U.Form).Blizzard.Slot &&
+                               TypedSkillDamage() && AttackKind(U) == EDamageKind::Physical;
     for (int32 I = 0; I < Army.Num(); ++I)
     {
         const auto& T = Army[I];
         if (Pull ? TeleportLanding(U, T) >= 0 :
-            T.Side != U.Side && T.HP > 0 && !T.Invincible(Tick) && Distance(U.Cell, T.Cell) <= Spell.Range)
+            T.Side != U.Side && T.HP > 0 && !T.Invincible(Tick) &&
+            !(PhysicalStorm && Cards[T.Card].Spec(T.Form).Ghost.ImmunePhysical) &&
+            (RTS() ? Reach(U,T) : FFixed(Distance(U.Cell, T.Cell))) <= Spell.Range)
             Spell.Eligible.Add(I);
     }
     if (!Pull)
         SkillBuildings(U, Spell);
+}
+
+bool FBattle::PreferMeteorTargets(const FSoldier& U, FAIAbility& Spell) const
+{
+    if (!MeteorPriority() || Spell.Slot != FMageRules::Meteor || !Cards[U.Card].Spec(U.Form).Mage.Count)
+        return false;
+    const auto Tower = [this](int32 Cell) { return Tiles[Cell].Site == ESite::Tower; };
+    if (Spell.Eligible.IsEmpty() && !Spell.Buildings.ContainsByPredicate(Tower))
+        return false;
+    return Spell.Buildings.RemoveAll([&](int32 Cell) { return !Tower(Cell); }) > 0;
 }
 
 bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
@@ -179,6 +202,8 @@ bool FBattle::TryMageCast(FSoldier& U, const FAIOrder& Order)
     FAIAbility Options{Slot, ReadyAt, 0, Range, !Pull};
     MageTargets(U, Options);
     const auto Want = Directed ? Order.Target : FAITarget{};
+    if (Want.Kind == EAITarget::None)
+        PreferMeteorTargets(U, Options);
     int32 Cell = INDEX_NONE, Serial = INDEX_NONE, Score = MIN_int32;
     for (int32 I : Options.Eligible)
     {
@@ -261,7 +286,7 @@ void FBattle::Relocate(FSoldier& T, int32 Dest)
     T.Slot = Tiles[Dest].Count[T.Side]++;
     Tiles[Dest].Occupants.Add(I);
     SyncTerrain(T);
-    Capture(Dest, T.Side);
+    if (RTS()) ResetFoot(T); else Capture(Dest, T.Side);
 }
 
 void FBattle::ResolveMageCasts()
@@ -273,7 +298,7 @@ void FBattle::ResolveMageCasts()
     Meteors.RemoveAll([this](const FMeteorShot& M) { return (Tick - M.Contact) * BattleTime::Ms >= M.BurstMs; });
     for (auto& U : Army)
     {
-        if (!U.Mage.Slot || U.HP <= 0 || U.Frost.Frozen(Tick))
+        if (!U.Mage.Slot || U.HP <= 0 || U.Frost.Disabled(Tick))
             continue;
         const auto& C = Cards[U.Card].Spec(U.Form);
         if (Tick != U.Mage.Start + C.Fireball.ReleaseTicks)
@@ -293,20 +318,29 @@ void FBattle::ResolveMageCasts()
             continue;
         const auto& Owner = Volley.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Mage;
-        const int32 Radius = Volley.Launched < Rules.Guaranteed ? 0 : 1;
+        const FFixed Radius = Volley.Launched < Rules.Guaranteed ? FFixed(0) : SkillRadius(TEXT("1056"));
         TArray<int32, TInlineAllocator<35>> Targets;
+        TArray<int32, TInlineAllocator<8>> OtherBuildings;
         for (const auto& T : Army)
-            if (T.Side != Owner.Side && T.HP > 0 && !T.Invincible(Tick) && Distance(T.Cell, Volley.Center) <= Radius)
-                Targets.Add(T.Cell);
+            if (T.Side != Owner.Side && T.HP > 0 && !T.Invincible(Tick) &&
+                (RevisedSkillAreas() ? CellInCircle(T.Cell, Volley.Center, Radius) : InArea(T,Volley.Center,Radius)))
+            {
+                if (MeteorPriority()) Targets.AddUnique(T.Cell);
+                else Targets.Add(T.Cell);
+            }
         if (Cards[Owner.Card].Spec(Owner.Form).CanDamageBuildings(FMageRules::Meteor))
         {
-            if (Tiles[Volley.Center].IsEnemySkillBuilding(Owner.Side))
-                Targets.Add(Volley.Center);
-            if (Radius)
-                for (int32 N : Tiles[Volley.Center].Adjacent)
-                    if (Tiles[N].IsEnemySkillBuilding(Owner.Side))
-                        Targets.Add(N);
+            auto AddSite = [&](int32 N)
+            {
+                if (!Tiles[N].IsEnemySkillBuilding(Owner.Side)) return;
+                if (!MeteorPriority()) Targets.Add(N);
+                else if (Tiles[N].Site == ESite::Tower) Targets.AddUnique(N);
+                else OtherBuildings.Add(N);
+            };
+            if (RevisedSkillAreas()) VisitCircleCells(Volley.Center, Radius, AddSite);
+            else VisitSkillCells(Volley.Center, Radius.Ceil(), AddSite);
         }
+        if (Targets.IsEmpty()) Targets.Append(OtherBuildings);
         const int32 Cell = Targets.IsEmpty() ? Volley.Center : Targets[BattleRandom::Index(MeteorRandom, Targets.Num())];
         Meteors.Add({Owner, Cell, Tick, Tick + Rules.Fall});
         Volley.Next += Rules.Spacing;
@@ -333,15 +367,20 @@ void FBattle::ResolveMageCasts()
                 Impact(Hit, nullptr);
             }
             // This is a fixed hit on all current occupants. Wards, invincibility and death effects still apply.
-            for (int32 I : Tile.Occupants)
+            for (int32 I : InTarget(M.Cell))
                 Strike(I, M.BombDamage, 0, nullptr, false, M.Cell, false, nullptr, EMageHit::Meteor, EDamageKind::Untyped);
             continue;
         }
         const auto& Rules = Cards[M.Owner.Card].Spec(M.Owner.Form).Mage;
         // 1056 deals chaos damage, independent of the mage's basic attack.
+        // Hand bombardment and the equipment frost strike retain their own hit rules.
+        const FFixed Radius = !M.FrostPower && RevisedSkillAreas() ? SkillRadius(TEXT("1056_hit")) : FFixed(0);
         if (!M.FrostPower)
-            StrikeSkillBuilding(M.Owner, FMageRules::Meteor, M.Cell, Rules.Damage, EDamageKind::NonPhysical, EMageHit::Meteor);
-        for (int32 I : Tiles[M.Cell].Occupants)
+            VisitCircleCells(M.Cell, Radius, [&](int32 Site)
+            {
+                StrikeSkillBuilding(M.Owner, FMageRules::Meteor, Site, Rules.Damage, EDamageKind::NonPhysical, EMageHit::Meteor);
+            });
+        for (int32 I : InTarget(M.Cell, Radius))
             if (Army[I].HP > 0 && Army[I].Side != M.Owner.Side)
                 Strike(I, M.FrostPower > 0 ? M.FrostPower : Rules.Damage, 0, nullptr, false, M.Owner.Cell, false,
                        &M.Owner, EMageHit::Meteor, EDamageKind::NonPhysical);

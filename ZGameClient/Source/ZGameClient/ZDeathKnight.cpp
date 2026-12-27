@@ -4,10 +4,11 @@ namespace ZGame
 {
 namespace
 {
-bool CanSacrifice(const FSoldier& Caster, const FSoldier& Target, int32 Tick)
+bool CanSacrifice(const FBattle& G, const FSoldier& Caster, const FSoldier& Target, int32 Range)
 {
-    return Target.Serial != Caster.Serial && Target.Side == Caster.Side && Target.Cell == Caster.Cell &&
-           Target.HP > 0 && !Target.Invincible(Tick) && Target.Bomber.BlastAt < 0;
+    return Target.Serial != Caster.Serial && Target.Side == Caster.Side &&
+           Target.HP > 0 && !Target.Invincible(G.Tick) && Target.Bomber.BlastAt < 0 &&
+           (G.RevisedSkillAreas() ? !Target.OnTower() && G.Reach(Caster, Target) <= Range : Target.Cell == Caster.Cell);
 }
 }
 
@@ -40,6 +41,7 @@ bool FDeathKnightRules::Load(const FRow& Row)
     Attack = FFixed(R.GetNumberField(TEXT("attack"))) / 100;
     PactTicks = Seconds(TEXT("pactDuration"));
     PactCD = Seconds(TEXT("pactCooldown"));
+    R.TryGetNumberField(TEXT("pactRange"), PactRange);
     ReleaseTicks = FMath::DivideAndRoundUp(R.GetIntegerField(TEXT("releaseMs")), BattleTime::Ms);
     CastTicks = FMath::DivideAndRoundUp(R.GetIntegerField(TEXT("castMs")), BattleTime::Ms);
     return Lifetime > 0 && ArmyCD > 0 && Invulnerable > 0 && Refund > 0 && FearTicks > 0 &&
@@ -55,8 +57,9 @@ FFixed FBattle::EffectiveAttack(const FSoldier& U, const FAuras& Bonuses, bool C
     // Use the form's movement type even during a temporary landing. Older tapes checked only job.
     const bool Flying = Victim && Victim->Spec(Target->Form).Flying &&
                         (ReplayRules != EReplayRules::Hand99Building56 && !LegacyReplay());
-    const FFixed Base = Spec.AttackPower(U.Stars(Card), Charged, Victim ? Victim->JobId : 0, Flying) *
-                        (1 + U.Oni.Stacks(Tick) * Spec.Oni.AttackBonus);
+    const bool Fortified = Victim && Victim->Spec(Target->Form).Fortified;
+    const FFixed Base = Spec.AttackPower(U.Stars(Card), Charged && !Fortified, Victim ? Victim->JobId : 0, Flying, Fortified) *
+                        (1 + U.Oni.Stacks(Tick) * Spec.Oni.AttackBonus) * GhostTamerAttackMul(U);
     // Garrisoned attacks belong to the soldier. The platform supplies health and armor.
     const FFixed EquipmentScale = PowerScale(U.Side, Race(U), Spec.Oni.Enabled()) +
         (U.Gear.HelmUntil > Tick && U.Raised() ? Passive(U.Side, Equipment::EEffect::SoulHelm) / 100 : 0);
@@ -72,21 +75,23 @@ void FBattle::KnightTargets(const FSoldier& U, FAIAbility& Options) const
     {
         if (U.HP >= MaxHP(U) || U.BlocksHeal(Tick))
             return;
-        for (int32 I : Tiles[U.Cell].Occupants)
-            if (CanSacrifice(U, Army[I], Tick))
+        for (int32 I = 0; I < Army.Num(); ++I)
+            if (CanSacrifice(*this, U, Army[I], R.PactRange))
                 Options.Eligible.Add(I);
         return;
     }
     const bool Raise = Options.Slot == R.Army;
+    const int32 Radius = int32(SkillRadius(TEXT("1026")));
     if (!Raise && Options.Slot != R.Fear)
         return;
     auto Visit = [&](int32 Cell)
     {
         if (Raise && !Fallen.ContainsByPredicate([&](const FFallenUnit& F)
-            { return F.ReservedBy < 0 && Distance(Cell, F.Cell) <= 1 && RaiseCell(U.Side, F) >= 0; }))
+            { return F.ReservedBy < 0 && Distance(Cell, F.Cell) <= Radius && RaiseCell(U.Side, F) >= 0; }))
             return;
         bool Valid = Raise;
-        for (int32 I : Tiles[Cell].Occupants)
+        const auto Candidates = Raise ? Tiles[Cell].Occupants : SkillTargets(Cell, TEXT("3056"));
+        for (int32 I : Candidates)
         {
             const auto& T = Army[I];
             if (T.HP <= 0 || (T.Side == U.Side ? !Raise : T.Invincible(Tick)))
@@ -134,7 +139,7 @@ bool FBattle::TryKnightCast(FSoldier& U, const FAIOrder& Order)
         if (!Best)
             return false;
         S.Victim = Best->Serial;
-        S.Cell = U.Cell;
+        S.Cell = RevisedSkillAreas() ? Best->Cell : U.Cell;
         S.PactReady = StartCooldown(U, Slot, R.PactCD);
     }
     else
@@ -153,8 +158,9 @@ bool FBattle::TryKnightCast(FSoldier& U, const FAIOrder& Order)
         S.Cell = Cell;
         if (Slot == R.Army)
         {
+            const int32 Radius = int32(SkillRadius(TEXT("1026")));
             for (auto& F : Fallen)
-                if (F.ReservedBy < 0 && Distance(Cell, F.Cell) <= 1)
+                if (F.ReservedBy < 0 && Distance(Cell, F.Cell) <= Radius)
                     F.ReservedBy = U.Serial;
             S.ArmyReady = StartCooldown(U, Slot, Cooldown);
         }
@@ -183,7 +189,7 @@ void FBattle::ReleaseKnightCast(FSoldier& U)
             Burst->StartMs = Tick * BattleTime::Ms;
         else
             FearBursts.Add({S.Cell, Tick * BattleTime::Ms});
-        for (int32 I : Tiles[S.Cell].Occupants)
+        for (int32 I : SkillTargets(S.Cell, TEXT("3056")))
         {
             auto& T = Army[I];
             if (T.HP > 0 && T.Side != U.Side && !T.Invincible(Tick))
@@ -192,10 +198,9 @@ void FBattle::ReleaseKnightCast(FSoldier& U)
     }
     else if (U.SkillSlot == R.Pact && U.HP < MaxHP(U) && !U.BlocksHeal(Tick))
     {
-        for (int32 I : Tiles[U.Cell].Occupants)
+        for (auto& T : Army)
         {
-            auto& T = Army[I];
-            if (T.Serial != S.Victim || !CanSacrifice(U, T, Tick))
+            if (T.Serial != S.Victim || !CanSacrifice(*this, U, T, R.PactRange))
                 continue;
             const FFixed Attack = EffectiveAttack(T) * R.Attack;
             Heal(U, T.HP * R.Heal, false); // The pact draws its own transfer and healing pulse.
@@ -218,7 +223,7 @@ void FBattle::ResolveKnights()
         const auto& R = Cards[U.Card].Spec(U.Form).Knight;
         if (U.HP > 0 && Tick < U.CastingUntil - R.CastTicks + R.ReleaseTicks)
             continue;
-        if (U.HP > 0 && !U.Frost.Frozen(Tick))
+        if (U.HP > 0 && !U.Frost.Disabled(Tick))
             ReleaseKnightCast(U);
         else if (U.SkillSlot == R.Army)
             for (auto& F : Fallen)
@@ -230,6 +235,7 @@ void FBattle::ResolveKnights()
 
 void FBattle::GatherSouls(const FSoldier& Dead)
 {
+    // 3054 only refunds cooldown. It leaves the corpse available to revival and summoning.
     auto Visit = [&](int32 Cell)
     {
         for (int32 I : Tiles[Cell].Occupants)
@@ -247,9 +253,7 @@ void FBattle::GatherSouls(const FSoldier& Dead)
                                 Dead.Cell, Dead.Side, Dead.Slot, U.Serial, false});
         }
     };
-    Visit(Dead.Cell);
-    for (int32 Cell : Tiles[Dead.Cell].Adjacent)
-        Visit(Cell);
+    VisitSkillCells(Dead.Cell, int32(SkillRadius(TEXT("3054"))), Visit);
 }
 
 bool FBattle::RaiseSoldier(const FRaisedArmy& Cast, const FFallenUnit& F, FFixed Life)

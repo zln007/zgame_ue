@@ -55,6 +55,8 @@ bool FZFixedBattleTest::RunTest(const FString&)
     Target.Cooldown = 100;
     Target.HP = 100;
     Target.Ward = {E, E, 10};
+    // Place the second infantry at physical contact for this single-tick precision test.
+    Target.Feet=Target.PreviousFeet=G.Army[0].Feet+FIntPoint(G.BodyRadius(G.Army[0])+G.BodyRadius(Target),0);
     G.Step();
     if (!TestEqual(TEXT("Both soldiers survive"), G.Army.Num(), 2)) return false;
     TestEqual(TEXT("15 attack minus a 0.0001 ward and 4.6 armor"), G.Army[1].HP.Raw(), int64(896001));

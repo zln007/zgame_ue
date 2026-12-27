@@ -163,17 +163,20 @@ void FBattle::ReleasePoisonBlast(const FSoldier& U, int32 Center)
     const auto& Spec = Card.Spec(U.Form);
     const auto& Rules = Spec.Necromancer;
     const FFixed Damage = Spec.KnowledgeAt(U.Stars(Card)) * Rules.BlastMultiplier;
-    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
+    const EDamageKind Kind = TypedSkillDamage() ? AttackKind(U) : EDamageKind::Untyped;
+    const FFixed DefenseScale = TypedSkillDamage() ? DefenseScaleFor(Kind) : FFixed(0);
+    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form, Kind};
     auto HitCell = [&](int32 Cell)
     {
-        StrikeSkillBuilding(Owner, Rules.Blast, Cell, Damage, EDamageKind::Untyped, EMageHit::PoisonBlast);
-        for (int32 I : Tiles[Cell].Occupants)
+        StrikeSkillBuilding(Owner, Rules.Blast, Cell, Damage, Kind, EMageHit::PoisonBlast);
+        for (int32 I : SkillTargets(Cell, TEXT("1043")))
         {
             auto& T = Army[I];
-            if (T.HP <= 0 || T.Side == U.Side || T.Invincible(Tick))
+            if (T.HP <= 0 || T.Side == U.Side || T.Invincible(Tick) ||
+                (TypedSkillDamage() && Kind == EDamageKind::Physical && Cards[T.Card].Spec(T.Form).Ghost.ImmunePhysical))
                 continue;
-            const auto Result = Strike(I, Damage, 0, nullptr, false, U.Cell, false, &Owner,
-                                       EMageHit::PoisonBlast, EDamageKind::Untyped);
+            const auto Result = Strike(I, Damage, DefenseScale, nullptr, false, U.Cell, false, &Owner,
+                                       EMageHit::PoisonBlast, Kind);
             if (T.HP <= 0 || Result.Revived)
                 continue;
             auto& Dot = T.SpellPoison;
@@ -184,9 +187,8 @@ void FBattle::ReleasePoisonBlast(const FSoldier& U, int32 Center)
             Dot.Until = Tick + Rules.PoisonTicks;
         }
     };
-    HitCell(Center);
-    for (int32 Cell : Tiles[Center].Adjacent)
-        HitCell(Cell);
+    if (RevisedSkillAreas()) HitCell(Center);
+    else VisitSkillCells(Center, int32(SkillRadius(TEXT("1043"))), HitCell);
 }
 
 void FBattle::TickSpellPoison(FSoldier& U)
@@ -217,7 +219,7 @@ void FBattle::ResolveNecromancers()
         const auto& Rules = Cards[U.Card].Spec(U.Form).Necromancer;
         if (U.HP > 0 && Tick < U.CastingUntil - Rules.CastTicks + Rules.ReleaseTicks)
             continue;
-        if (U.HP <= 0 || U.Frost.Frozen(Tick))
+        if (U.HP <= 0 || U.Frost.Disabled(Tick))
         {
             if (U.SkillSlot == Rules.Raise)
                 for (auto& F : Fallen)
@@ -226,8 +228,8 @@ void FBattle::ResolveNecromancers()
         }
         else if (U.SkillSlot == Rules.Curse)
         {
-            // Lock the hex on cast, then apply once to its current enemy occupants.
-            for (int32 I : Tiles[Cast.Cell].Occupants)
+            // Lock the centre on cast and apply once to each enemy in the area at release.
+            for (int32 I : SkillTargets(Cast.Cell, TEXT("1069")))
             {
                 auto& Target = Army[I];
                 if (Target.HP > 0 && Target.Side != U.Side && !Target.Invincible(Tick))

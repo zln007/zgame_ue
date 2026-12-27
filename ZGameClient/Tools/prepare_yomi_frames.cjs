@@ -6,7 +6,7 @@ const skill = 'skill/skill5';
 const swing = [60,55,55,55,45,40,40,30,30,30,30,30,30,30,40];
 const takes = {
   idle: {size:[438,434], anchor:[229,413], ppu:8.53, pages:36, delayMs:60, loop:true,
-    ids:[0,6,12,18,24,30], times:Array(6).fill(360)},
+    ids:[0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34], times:Array(18).fill(120)},
   run: {size:[510,424], anchor:[280,416], ppu:8.57, pages:36, delayMs:60, loop:true,
     ids:[3,5,7,9,11,13,15,17], times:[120,120,120,130,120,120,120,130]},
   attack: {size:[784,504], anchor:[403,421], ppu:7.22, pages:36, delayMs:50, hit:7,

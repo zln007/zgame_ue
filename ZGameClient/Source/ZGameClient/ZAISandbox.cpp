@@ -36,6 +36,7 @@ bool FAIEditor::Simulate(const FBattle& G, int32 Card, int32 Index)
     Sim.Programs[0].Reset();
     Sim.Programs[1].Reset();
     Sim.Programs[0].Add(G.Cards[Card].Id, Draft);
+    Sim.Deck[0] = {Card};
     auto Map = MakeShared<FJsonObject>();
     Map->SetNumberField(TEXT("id"), 0);
     Map->SetBoolField(TEXT("horizontal"), false);

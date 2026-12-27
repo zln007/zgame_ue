@@ -1,0 +1,202 @@
+{
+  "angel_deploy_voice": {
+    "folder": "battle_sfx",
+    "sound": "angel_deploy_voice",
+    "volume": 100
+  },
+  "archmage_deploy_voice": {
+    "folder": "battle_sfx",
+    "sound": "archmage_deploy_voice",
+    "volume": 100
+  },
+  "arrow_a": {
+    "folder": "battle_sfx",
+    "sound": "arrow_a",
+    "volume": 100
+  },
+  "arrow_b": {
+    "folder": "battle_sfx",
+    "sound": "arrow_b",
+    "volume": 100
+  },
+  "battle_bgm": {
+    "folder": "music",
+    "sound": "CastleSiege_Battle_Loop",
+    "volume": 35
+  },
+  "battle_defeat": {
+    "folder": "ui/sfx",
+    "sound": "battle_defeat",
+    "volume": 100
+  },
+  "battle_victory": {
+    "folder": "ui/sfx",
+    "sound": "battle_victory_v1",
+    "volume": 100
+  },
+  "blade_a": {
+    "folder": "battle_sfx",
+    "sound": "blade_a",
+    "volume": 100
+  },
+  "blade_b": {
+    "folder": "battle_sfx",
+    "sound": "blade_b",
+    "volume": 100
+  },
+  "blast_a": {
+    "folder": "battle_sfx",
+    "sound": "blast_a",
+    "volume": 100
+  },
+  "blast_b": {
+    "folder": "battle_sfx",
+    "sound": "blast_b",
+    "volume": 100
+  },
+  "blizzard_loop": {
+    "folder": "battle_sfx",
+    "sound": "blizzard_loop",
+    "volume": 100
+  },
+  "bomber_explosion": {
+    "folder": "battle_sfx",
+    "sound": "bomber_explosion",
+    "volume": 100
+  },
+  "building_destroy": {
+    "folder": "buildings/CommonWav",
+    "sound": "building_destroy",
+    "volume": 100
+  },
+  "building_hit": {
+    "folder": "buildings/CommonWav",
+    "sound": "building_hit",
+    "volume": 100
+  },
+  "camp_spawn": {
+    "folder": "battle_sfx",
+    "sound": "camp_spawn",
+    "volume": 85
+  },
+  "cavalry_charge_start": {
+    "folder": "battle_sfx",
+    "sound": "cavalry_charge_start",
+    "volume": 100
+  },
+  "fireball_release": {
+    "folder": "battle_sfx",
+    "sound": "Lightning_Skill_Release_002",
+    "volume": 100
+  },
+  "heavy_a": {
+    "folder": "battle_sfx",
+    "sound": "heavy_a",
+    "volume": 100
+  },
+  "heavy_b": {
+    "folder": "battle_sfx",
+    "sound": "heavy_b",
+    "volume": 100
+  },
+  "lobby_bgm": {
+    "folder": "music",
+    "sound": "Lobby_BGM_Loop",
+    "volume": 40
+  },
+  "magic_a": {
+    "folder": "battle_sfx",
+    "sound": "magic_a",
+    "volume": 100
+  },
+  "magic_b": {
+    "folder": "battle_sfx",
+    "sound": "magic_b",
+    "volume": 100
+  },
+  "melee_ambience": {
+    "folder": "battle_sfx",
+    "sound": "melee",
+    "volume": 100
+  },
+  "meteor_impact": {
+    "folder": "battle_sfx",
+    "sound": "meteor_impact",
+    "volume": 100
+  },
+  "meteor_release": {
+    "folder": "battle_sfx",
+    "sound": "meteor_fall",
+    "volume": 100
+  },
+  "mine_place": {
+    "folder": "buildings/CommonWav",
+    "sound": "mine_place",
+    "volume": 100
+  },
+  "mine_upgrade": {
+    "folder": "buildings/CommonWav",
+    "sound": "building_complete",
+    "volume": 100
+  },
+  "priest_smite": {
+    "folder": "battle_sfx",
+    "sound": "priest_smite",
+    "volume": 100
+  },
+  "title_bgm": {
+    "folder": "music",
+    "sound": "TitleScreen_BGM_Loop",
+    "volume": 45
+  },
+  "tower_build_1": {
+    "folder": "buildings/CommonWav",
+    "sound": "Building_001",
+    "volume": 80
+  },
+  "tower_build_2": {
+    "folder": "buildings/CommonWav",
+    "sound": "Building_002",
+    "volume": 80
+  },
+  "tower_build_3": {
+    "folder": "buildings/CommonWav",
+    "sound": "Building_003",
+    "volume": 100
+  },
+  "tower_complete": {
+    "folder": "buildings/CommonWav",
+    "sound": "building_complete",
+    "volume": 100
+  },
+  "tower_place": {
+    "folder": "buildings/CommonWav",
+    "sound": "Construct_Building_Placed_004",
+    "volume": 100
+  },
+  "tower_upgrade": {
+    "folder": "buildings/CommonWav",
+    "sound": "building_complete",
+    "volume": 100
+  },
+  "unit_death": {
+    "folder": "battle_sfx",
+    "sound": "unit_shatter",
+    "volume": 100
+  },
+  "unit_deploy": {
+    "folder": "battle_sfx",
+    "sound": "unit_puff_boots",
+    "volume": 90
+  },
+  "unit_heal": {
+    "folder": "battle_sfx",
+    "sound": "unit_heal_v4",
+    "volume": 100
+  },
+  "unit_shield": {
+    "folder": "battle_sfx",
+    "sound": "unit_shield_v2",
+    "volume": 100
+  }
+}

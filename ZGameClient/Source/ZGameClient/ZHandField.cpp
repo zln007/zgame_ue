@@ -14,20 +14,22 @@ bool FBattle::CanSummonNeutral(int32 Side, const FSpecialCard& Rule, int32 Cell)
 {
     if (!Tiles.IsValidIndex(Cell) || !NeutralUnits.IsValidIndex(Rule.NeutralIndex)) return false;
     const auto& Tile = Tiles[Cell];
-    return !Tile.Terrain && (Tile.InitialSide == Side || Tile.Side == Side) &&
-           Tile.CanStand(NeutralSide, NeutralUnits[Rule.NeutralIndex].Flying);
+    const auto& Spec = NeutralUnits[Rule.NeutralIndex].AdvancedSpec;
+    FIntPoint Foot;
+    return !Tile.Terrain && (Tile.InitialSide == Side || (!RTS() && Tile.Side == Side)) &&
+           Tile.CanStand(NeutralSide, NeutralUnits[Rule.NeutralIndex].Flying) && (!RTS() || FindFoot(Cell,Spec,Foot));
 }
 
 bool FBattle::CanMoveSite(int32 Side, int32 From, int32 To) const
 {
     if (!Tiles.IsValidIndex(From)) return false;
     const auto& Site = Tiles[From];
-    if (Site.Side != Side || Site.Garrisoned() || Site.CastleCamp() ||
+    if (Site.Side != Side || Site.Garrisoned() || Site.Ship() || Site.CastleCamp() ||
         Site.Site == ESite::Castle || Site.Site == ESite::Empty || Site.HP <= 0) return false;
     if (To == INDEX_NONE) return true;
     if (!Tiles.IsValidIndex(To)) return false;
     const auto& Dest = Tiles[To];
-    if (Dest.Site != ESite::Empty || Dest.Terrain || Dest.Occupied()) return false;
+    if (Dest.Site != ESite::Empty || Dest.Terrain || !SiteClear(To) || (RTS() && Dest.InitialSide != Side)) return false;
     if (Site.Site != ESite::Tower) return Dest.Side == Side;
     const int32 Kind = Towers[Site.Tower]->GetIntegerField(TEXT("kind"));
     return Dest.InitialSide == Side || (Dest.Side == Side && Dest.InitialSide == 1 - Side &&
@@ -69,6 +71,7 @@ void FBattle::MoveSite(int32 From, int32 To)
             if (F.Home == From) F.Home = To;
     }
     A.ClearSite();
+    if (RTS()) A.Side = A.InitialSide;
 }
 
 void FBattle::PushEnemies(int32 Side, int32 Center)
@@ -79,7 +82,7 @@ void FBattle::PushEnemies(int32 Side, int32 Center)
     for (int32 I = 0; I < Army.Num(); ++I)
     {
         const auto& U = Army[I];
-        if (U.Side != Side && U.HP > 0 && !U.Invincible(Tick) && Distance(Center, U.Cell) <= 1)
+        if (U.Side != Side && U.HP > 0 && !U.Invincible(Tick) && InArea(U, Center, 1))
             Targets.Add(I);
     }
     Targets.StableSort([&](int32 A, int32 B) { return Distance(Army[A].Cell, Home) < Distance(Army[B].Cell, Home); });
@@ -90,7 +93,9 @@ void FBattle::PushEnemies(int32 Side, int32 Center)
         const int32 D = Distance(U.Cell, Home);
         const int32* Next = Tiles[U.Cell].Adjacent.FindByPredicate([&](int32 Cell)
         {
-            return Distance(Cell, Home) < D && Tiles[Cell].CanStand(U.Side, Flying, Cell == U.Next ? -1 : 0);
+            FIntPoint P;
+            return Distance(Cell, Home) < D && Tiles[Cell].CanStand(U.Side, Flying, Cell == U.Next ? -1 : 0) &&
+                   (!RTS() || FindFoot(Cell,Cards[U.Card].Spec(U.Form),P,Index));
         });
         if (!Next) continue;
         Relocate(U, *Next);
@@ -107,7 +112,7 @@ bool FBattle::TeleportHome(int32 Side, int32 Center, bool White, int32 Start)
     // Each soldier is visited once, even when a landing overlaps the targeted area.
     for (auto& U : Army)
     {
-        if (U.OnTower() || U.Side != Team || U.HP <= 0 || Distance(Center, U.Cell) > 1) continue;
+        if (U.OnTower() || U.Side != Team || U.HP <= 0 || !InArea(U, Center, 1)) continue;
         const bool Flying = Cards[U.Card].Spec(U.Form).Flying && !U.Petrified(Tick);
         const int32 Current = Distance(Home, U.Cell);
         if (Current <= 1) continue;
@@ -184,7 +189,7 @@ void FBattle::TickHandEffects()
         // The last pulse belongs to the expiry tick. Heal checks missing HP and anti-healing at each pulse.
         if (Zone.Effect == ESpecialEffect::Totem && Age > 0 && Tick <= Zone.End && Age % BattleTime::Hz == 0)
             for (auto& U : Army)
-                if (U.Side == Zone.Side && U.HP > 0 && Distance(U.Cell, Zone.Cell) <= 1)
+                if (U.Side == Zone.Side && U.HP > 0 && InArea(U, Zone.Cell, 1))
                     Heal(U, MaxHP(U) * Zone.Power / 100);
         return Tick >= Zone.End;
     });
@@ -195,11 +200,11 @@ bool FBattle::AttackDecoy(FSoldier& U)
     // Taunt overrides the brain directly, bypassing the normal immunity check for hostile skills.
     if (U.OnTower()) return false;
     const FHandZone* Best = nullptr;
-    int32 Range = MAX_int32;
+    FFixed Range = MAX_int32;
     for (const auto& Zone : HandZones)
     {
         if (Zone.Effect != ESpecialEffect::Decoy || Zone.Side == U.Side || Tick < Zone.Start || Tick >= Zone.End) continue;
-        const int32 D = Distance(U.Cell, Zone.Cell);
+        const FFixed D = RTS() ? ToCell(U,Zone.Cell) : FFixed(Distance(U.Cell, Zone.Cell));
         if (D <= Zone.Power && D < Range) { Best = &Zone; Range = D; }
     }
     if (!Best) return false;
@@ -214,6 +219,7 @@ bool FBattle::AttackDecoy(FSoldier& U)
     // Like a building, the puppet can be struck from an adjacent tile. It never captures or blocks a cell.
     if (Range > FMath::Max(FFixed(1), Spec.Range))
     {
+        if (RTS()) { WalkTo(U, {EAIIntent::Move}, Best->Cell); return true; }
         const int32 Step = Route(U, Best->Cell, 1, true);
         if (Step >= 0 && !MovementLocked(U) && Spec.Speed > 0)
         {

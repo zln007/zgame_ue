@@ -2,10 +2,10 @@
 
 namespace ZGame
 {
-// Mobilize and Hourglass affect card-built camps, including neutral summons.
-static bool CanBoostCamp(const FTile& T, int32 Side)
+// Mobilize and Hourglass affect completed card-built camps, including neutral summons.
+static bool CanBoostCamp(const FBattle& Game, const FTile& T, int32 Side)
 {
-    return T.Side == Side && T.TemporaryCamp() && !T.CastleCamp() && T.HP > 0;
+    return T.Side == Side && T.TemporaryCamp() && !T.CastleCamp() && T.HP > 0 && !Game.CampBuilding(T);
 }
 
 // Use the normal rarity curve when a card explicitly draws troops, without a mine/special roll.
@@ -152,14 +152,14 @@ FString FBattle::ApplyTactic(int32 Side, int32 Source, int32 Target, int32 Other
         HandZones.ContainsByPredicate([&](const FHandZone& Z) { return Z.Cell == Target && Z.Effect == E::Decoy; })))
         return TEXT("木偶需要无人空地");
     if (Effect == E::SummonNeutral && !CanSummonNeutral(Side, Rule, Target))
-        return TEXT("请选择本土或已占领的无建筑地块");
+        return TEXT("请选择己方半场的无建筑地块");
     if (!Rule.TargetsUnit() && !Rule.TargetsCell() && !Rule.SelectsTroop() && Target != INDEX_NONE)
         return TEXT("这张牌不需要目标");
     if (Effect == E::LegacyHeavyArmor && Hand.LegacyArmyDefense >= B)
         return TEXT("全军防御已达上限，可弃牌");
 
     const auto Rally = [&](const FSoldier& U) { return U.Side == Side && U.HP > 0 && U.HP * 100 < MaxHP(U) * A; };
-    const auto Camp = [Side](const FTile& T) { return CanBoostCamp(T, Side); };
+    const auto Camp = [this, Side](const FTile& T) { return CanBoostCamp(*this, T, Side); };
     TArray<int32, TInlineAllocator<HandRules::MaxCards>> Troops;
     for (int32 I = 0; I < HandConfig.TroopCapacity; ++I)
         if (Hand.Slots[I].IsTroop() && I != First && (Effect != E::Sacrifice || !Hand.Slots[I].Advanced()))
@@ -388,7 +388,7 @@ FString FBattle::ApplyTactic(int32 Side, int32 Source, int32 Target, int32 Other
         int32 Level = Item.Level, Refund = 0;
         for (int32 N = 0; N < Plays && Level < HandRules::Breakthrough; ++N)
         {
-            const int32 Sum = FHandConfig::MergeSum(Level, A);
+            const int32 Sum = HandConfig.MergeSum(Level, A, LegacyMergeOverflow());
             Level = HandConfig.MergeLevel(Sum);
             Refund += HandConfig.MergeRefund(Sum);
         }
@@ -499,7 +499,7 @@ FString FBattle::ApplyTactic(int32 Side, int32 Source, int32 Target, int32 Other
             if (!Camp(T)) continue;
             const auto& Spec = Cards[T.Card].Spec(T.CampForm());
             // Restore a full lifetime without shortening an earlier bonus. Each repeat adds one more.
-            T.CampRefreshedUntil = FMath::Max(T.CampEnd(Spec), Start + Spec.CampDuration)
+            T.CampRefreshedUntil = FMath::Max(CampEnd(T, Spec), Start + Spec.CampDuration)
                                   + (Plays - 1) * Spec.CampDuration;
         }
         break;
@@ -663,12 +663,12 @@ bool FBattle::AutoTactic(int32 Side, const FHandCard& C)
         })) return false;
         if (Effect == E::Return && !ReturnFallen(Side, Rule, Tick, true)) return false;
         if (Effect == E::Mobilize && !Tiles.ContainsByPredicate([&](const FTile& T)
-            { return CanBoostCamp(T, Side); })) return false;
+            { return CanBoostCamp(*this, T, Side); })) return false;
         if (Effect == E::RefreshBuildings && !Tiles.ContainsByPredicate([&](const FTile& T)
         {
-            if (!CanBoostCamp(T, Side)) return false;
+            if (!CanBoostCamp(*this, T, Side)) return false;
             const auto& Spec = Cards[T.Card].Spec(T.CampForm());
-            return T.CampEnd(Spec) - Tick <= Spec.SpawnTicks();
+            return CampEnd(T, Spec) - Tick <= Spec.SpawnTicks();
         })) return false;
         if (Effect == E::LastStand && !Army.ContainsByPredicate([&](const FSoldier& U)
             { return U.Side == Side && U.HP > 0 && U.HP * 100 < MaxHP(U) * Rule.Params[0]; })) return false;

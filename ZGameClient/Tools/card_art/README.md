@@ -33,7 +33,7 @@ node Tools/export_battle_137.cjs zombie_v2/decay
 
 普攻 14 帧共 840 毫秒。原片第 69 帧（零基 68）对应动作第 5 帧的 160 毫秒。第 5 至 8 帧从同一落拳姿势取干净脚底，剥离原片地面黑圈。原片结束时尚未起身，第 9、10 帧分层转动躯干，后续用起手姿势倒序收招。`ZZombieSlam.h` 在双拳下方绘制 260 毫秒的闪光、碎石、地裂和冲击波，伤害由战斗逻辑决定。
 
-原片索引、配准帧和时序存放在 `SrcTexture/character2/尸王/animation_source_registered/decay/`。UE 使用 `Content/B/battleunits/zombie_v2/decay/frames137`。同一目录上一级的 256 × 256 备用贴图从 343 × 343 高清配准帧按固定窗口无损裁取。保留基础丧尸、旧版尸王和瘟疫光环。
+原片索引、配准帧和时序存放在 `SrcTexture/character2/尸王/animation_source_registered/decay/`。UE 使用 `Content/B/battleunits/zombie_v2/decay/frames137`。`ArtSource/battleunits/zombie_v2/decay/` 的 256 × 256 制作帧从 343 × 343 高清配准帧按固定窗口无损裁取。保留基础丧尸、旧版尸王和瘟疫光环。
 
 使用 `-game -ZAutoBattle -ZCheckUI -ZCheckZombieMotion -ZCaptureUI` 在 UE 演示场景中逐帧验证，添加 `-ZMobile` 可检查移动布局。之后运行 `npm run zombie:review`，从 `Saved/Review/ZombieKing/index.html` 查看原速、慢放、落拳细节与战场取样。
 

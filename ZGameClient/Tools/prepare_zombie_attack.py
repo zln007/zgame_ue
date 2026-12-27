@@ -19,7 +19,7 @@ from scipy import ndimage as nd
 PROJECT = Path(__file__).resolve().parents[1]
 SOURCE = PROJECT.parents[2] / 'SrcTexture/character2/尸王'
 REGISTER = SOURCE / 'animation_source_registered/decay'
-SKIN = PROJECT / 'Content/B/battleunits/zombie_v2/decay'
+SKIN = PROJECT / 'ArtSource/battleunits/zombie_v2/decay'
 PREVIEW = PROJECT.parents[2] / 'outputs/shiwang-attack'
 VIDEO = SOURCE / 'attack.mp4'
 # No return in the take. End on the recorded open hands in reverse order.
@@ -169,7 +169,7 @@ def review(frames, times):
         wrists.paste(panel.crop((89,122,253,226)), (165*i,0))
     wrists.save(directory/'wrist-05-08.png')
     check = Image.new('RGB', (6*240, 5*222))
-    idle = SKIN / 'frames137'
+    idle = PROJECT / 'Content/B/battleunits/zombie_v2/decay/frames137'
     plate = Image.new('RGBA', (HD, HD))
     crop = json.loads((idle/'animation.json').read_text())['actions']['idle']['frameCropBoxes'][0]
     plate.paste(Image.open(idle/'idle/1.png'), crop[:2])

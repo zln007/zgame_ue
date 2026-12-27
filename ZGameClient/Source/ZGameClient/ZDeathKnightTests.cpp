@@ -252,11 +252,11 @@ bool FZDeathKnightTest::RunTest(const FString&)
         G.FearBursts.Num() == 1 && G.FearBursts[0].Cell == Cell && G.FearBursts[0].StartMs == G.Tick * BattleTime::Ms);
     TestTrue(TEXT("The skull effect starts separately on each affected enemy, excluding allies and immune units"),
         G.Army[1].Fear.StartMs == G.Tick * BattleTime::Ms && G.Army[2].Fear.StartMs == G.Army[1].Fear.StartMs &&
-        G.Army[0].Fear.StartMs < 0 && G.Army[3].Fear.StartMs < 0 && G.Army[4].Fear.StartMs < 0);
+        G.Army[0].Fear.StartMs < 0 && G.Army[3].Fear.StartMs < 0 && G.Army[4].Fear.StartMs == G.Army[1].Fear.StartMs);
     TestTrue(TEXT("Fear affects enemy occupants only and does not change attack speed"),
         G.Army[0].Knight.FearReady == 1 + 5 * Second && !G.Army[0].Fear.Active(G.Tick) &&
         G.Army[1].Fear.Until == G.Tick + 6 * Second && G.Army[2].Fear.Chance == .5f &&
-        !G.Army[3].Fear.Active(G.Tick) && !G.Army[4].Fear.Active(G.Tick) && G.AttackRate(G.Army[1]) == 1);
+        !G.Army[3].Fear.Active(G.Tick) && G.Army[4].Fear.Active(G.Tick) && G.AttackRate(G.Army[1]) == 1);
     G.Programs[1].Add(1001).Rules.Add({13, {2}, {}, {}, {9}, {{3}}});
     G.Army[1].Fear.Chance = 1;
     G.Army[1].Cooldown = 0;
@@ -277,7 +277,7 @@ bool FZDeathKnightTest::RunTest(const FString&)
         Reset(4, -1);
         Add(Knight, 0, 0, Promoted).HP = 100;
         Add(Guard, 1).HP = 1;
-        Add(Guard, 0, 1);
+        Add(Guard, 0, 4);
         G.Step();
         TestTrue(TEXT("An enemy alone in reach cannot start Pact or spend its cooldown"),
             !G.Army[0].SkillSlot && G.Army[0].Knight.Victim == INDEX_NONE && !G.Army[0].Knight.PactReady);
@@ -287,7 +287,7 @@ bool FZDeathKnightTest::RunTest(const FString&)
         Add(Knight, 0, 0, Promoted).HP = 100;
         const int32 Enemy = Add(Guard, 1).Serial;
         G.Army[1].HP = 1;
-        const int32 Ally = Add(Guard).Serial;
+        const int32 Ally = Add(Guard, 0, 3).Serial;
         G.Army[2].HP = 50;
         G.Step();
         const int32 Release = 1 + C.Spec(G.Army[0].Form).Knight.ReleaseTicks;
@@ -359,6 +359,7 @@ bool FZDeathKnightTest::RunTest(const FString&)
     TestTrue(TEXT("Ally and enemy deaths refund separately without changing the cast duration"),
         G.Army[0].Knight.ArmyReady == 591 && G.Army[0].CastDuration[5] == 630 &&
         !G.ArcaneAura(G.Army[0]) && G.SkillCooldown(G.Army[0], R.ArmyCD) == 700 && G.SoulTrails.Num() == 2);
+    TestEqual(TEXT("Soul collection leaves both new corpses and the reserved corpse"), G.Fallen.Num(), 3);
     Reset(0, -1);
     Add(Knight).Knight.ArmyReady = 10;
     Add(Guard, 1, 1).HP = 0;

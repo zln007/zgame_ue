@@ -1,12 +1,16 @@
 // Included by ZLandscapeUI.cpp. All team data below is in viewer order, including for the red peer.
 struct FResultSide
 {
-    int32 Team, Area, Kills;
+    int32 Team, Area, Kills, Remaining, Outcome;
+    bool Square;
     float HP, Damage = 0;
 
     FResultSide(const FBattle& Game, int32 Side)
         : Team(Side), Area(Game.Area(Side)), Kills(Game.Kills[Side]), HP(Game.Tiles[Game.Castle[Side]].HP)
     {
+        Square = Game.RTS();
+        Outcome = Game.Winner < 0 ? 0 : Game.Winner==Side ? 1 : -1;
+        Remaining = FMath::RoundToInt(100.0 * HP / FMath::Max(1.,double(Game.Tiles[Game.Castle[Side]].MaxHP)));
         for (const auto& Entry : Game.Reports[Side])
             Damage += float(Entry.Damage);
     }
@@ -18,6 +22,9 @@ const TCHAR* ResultReason(const FResultSide& Mine, const FResultSide& Enemy)
     if (Mine.HP <= 0 && Enemy.HP <= 0) return TEXT("双方主城同时失守");
     if (Mine.HP <= 0) return TEXT("我方主城失守");
     if (Enemy.HP <= 0) return TEXT("攻破敌方主城");
+    if (Mine.Square)
+        return Mine.Outcome == 0 ? TEXT("主城剩余生命比例相同") :
+               Mine.Outcome > 0 ? TEXT("时间到，主城生命比例领先") : TEXT("时间到，主城生命比例落后");
     if (Mine.Area != Enemy.Area)
         return Mine.Area > Enemy.Area ? TEXT("时间到 · 领地领先") : TEXT("时间到 · 领地落后");
     if (Mine.HP != Enemy.HP)
@@ -77,6 +84,9 @@ void FPaint::BattleResult()
         }
     };
     Row(170, TEXT("card_hd/icons/property_1"), TEXT("主城生命"), Sides[0].HP, Sides[1].HP, true);
+    if (G.RTS()) Row(238, TEXT("card_hd/icons/skill_camp"), TEXT("主城剩余 (%)"), Sides[0].Remaining, Sides[1].Remaining);
+    else
+    {
     Row(238, TEXT("card_hd/icons/skill_camp"), TEXT("占领格数"), Sides[0].Area, Sides[1].Area);
     // As on the in-battle HUD, neutral cells occupy the unfilled part of the track.
     Frame(CX - 260*K, Y + 276*K, 520*K, 18*K, Deep, Edge, 5*K);
@@ -87,6 +97,7 @@ void FPaint::BattleResult()
         const int32 Team = Sides[I].Team;
         Gradient(CX + (I ? 256*K - Width : -256*K), Y + 280*K, Width, 10*K,
                  TeamInk[Team], Team ? RGB(0xc73159) : RGB(0x257bcf), 2*K);
+    }
     }
     Row(332, TEXT("card_hd/icons/battle"), TEXT("击杀数"), Sides[0].Kills, Sides[1].Kills);
     Row(400, TEXT("card_hd/icons/property_2"), TEXT("兵种伤害"), Sides[0].Damage, Sides[1].Damage);

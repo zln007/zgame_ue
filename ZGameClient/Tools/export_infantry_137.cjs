@@ -1,8 +1,7 @@
-// Export only base infantry from the approved transparent masters. Keep the
-// original UE and Cocos clips intact for portraits and as fallback art.
+// Export only base infantry from the approved transparent masters.
 const fs = require('node:fs');
 const {runDensity,clarifyRun} = require('./run_sampling.cjs');
-const {battleRatio,cleanMatte} = require('./battle_sprite.cjs');
+const {battleRatio,cleanMatte,sameExport} = require('./battle_sprite.cjs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const sharp = require(require.resolve('sharp', {paths: [__dirname, path.join(__dirname, 'card_art')]}));
@@ -12,9 +11,9 @@ const master = path.resolve(project, '../../../SrcTexture/character2/人族盾�
 const hd = path.join(master, 'animation_source_hd');
 const skill = path.resolve(project, '../../../SrcTexture/demo/人族盾兵/approved_skill_advance');
 const game = path.join(project, 'Content/B');
-const root = path.join(game, 'battleunits/shieldman');
+const root = path.join(project, 'ArtSource/battleunits/shieldman');
 const stage = process.argv.includes('--stage');
-const target = stage ? path.join(project,'Saved/Review/Battle137/staging/shieldman/frames137') : path.join(root, 'frames137');
+const target = stage ? path.join(project,'Saved/Review/Battle137/staging/shieldman/frames137') : path.join(game,'battleunits/shieldman/frames137');
 const review = path.join(project, stage ? 'Saved/Review/Battle137/proof-infantry' : 'Saved/Review/Infantry137');
 const check = process.argv.includes('--check');
 // 137 is the registration canvas, not the texture dimensions or the body height.
@@ -27,7 +26,7 @@ clips['skill/skill1'] = read(path.join(root, 'skill/skill1/animation.json')).cli
 const unit = read(path.join(game, 'config/Landscape.json')).units.find(u => u.dir === 'shieldman');
 const timing = {...unit.clips, ...Object.fromEntries(unit.skillClips.map(s => [s.action, s.durationMs]))};
 const configs = {
-  idle: ['待机', 4, 95, 90, 11.2],
+  idle: ['待机', 12, 95, 90, 11.2],
   run: ['跑步', 6, ...run.translation.map(v => -v / run.scale), 1 / run.scale],
   attack: ['普攻', 18, -attack.dx / attack.scale, -attack.dy / attack.scale, 1 / attack.scale],
   'skill/skill1': ['行进举盾', 7, 401 - 38 / .118, 680 - 74 / .118, 1 / .118]
@@ -53,7 +52,7 @@ async function visibleHeight(file) {
   return bottom-top;
 }
 async function sampling() {
-  const spear = path.join(game,'battleunits/pikeman');
+  const spear = path.join(project,'ArtSource/battleunits/pikeman');
   const clip = read(path.join(spear, 'animation.json')).actions.idle;
   const reference = await Promise.all(clip.frames.map(f => visibleHeight(path.join(spear,'hd3/idle',f))));
   const source = await Promise.all(clips.idle.frames.map((_,i) => visibleHeight(idleFile(i+1))));
@@ -94,9 +93,10 @@ async function render(action, i, pitch) {
   return {png,rgba,box,cropped};
 }
 function publish(file, bytes) {
-  if (check) return assert(fs.readFileSync(file).equals(bytes), 'Out of date ' + file);
   // Leave the editor's asset watcher alone when the export is unchanged.
-  if (fs.existsSync(file) && fs.readFileSync(file).equals(bytes)) return;
+  if (sameExport(file,bytes)) return;
+  // Proofs are local Saved/ artifacts and need not exist in a fresh checkout.
+  assert(!check || !file.startsWith(target + path.sep), 'Out of date ' + file);
   fs.mkdirSync(path.dirname(file), {recursive:true});
   fs.writeFileSync(file, bytes);
 }

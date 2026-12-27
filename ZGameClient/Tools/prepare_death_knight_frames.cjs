@@ -8,7 +8,7 @@ const {runDensity} = require('./run_sampling.cjs');
 const commander = process.argv.includes('--commander');
 const project = path.resolve(__dirname,'..'), unit=commander?'death_knight_v2':'death_knight', skill='skill/skill5';
 const input = path.resolve(project,'../../../SrcTexture/character2',commander?'黑暗统领':'死亡骑士');
-const dest = path.join(input,'animation_source_registered'), game=path.join(project,'Content/B/battleunits',unit);
+const dest = path.join(input,'animation_source_registered'), game=path.join(project,'ArtSource/battleunits',unit);
 const side=137, pivot=[68.5,90], fallback=[68,123];
 const check=process.argv.includes('--check'), sourceOnly=process.argv.includes('--source-only');
 const sha=data=>createHash('sha256').update(data).digest('hex');
@@ -25,7 +25,7 @@ function put(file,bytes) {
 // Measurements are in the original GIF, before sampling for either density.
 const takes=commander ? {
   idle:{size:[422,408],anchor:[211,403],ppu:6.22,loop:true,
-    ids:[0,5,10,15,20,25],times:Array(6).fill(350)},
+    ids:[0,2,4,6,8,10,12,14,16,18,20,22,24,26,28],times:Array(15).fill(140)},
   // Measure the steel soles, not the purple ground flame. Move only the
   // fallback window to fit the wide take. Frame 12 repeats the first pose.
   run:{size:[564,420],anchor:[291,416],ppu:6.22,loop:true,pages:36,delayMs:60,fallbackX:74,
@@ -39,7 +39,7 @@ const takes=commander ? {
     times:[140,...Array(11).fill(70),90,100,90,...Array(7).fill(60),90]}
 } : {
   idle:{size:[416,416],anchor:[208,406],ppu:6.22,loop:true,
-    ids:[0,8,10,15,19,21],times:[550,190,260,460,290,350]},
+    ids:[0,2,4,6,8,10,12,14,16,18,20,22,24,26,28],times:Array(15).fill(140)},
   // Preserve the 700 ms cue. Match frame centres to the planted hoof travel
   // (2..5 in front, 8..12 behind). Frame 14 repeats the contact at 2.
   run:{size:[442,388],anchor:[221,384],ppu:5.77,loop:true,pages:36,delayMs:50,

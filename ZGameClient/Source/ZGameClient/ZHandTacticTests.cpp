@@ -10,9 +10,10 @@ namespace
 {
 struct FTacticBattle : FBattle
 {
+    EReplayRules FixtureRules = EReplayRules::Current;
     int32 Reset(int32 Id)
     {
-        Start(MapFor(false), 441, true);
+        Start(MapFor(false), 441, true, FixtureRules);
         RedAuto = false;
         Tick = 1;
         Hands[0] = {};
@@ -121,7 +122,11 @@ bool FZTacticCards::RunTest(const FString&)
     G.Reset(26);
     G.AddTroop(1, 4);
     TestTrue(TEXT("Wild fragment uses merge overflow"), G.UseSpecial(0, 1, 2).IsEmpty() &&
-        S[1].Advanced() && G.Gold[0] == Gold + G.HandConfig.OverflowGoldPerStar);
+        S[1].Advanced() && G.Gold[0] == Gold + G.HandConfig.MergeRefund(G.HandConfig.MergeSum(4, 2)));
+    G.Reset(26);
+    G.AddTroop(1, 3);
+    TestTrue(TEXT("Wild fragment on 3 stars breaks through without refund"), G.UseSpecial(0, 1, 2).IsEmpty() &&
+        S[1].Advanced() && G.Gold[0] == Gold);
     G.Reset(27);
     TestTrue(TEXT("Loan principal, fractional carry, exact debt cutoff"), G.UseSpecial(0, 1).IsEmpty() &&
         G.Gold[0] == Gold + 80 && G.CreditGold(0, 3) == 2 && G.CreditGold(0, 3) == 1 && H.Debt == 97 &&
@@ -365,9 +370,13 @@ bool FZTacticField::RunTest(const FString&)
     At = G.Reset(37);
     const int32 Kit = G.HandConfig.Specials.IndexOfByPredicate([](const FSpecialCard& R) { return R.Id == 11; });
     H.Slots[1] = {H.NextToken++, Friend, 2, 0, false, Kit};
+    TestTrue(TEXT("Mobilize waits for camp construction"),
+        G.PlayCard(0, 2, At).IsEmpty() && G.CampBuilding(G.Tiles[At]) && !G.UseSpecial(0, 1).IsEmpty());
+    G.Tick += G.HandConfig.CampBuildTicks;
+    H.Slots[0] = {1, INDEX_NONE, 0, G.Tick, false, G.SpecialPool[0]};
     TestTrue(TEXT("Two immediate bonus waves, normal camp timing unchanged"),
-        G.PlayCard(0, 2, At).IsEmpty() && G.UseSpecial(0, 1).IsEmpty() && G.Army.Num() == 2 &&
-        G.Tiles[At].BuiltTick == G.Tick && G.Army[0].HandStars == 2);
+        G.UseSpecial(0, 1).IsEmpty() && G.Army.Num() == 2 &&
+        G.CampStart(G.Tiles[At]) == G.Tick && G.Army[0].HandStars == 2);
     return true;
 }
 
@@ -532,14 +541,15 @@ bool FZRefreshBuildingsTest::RunTest(const FString&)
         auto& Base = G.Tiles[Near[0]];
         auto& Advanced = G.Tiles[Near[1]];
         const auto& Spec = G.Cards[Card];
-        const int32 Built = G.Tick;
+        const int32 Built = Base.BuiltTick;
+        G.Tick += G.HandConfig.CampBuildTicks;
         Base.HP = 17;
         G.Tick += Spec.SpawnTicks() - 1;
         const int32 Gold = G.Gold[Side];
         if (!TestTrue(TEXT("One free cast restores both forms to their own full duration"),
             G.UseSpecial(Side, 1).IsEmpty() && !H.Find(1) && H.Elapsed == 11 && G.Gold[Side] == Gold &&
-            Base.CampEnd(Spec) == G.Tick + Spec.CampDuration && Base.BuiltTick == Built && Base.HP == 17 &&
-            Advanced.CampEnd(Spec.AdvancedSpec) == G.Tick + Spec.AdvancedSpec.CampDuration &&
+            G.CampEnd(Base, Spec) == G.Tick + Spec.CampDuration && Base.BuiltTick == Built && Base.HP == 17 &&
+            G.CampEnd(Advanced, Spec.AdvancedSpec) == G.Tick + Spec.AdvancedSpec.CampDuration &&
             Advanced.Level == 2 && Base.CampStars == 2 && G.Tiles[Enemy].CampRefreshedUntil == INDEX_NONE &&
             G.Tiles[G.Castle[Side]].CampRefreshedUntil == INDEX_NONE && G.Army.IsEmpty())) return false;
         const auto Hash = G.StateHash();
@@ -554,17 +564,18 @@ bool FZRefreshBuildingsTest::RunTest(const FString&)
     const int32 At = G.Reset(42);
     auto& H = G.Hands[0];
     if (!Deploy(0, At, 2)) return false;
+    G.Tick += G.HandConfig.CampBuildTicks;
     auto& Camp = G.Tiles[At];
     const auto& Spec = G.Cards[Card];
     G.Auto = true;
-    G.Tick = BattleTime::Hz;
+    G.Tick = G.CampStart(Camp) + BattleTime::Hz;
     G.Step();
     TestTrue(TEXT("Auto holds the card for the final spawn interval"), H.Find(1) != nullptr);
-    G.Tick = (Camp.CampEnd(Spec) - 1) / BattleTime::Hz * BattleTime::Hz - BattleTime::Hz;
+    G.Tick = (G.CampEnd(Camp, Spec) - 1) / BattleTime::Hz * BattleTime::Hz - BattleTime::Hz;
     G.Step();
     G.Auto = false;
-    TestTrue(TEXT("Auto refreshes before expiry"), !H.Find(1) && Camp.CampEnd(Spec) == G.Tick + Spec.CampDuration);
-    const int32 End = Camp.CampEnd(Spec);
+    TestTrue(TEXT("Auto refreshes before expiry"), !H.Find(1) && G.CampEnd(Camp, Spec) == G.Tick + Spec.CampDuration);
+    const int32 End = G.CampEnd(Camp, Spec);
     G.Tick = End - 1;
     G.Step();
     TestTrue(TEXT("Refreshed camp expires and clears its deadline"),
@@ -572,19 +583,20 @@ bool FZRefreshBuildingsTest::RunTest(const FString&)
 
     G.Reset(42);
     if (!Deploy(0, At, 2)) return false;
+    G.Tick += G.HandConfig.CampBuildTicks;
     H.Doubles = 1;
     G.Loadouts[0] = {{0, INDEX_NONE, 7, INDEX_NONE}};
     G.HandConfig.MirrorChance = HandRules::Scale;
     G.Tick += 3;
     TestTrue(TEXT("Double and mirror each add a full duration"), G.UseSpecial(0, 1).IsEmpty() &&
-        !H.Doubles && H.MirroredAt == G.Tick && G.Tiles[At].CampEnd(Spec) == G.Tick + 3 * Spec.CampDuration);
+        !H.Doubles && H.MirroredAt == G.Tick && G.CampEnd(G.Tiles[At], Spec) == G.Tick + 3 * Spec.CampDuration);
     const int32 Move = G.HandConfig.Specials.IndexOfByPredicate([](const FSpecialCard& R) { return R.Id == 20; });
     const int32 To = G.Tiles[G.Castle[0]].Adjacent[1];
     G.SpecialPool.Add(Move);
     H.Slots[0] = {H.NextToken++, INDEX_NONE, 0, G.Tick, false, Move};
     TestTrue(TEXT("Relocating a refreshed camp moves the deadline with it"), Move >= 0 &&
         G.AimSpecial(0, H.Slots[0].Token, At, To).IsEmpty() && G.Tiles[At].CampRefreshedUntil == INDEX_NONE &&
-        G.Tiles[To].CampEnd(Spec) == G.Tick + 3 * Spec.CampDuration);
+        G.CampEnd(G.Tiles[To], Spec) == G.Tick + 3 * Spec.CampDuration);
     G.Reset(42);
     H.Doubles = 1;
     const auto Seed = H.Random.GetCurrentSeed();
@@ -1022,6 +1034,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZHandRuleCards, "ZGame.Landscape.Hand.Tactics.
 bool FZHandRuleCards::RunTest(const FString&)
 {
     FTacticBattle G;
+    // Includes six-neighbour frontiers, recapture rewards and slot reservations.
+    G.FixtureRules = EReplayRules::Hand131Building68;
     if (!G.Ready()) return false;
     using E = ESpecialEffect;
     auto Rule = [&](int32 Id)
@@ -1435,7 +1449,7 @@ bool FZJudgmentTest::RunTest(const FString&)
     const auto& C = G.NeutralUnits[Card];
     if (!TestTrue(TEXT("Stationary neutral, idle and both trait slots share skill5"),
         C.JobId == 10 && C.RaceId == 2 && C.VoidBody && C.Flying && C.Speed == 0 && C.AdvancedSpec.Speed == 0 &&
-        C.Judgment.Radius == 4 && !C.Judgment.ReplayGap && C.Frames[0].Num() == 6 && C.Frames[1].IsEmpty() && C.Frames[2].IsEmpty() &&
+        C.Judgment.Radius == 4 && !C.Judgment.ReplayGap && C.Frames[0].Num() == 18 && C.Frames[1].IsEmpty() && C.Frames[2].IsEmpty() &&
         C.SkillClips.Num() == 1 && C.SkillClips[0].Slots.Contains(5) && C.SkillClips[0].Slots.Contains(6) &&
         C.SkillClips[0].ReleaseMs == 2000 && C.SkillClips[0].Ends.Num() == 36 &&
         C.Idle.CardDir == TEXT("card_hd/2012"))) return false;

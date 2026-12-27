@@ -37,6 +37,69 @@ float StrideLength(const FCard& Card, const FSoldier& U)
     }
 }
 
+// The shields extend beyond the collision circles. Let the last stride stop a
+// little earlier on screen, keeping the simulation feet and attack reach intact.
+void SpaceMelee(const FBattle& G, TArray<FMarchPose>& Poses, const TMap<int32, int32>& BySerial, FMeleeView View)
+{
+    TArray<FVector2D, TInlineAllocator<128>> Clearance;
+    Clearance.AddZeroed(Poses.Num());
+    const double Column = View.Column;
+    // At default scale the infantry and skeleton shields reach 48 units
+    // together. Leave about five units of daylight between the idle poses.
+    const double Stance = .47 * Column * View.UnitScale;
+    for (int32 I = 0; I < Poses.Num(); ++I)
+    {
+        const auto& U = G.Army[I];
+        const auto& M = Poses[I].Melee;
+        const auto& Plan = U.AI.Plan;
+        const int32 Target = M.Cell != INDEX_NONE ? M.Target :
+            (Plan.Kind == EAIIntent::Attack && Plan.Target.Kind == EAITarget::Unit ? Plan.Target.Id : INDEX_NONE);
+        if (Target == INDEX_NONE || !Poses[I].Free || U.HP <= 0 || G.AttackRange(U) > 0 ||
+            G.Cards[U.Card].Spec(U.Form).Flying) continue;
+        const auto* J = BySerial.Find(Target);
+        if (!J || !Poses[*J].Free) continue;
+        const auto& V = G.Army[*J];
+        if (U.Side == V.Side || V.HP <= 0 || G.Cards[V.Card].Spec(V.Form).Flying) continue;
+        const FVector Delta = Poses[*J].EndFoot - Poses[I].EndFoot;
+        const double Distance = Delta.Size2D();
+        if (Distance >= Stance || Distance < UE_SMALL_NUMBER) continue;
+        // Screen right is world Y on either board. Fade on depth approaches,
+        // and take the strongest request per side so attackers never add up.
+        const double Share = FMath::Min(.1 * Column, .5 * (Stance - Distance)) * FMath::Abs(Delta.Y) / Distance;
+        auto& Left = Clearance[Delta.Y > 0 ? I : *J];
+        auto& Right = Clearance[Delta.Y > 0 ? *J : I];
+        Left.X = FMath::Max(Left.X, Share);
+        Right.Y = FMath::Max(Right.Y, Share);
+    }
+    for (int32 I = 0; I < Poses.Num(); ++I)
+    {
+        if (!Poses[I].Free) continue;
+        auto& M = Poses[I].Melee;
+        // A bomber has no melee swing. Keep its entire approach and windup
+        // on the same foot that will survive in the terminal event.
+        const auto& U = G.Army[I];
+        if (G.Cards[U.Card].Spec(U.Form).Bomber.Enabled())
+        {
+            M.Start = M.Goal = FVector::ZeroVector;
+            continue;
+        }
+        M.Start = M.Goal;
+        if (M.Frozen) continue;
+        const double Want = Clearance[I].Y - Clearance[I].X;
+        // Ease back on disengagement. Never slide into a wall or a rear rank.
+        const double Step = .04 * Column;
+        double Shift = M.Start.Y + FMath::Clamp(Want - M.Start.Y, -Step, Step);
+        while (FMath::Abs(Shift) > .1)
+        {
+            const int32 Across = FMath::RoundToInt(Shift * G.GridScale / Column);
+            const FIntPoint Offset = G.Horizontal ? FIntPoint(Across, 0) : FIntPoint(0, -Across);
+            if (G.FreeFoot(G.FeetXY(U) + Offset, G.BodyRadius(U), false, I)) break;
+            Shift *= .5;
+        }
+        M.Goal.Y = FMath::Abs(Shift) > .1 ? Shift : 0.;
+    }
+}
+
 int32 Claim(uint16& Mask, int32 Preferred)
 {
     if (Preferred < 0 || (Mask & (1 << Preferred)))
@@ -128,6 +191,35 @@ float FAngelStance::Drop(int32 ClockMs) const
     return FMath::Max(0.f, Down - Up);
 }
 
+FVector FMarchPose::FreePoint(const FBattle& G, const TArray<FVector>& Centers, int32 Cell, FIntPoint Foot)
+{
+    const auto D = Foot - G.CenterXY(Cell);
+    const double X = D.X * 112. / G.GridScale, Y = D.Y * 112. / G.GridScale;
+    return Centers[Cell] + (G.Horizontal ? FVector(-Y, X, 2) : FVector(-X, -Y, 2));
+}
+
+int32 FBomberVisual::BurstFrame(const FUnitSpec& Spec, int32 ElapsedMs, bool EffectsOnly)
+{
+    const auto& Ends = Spec.Frames[2];
+    if (ElapsedMs < 0 || Ends.IsEmpty() || ElapsedMs >= Ends.Last() - Spec.ImpactMs) return INDEX_NONE;
+    int32 Age = Spec.ImpactMs + ElapsedMs;
+    // Base frames 6 and 7 still contain the soldier. A splash or shield
+    // delivery must start on smoke, without spawning a second body.
+    if (EffectsOnly && Spec.Dir == TEXT("deathsworn") && Ends.IsValidIndex(7))
+    {
+        const int32 First = Ends[6];
+        Age = First + ElapsedMs * (Ends.Last() - First) / (Ends.Last() - Spec.ImpactMs);
+    }
+    return Ends.IndexOfByPredicate([Age](int32 End) { return Age < End; });
+}
+
+float FBomberVisual::Trail(const FBomberRules& Rules, int32 Stars, int32 RunTicks, float Alpha)
+{
+    constexpr int32 Lead = BattleTime::FromTenths(3);
+    if (!Rules.Charging(Stars, RunTicks + Lead)) return 0.f;
+    return FMath::SmoothStep(float(Rules.ChargeTicks - Lead), float(Rules.ChargeTicks), RunTicks - 1.f + Alpha);
+}
+
 void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeView View)
 {
     const bool SameTick = Tick == G.Tick;
@@ -135,7 +227,7 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
     if (SameTick && Poses.Num() == G.Army.Num())
         return;
     Swap(Previous, Poses);
-    // Engage indexed the last completed poses by serial. A replay seek drops that history.
+    // The serial index refers to the previous tick until all poses are rebuilt.
     if (!SameTick && Tick + 1 != G.Tick) // Countdown poses also advance on negative ticks.
     {
         BySerial.Reset();
@@ -154,13 +246,21 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
         P.Serial = U.Serial;
         P.From = U.Cell;
         P.To = U.Next;
+        P.SimProgress = float(U.Progress);
+        if (G.RTS() && !U.OnTower())
+        {
+            P.Free = true;
+            P.FreeMoving = U.Walking;
+            P.EndFoot = FMarchPose::FreePoint(G, Centers, U.Cell, G.FeetXY(U));
+            P.BeginFoot = U.Walking ? FMarchPose::FreePoint(G, Centers, U.Cell, U.PreviousFeet) : P.EndFoot;
+        }
         P.Holding = U.HoldEdge && P.OnEdge();
         P.CampEdge = U.LeavingCamp && P.OnEdge();
         const auto* Index = BySerial.Find(U.Serial);
         const auto* Old = Index && U.TeleportedAt != G.Tick && U.PossessedAt != G.Tick ? &Previous[*Index] : nullptr;
         // Preserve the rendered takeoff point even for a blink in the middle of a stride.
         // A replay can start between release and landing, with no previous pose to sample.
-        if (U.TeleportedAt >= 0 && G.Cards[U.Card].Oni.Enabled())
+        if (U.TeleportedAt >= 0 && (G.Cards[U.Card].Oni.Enabled() || G.Cards[U.Card].GhostTamer.Enabled()))
         {
             const auto* Warp = G.Teleports.FindByPredicate([&](const FTeleport& W)
                 { return W.BlinkSlot >= 0 && W.Target == U.Serial && W.Tick == U.TeleportedAt && W.To == U.Cell; });
@@ -198,6 +298,8 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
         {
             if (Old->From == U.Cell || Arrived)
                 P.Melee = Old->Melee;
+            else if (P.Free && Old->Free)
+                P.Melee.Goal = Old->Melee.Goal;
             if (Old->SpawnTick != INDEX_NONE)
             {
                 const int32 Id = U.Home != INDEX_NONE || U.SpawnCamp != INDEX_NONE ? G.Cards[U.Card].Id : INDEX_NONE;
@@ -236,21 +338,38 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
             P.Begin = Old->End;
             P.End = 1;
         }
+        else if (Old && Old->OnEdge() && Old->From == U.Cell && Old->End > 0 && U.Next < 0 && !U.Petrified(G.Tick))
+        {
+            // Interception released the reservation at the original cell. Render the last
+            // fraction back to the planted foot without claiming the abandoned slot again.
+            P.To = Old->To;
+            P.Destination = Old->Destination;
+            P.Begin = Old->End;
+            P.End = 0;
+        }
+        else if (P.Holding)
+        {
+            // A ranged attack on an edge retains the reservation without making progress.
+            P.Begin = P.End = Old && Old->To == U.Next ? Old->End : P.SimProgress;
+        }
         else if (P.CampEdge)
         {
-            // The simulation owns the first edge, including pauses and speed changes.
-            P.Begin = Old && Old->To == U.Next ? Old->End : float(U.Progress);
-            P.End = float(U.Progress);
+            P.Begin = Old && Old->To == U.Next ? Old->End : P.SimProgress;
+            P.End = P.SimProgress;
             P.Holding = P.Begin == P.End;
         }
         else if (P.OnEdge())
         {
-            P.Begin = Old && Old->To == U.Next ? Old->End : float(U.Progress);
+            const bool Continuing = Old && Old->To == U.Next;
+            P.Begin = Continuing ? Old->End : P.SimProgress;
             const float Delta = float(G.Cards[U.Card].Spec(U.Form).Speed * G.MoveRate(U) * BattleTime::FixedStep);
-            // Redistribute only the remaining distance if the rate changes.
-            // Include the arrival interval, and never extrapolate past the next center.
-            const int32 Steps = Delta > 0 ? FMath::Max(1, FMath::CeilToInt((1 - float(U.Progress)) / Delta - .00001f)) : 0;
-            P.End = Steps > 0 ? P.Begin + (1 - P.Begin) / (Steps + 1) : P.Begin;
+            // The cached AI order can change between decisions. Use actual progress for
+            // direction, and include the arrival interval in both directions.
+            const bool Returning = Continuing && P.SimProgress < Old->SimProgress;
+            const float Goal = Returning ? 0.f : 1.f;
+            const float Left = FMath::Abs(Goal - P.SimProgress);
+            const int32 Steps = Delta > 0 ? FMath::Max(1, FMath::CeilToInt(Left / Delta - .00001f)) : 0;
+            P.End = Steps > 0 ? P.Begin + (Goal - P.Begin) / (Steps + 1) : P.Begin;
         }
         const auto& Card = G.Cards[U.Card];
         P.FormScale = Card.BattleScale(U.Side, U.Form);
@@ -259,11 +378,11 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
             const auto& Attack = Card.Spec(Card.BattleForm(U.Side, U.Form)).Frames[2];
             if (Old)
                 P.Angel = Old->Angel;
-            const int32 Age = FMath::RoundToInt(U.AttackAge * 1000) + (U.Frost.Frozen(G.Tick) ? BattleTime::Ms : 0);
+            const int32 Age = FMath::RoundToInt(U.AttackAge * 1000) + (U.Frost.Disabled(G.Tick) ? BattleTime::Ms : 0);
             if (!Attack.IsEmpty())
                 P.Angel.Advance(U.MotionMs(G.Tick), Age, Attack.Last(), P.Moving() || U.Angel.Slot != 0);
         }
-        if (!P.Moving() && Centers.IsValidIndex(U.AimCell))
+        if (!P.Free && !P.Moving() && Centers.IsValidIndex(U.AimCell))
         {
             const double Y = P.Holding ? FMath::Lerp(Centers[P.From].Y, Centers[P.To].Y, P.Begin) : Centers[U.Cell].Y;
             const double Across = Centers[U.AimCell].Y - Y;
@@ -276,9 +395,14 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
                 P.AttackMirrored = P.Mirrored;
         }
     }
+    // All previous poses have now been read. Refresh the serial index even
+    // without formation slots so the next tick continues each unit's stride.
+    BySerial.Reset();
     for (int32 I = 0; I < Poses.Num(); ++I)
     {
         auto& P = Poses[I];
+        if (P.Serial != INDEX_NONE)
+            BySerial.Add(P.Serial, I);
         const auto& U = G.Army[I];
         const int32 Side = U.Side;
         if (P.Slot < 0)
@@ -289,6 +413,8 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
             P.SpawnPoint = P.Foot(Centers, U, 0, G.Cards[U.Card].Flying);
     }
     Engage(G, Centers, View);
+    if (G.RTS() && !SameTick)
+        SpaceMelee(G, Poses, BySerial, View);
     // Sample the same moving foot as the sprite at contact, even if no render occurs
     // on that tick. Leave the blast on the paving as the soldier walks away.
     const int32 NowMs = Tick * BattleTime::Ms;
@@ -316,8 +442,9 @@ void FMarch::Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeVie
             // Both board layouts use world Y for screen right. Ignore height and camera movement.
             const FVector Delta = P.Foot(Centers, U, 1, true) - P.Foot(Centers, U, 0, true);
             const double Distance = Delta.Size2D();
-            if (FMath::Abs(Delta.Y) > .08 * Distance)
-                P.Mirrored = Delta.Y < 0;
+            const FVector Travel = P.Free ? P.EndFoot - P.BeginFoot : Delta;
+            if (FMath::Abs(Travel.Y) > .08 * Travel.Size2D())
+                P.Mirrored = Travel.Y < 0;
             const auto& Card = G.Cards[U.Card];
             if (Card.Id == 2007 && Distance > UE_SMALL_NUMBER)
             {
@@ -345,6 +472,28 @@ float FMarchPose::HoofOffset(float AtPhase, int32 Index, const TArray<int32>& En
     return FMath::Clamp((Center - AtPhase) * HoofStride, -3.25f, 3.25f);
 }
 
+bool FMarchPose::FinishStride(const TArray<FVector>& Centers, const FSoldier& Unit, bool Flying, int32 ElapsedMs,
+                              FVector& OutFoot, float& OutPhase) const
+{
+    // A lethal shot has removed the reservation. Follow only the last visible leg,
+    // at its own speed and cadence, stopping at the endpoint even on a long flight.
+    const float Steps = float(ElapsedMs) / BattleTime::Ms;
+    if (!OnEdge())
+    {
+        // The soldier might still have been stepping into a melee stance.
+        OutFoot = Foot(Centers, Unit, 1.f + Steps, Flying);
+        return false;
+    }
+    const float Step = End - Begin;
+    if (!Moving() || FMath::IsNearlyZero(Step))
+        return false;
+    const float Remaining = ((Step > 0 ? 1.f : 0.f) - End) / Step;
+    const float Alpha = 1.f + FMath::Min(Steps, Remaining);
+    OutFoot = Foot(Centers, Unit, Alpha, Flying);
+    OutPhase = RunPhase(Alpha);
+    return Steps < Remaining;
+}
+
 FVector FMarchPose::StandingOffset(int32 Side, int32 Slot)
 {
     const auto& Offset = Formation[Slot >= 0 && Slot < UE_ARRAY_COUNT(Formation) ? Slot : 0];
@@ -354,6 +503,7 @@ FVector FMarchPose::StandingOffset(int32 Side, int32 Slot)
 
 FVector FMarchPose::Foot(const TArray<FVector>& Centers, const FSoldier& Unit, float Alpha, bool Flying) const
 {
+    if (Free) return FMath::Lerp(BeginFoot + Melee.Start, EndFoot + Melee.Goal, FMath::Clamp(Alpha,0.f,1.f));
     const double Progress = FMath::Lerp(Begin, End, Alpha);
     const auto& Start = Centers[From];
     const auto& Goal = OnEdge() ? Centers[To] : Start;

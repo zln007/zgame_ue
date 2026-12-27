@@ -5,7 +5,7 @@ import sys
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1] / "Content/B/battleunits"
+ROOT = Path(__file__).resolve().parents[1] / "ArtSource/battleunits"
 
 
 def measure(directory, count):

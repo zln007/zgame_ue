@@ -23,7 +23,7 @@ bool FGargoyleRules::Load(const FRow& Row)
 bool FBattle::CanLand(const FSoldier& U) const
 {
     const auto& Tile = Tiles[U.Cell];
-    return U.HP > 0 && !U.Petrified(Tick) && !U.Frost.Frozen(Tick) &&
+    return U.HP > 0 && !U.Petrified(Tick) && !U.Frost.Disabled(Tick) &&
         (U.OnTower() || Tile.Site == ESite::Empty) && Tile.Terrain != 102;
 }
 }

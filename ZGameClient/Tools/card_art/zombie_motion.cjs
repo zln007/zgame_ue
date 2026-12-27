@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {execFileSync}=require('node:child_process');
 const sharp=require('sharp'),assert=require('node:assert/strict'),rig=require('./decay_rig.cjs');
 const project=path.resolve(__dirname,'../..');
-const base=project+'/Content/B/battleunits/zombie_v2';
+const base=project+'/ArtSource/battleunits/zombie_v2';
 const ue=base+'/decay',review=project+'/Saved/Review/ZombieKing';
 const read=file=>JSON.parse(fs.readFileSync(file));
 const source=read(base+'/animation.json').actions;
@@ -35,8 +35,8 @@ function stage(action,w,h,origin,ms){
   for(let i=0;i<12;i++)s+='<ellipse cx="'+x+'" cy="'+(y-2)+'" rx="'+(118-5*i)+'" ry="'+(15-i*.8)+'" fill="#0e0b15" opacity=".085"/>';
   return svg(w,h,s);
 }
-async function pose(action,i) {
-  const {svg:frame,root:foot,origin}=rig.draw(action,i);
+async function pose(action,i,idleCount=6) {
+  const {svg:frame,root:foot,origin}=rig.draw(action,i,idleCount);
   const {data,info:{width:w,height:h}}=await sharp(frame,{density:36}).ensureAlpha().raw().toBuffer({resolveWithObject:true});
   const [l,t,r,b]=bounds(data,w,h);
   const cx=(foot[0]-origin[0])/2,cy=(foot[1]-origin[1])/2;
@@ -58,8 +58,8 @@ async function pose(action,i) {
 async function exportClip(action) {
   const {durationMs,loop}=source[action];
   const count=durationMs.length;
-  assert.equal(count,action==='run'?rig.steps.length:6);
-  const frames=await Promise.all(durationMs.map((_,i)=>pose(action,i)));
+  assert.equal(count,action==='run'?rig.steps.length:count);
+  const frames=await Promise.all(durationMs.map((_,i)=>pose(action,i,count)));
   const settings=manifest.actions[action]={density:frames[0].density,durationMs,loop,frames:[]};
   const clip=[],sheet=[];
   let ms=0;
@@ -91,10 +91,14 @@ async function exportClip(action) {
 }
 (async()=>{
   fs.mkdirSync(review,{recursive:true});
-  for(const key of ['run','idle'])await exportClip(key);
+  const idleOnly=process.argv.includes('--idle-only');
+  for(const key of (idleOnly?['idle']:['run','idle']))await exportClip(key);
   publish('animation.json',json(manifest));
   const options={cwd:project,stdio:'inherit'};
-  execFileSync('python3',['Tools/prepare_zombie_attack.py'],options);
+  if(!idleOnly){
+    const py=process.env.ZGAME_PYTHON||'python3';
+    execFileSync(py,['Tools/prepare_zombie_attack.py'],options);
+  }
   execFileSync(process.execPath,['Tools/export_battle_137.cjs','zombie_v2/decay'],options);
 })().catch(e=>{console.error(e);process.exitCode=1});
 

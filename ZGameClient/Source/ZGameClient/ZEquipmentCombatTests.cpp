@@ -480,7 +480,8 @@ bool FZEquipmentCombatTest::RunTest(const FString&)
         TestEqual(TEXT("Seven cells count as 70, edges only count actual cells, partial set uses real hits"),
                   General.Oni.Stacks(G.Tick), Expected);
         TestTrue(TEXT("Only one actual hit, full bonus applies and no fake kills"),
-            G.Army[1].HP == HP - G.MaxHP(G.Army[1]) * Rules.MaskDamage && G.Impacts.Num() == 1 &&
+            G.Army[1].HP == HP - FMath::Max(FFixed(1), G.MaxHP(G.Army[1]) * Rules.MaskDamage - FFixed::Percent(80) * G.Armor(G.Army[1])) &&
+            G.Impacts.Num() == 1 &&
             G.EffectiveAttack(General) == BaseAttack * (1 + Expected * Rules.AttackBonus) &&
             G.Army[1].Yomi.Until == G.Tick + Rules.YomiDuration + Expected * Rules.ExtraTicks);
         G.Tick = General.Oni.MaskUntil;

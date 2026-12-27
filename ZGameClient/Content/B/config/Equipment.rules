@@ -2,9 +2,7 @@
   "cards": {
     "1": {
       "name": "死亡法典",
-      "boundUnitIds": [
-        2002
-      ],
+      "boundUnitIds": [],
       "active": "范围感染",
       "passive": "",
       "ranks": [
@@ -32,9 +30,7 @@
     },
     "2": {
       "name": "死亡头冠",
-      "boundUnitIds": [
-        2002
-      ],
+      "boundUnitIds": [],
       "active": "",
       "passive": "亡灵生命+10%",
       "ranks": [
@@ -66,9 +62,7 @@
     },
     "3": {
       "name": "死亡披风",
-      "boundUnitIds": [
-        2002
-      ],
+      "boundUnitIds": [],
       "active": "",
       "passive": "亡灵移速+1",
       "ranks": [
@@ -100,9 +94,7 @@
     },
     "4": {
       "name": "死亡指环",
-      "boundUnitIds": [
-        2002
-      ],
+      "boundUnitIds": [],
       "active": "",
       "passive": "亡灵攻击+10%",
       "ranks": [
@@ -1492,7 +1484,7 @@
     },
     "117": {
       "name": "亡者王庭",
-      "detail": "亡灵大军唤起亡灵后，在施法格立旗10秒。旗帜格及邻近2格内新阵亡且留尸的敌兵全部转为我方亡灵，人数不限。"
+      "detail": "亡灵大军唤起亡灵后，在施法格立旗10秒。军旗范围内新阵亡且留尸的敌兵全部转为我方亡灵，人数不限。"
     },
     "118": {
       "name": "霜星审判",

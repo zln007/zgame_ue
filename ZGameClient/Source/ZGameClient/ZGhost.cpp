@@ -17,6 +17,8 @@ bool FGhostRules::Load(const FRow& Row, bool Advanced)
     Cooldown = Ticks(TEXT("cooldown"));
     Drain = Ticks(TEXT("drain"));
     PossessRank = Rules.GetIntegerField(TEXT("possessRank"));
+    Rules.TryGetNumberField(TEXT("sealRange"), SealRange);
+    Rules.TryGetNumberField(TEXT("possessRange"), PossessRange);
     return ImmunePhysical && NonPhysical > 0 && Duration > 0 && Cooldown >= 0 && Drain > 0 &&
         FMath::IsWithinInclusive(SealSlot, 1, 4) && FMath::IsWithinInclusive(DrainSlot, 1, 4) && SealSlot != DrainSlot &&
         (Advanced ? FMath::IsWithinInclusive(PossessRank, 1, 5) : PossessRank == 0);
@@ -37,7 +39,7 @@ bool FBattle::CanAttack(const FSoldier& U, const FSoldier& Target) const
         return false;
     // Both initial selection and the next step of a cached pursuit use occupied cells.
     const auto& Card = Cards[U.Card];
-    if (Card.ReapSoul && Distance(U.Cell, Target.Cell) > Card.ReapRadius)
+    if (Card.ReapSoul && (RTS() ? Reach(U,Target) : FFixed(Distance(U.Cell, Target.Cell))) > Card.ReapRadius)
         return false;
     if (!Cards[Target.Card].Spec(Target.Form).Ghost.ImmunePhysical)
         return true;
@@ -52,7 +54,8 @@ bool FBattle::SealTarget(const FSoldier& U, const FSoldier& Target) const
         (!HasSet(U.Side, Equipment::SilenceWager) ||
          (Target.Side != NeutralSide &&
           (!LegacyContract() || Target.Gear.LegacyContractImmunityUntil() <= Tick))) &&
-        Distance(U.Cell, Target.Cell) <= AttackRange(U);
+        (RTS() ? Reach(U,Target) : FFixed(Distance(U.Cell, Target.Cell))) <=
+            (RevisedSkillAreas() ? FFixed(Cards[U.Card].Spec(U.Form).Ghost.SealRange) : AttackRange(U));
 }
 
 int32 FBattle::ApplySpellDrop(FSoldier& U) const
@@ -110,7 +113,8 @@ bool FBattle::BlockedByContract(FSoldier& U, int32 Slot, int32 Cooldown, int32& 
     {
         const int32 Duration = LegacyEquipment() ? 3 * BattleTime::Hz :
             BattleTime::FromSeconds(Passive(Side, Equipment::EEffect::SpellDrop, 1));
-        FUnitGear::Grant(Best->Gear.Earring, Amount, Tick, Tick + Duration);
+        if (FUnitGear::Grant(Best->Gear.Earring, Amount, Tick, Tick + Duration))
+            Best->WardEffectAt = Tick;
         Tile.SpellDropReady[Side] = Tick + 6 * BattleTime::Hz;
     }
     return false;
@@ -132,8 +136,9 @@ bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
             (Request.Kind == EAITarget::Cell && Request.Cell != T.Cell) ||
             (Request.Kind == EAITarget::Unit && Request.Id != T.Serial))
             continue;
-        if (!Best || Distance(U.Cell, T.Cell) < Distance(U.Cell, Best->Cell) ||
-            (Distance(U.Cell, T.Cell) == Distance(U.Cell, Best->Cell) && T.Serial < Best->Serial))
+        auto RangeTo = [&](const FSoldier& V) { return RTS() ? Reach(U,V) : FFixed(Distance(U.Cell,V.Cell)); };
+        if (!Best || RangeTo(T) < RangeTo(*Best) ||
+            (RangeTo(T) == RangeTo(*Best) && T.Serial < Best->Serial))
             Best = &T;
     }
     if (!Best)
@@ -159,16 +164,25 @@ bool FBattle::TrySeal(FSoldier& U, const FAIOrder& Order)
     return true;
 }
 
-void FBattle::Possess(const FSoldier& Ghost)
+bool FBattle::PossessionTarget(const FSoldier& Ghost, const FSoldier& Target) const
 {
-    const int32 MaxRank = Cards[Ghost.Card].Spec(Ghost.Form).Ghost.PossessRank;
+    const auto& Rules = Cards[Ghost.Card].Spec(Ghost.Form).Ghost;
+    return !Target.OnTower() && Target.HP > 0 && Target.Side != Ghost.Side && Target.PossessedAt < 0 &&
+        Cards[Target.Card].Rank <= Rules.PossessRank &&
+        (!RevisedSkillAreas() || Reach(Ghost, Target) <= Rules.PossessRange);
+}
+
+void FBattle::Possess(const FSoldier& Ghost, const FAITarget& Request)
+{
     FSoldier* Best = nullptr;
-    int32 Nearest = MAX_int32;
+    FFixed Nearest = 0;
     for (auto& T : Army)
     {
-        if (T.OnTower() || T.HP <= 0 || T.Side == Ghost.Side || T.PossessedAt >= 0 || Cards[T.Card].Rank > MaxRank)
+        if (!PossessionTarget(Ghost,T) || Request.Kind == EAITarget::Building ||
+            (Request.Kind == EAITarget::Unit && T.Serial != Request.Id) ||
+            (Request.Kind == EAITarget::Cell && T.Cell != Request.Cell))
             continue;
-        const int32 D = Distance(Ghost.Cell, T.Cell);
+        const FFixed D = RevisedSkillAreas() ? Reach(Ghost,T) : FFixed(Distance(Ghost.Cell,T.Cell));
         if (!Best || D < Nearest || (D == Nearest && T.Serial < Best->Serial))
         {
             Best = &T;

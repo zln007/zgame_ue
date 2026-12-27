@@ -6,17 +6,17 @@ const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const {runDensity,clarifyRun} = require('./run_sampling.cjs');
-const {battleRatio,cleanMatte} = require('./battle_sprite.cjs');
+const {battleRatio,cleanMatte,sameExport} = require('./battle_sprite.cjs');
 const {removeWindupTrail,heavyImpact} = require('./cavalry_attack.cjs');
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const sharp = require(require.resolve('sharp', {paths:[__dirname,path.join(__dirname,'card_art')]}));
-const project = path.resolve(__dirname, '..'), root = path.join(project,'Content/B/battleunits');
+const project = path.resolve(__dirname, '..'), root = path.join(project,'ArtSource/battleunits');
 const review = path.join(project,'Saved/Review/Battle137');
 const read = f => JSON.parse(fs.readFileSync(f,'utf8'));
 const {units,neutralUnits=[]} = read(path.join(project,'Content/B/config/Landscape.json'));
 const roster = [...units,...neutralUnits];
 const check = process.argv.includes('--check'), stage = process.argv.includes('--stage');
-const destination = stage ? path.join(review,'staging') : root;
+const destination = stage ? path.join(review,'staging') : path.join(project,'Content/B/battleunits');
 const select = process.argv.slice(2).filter(s=>!s.startsWith('--'));
 const size=137, foot=[68.5,90], ratio=battleRatio;
 // The bomber masters (logicalGroundAnchor) and cavalry (CAVALRY_FOOT_ROW)
@@ -39,11 +39,17 @@ const safe=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&
 const slug=s=>s.replaceAll('/','-');
 const exists=fs.existsSync;
 const pixels = file => sharp(file).ensureAlpha().raw().toBuffer({resolveWithObject:true});
-const tracks = unit => ({...unit.clips,...Object.fromEntries((unit.skillClips||[]).map(c=>[c.action,c.durationMs]))});
+const tracks = unit => {
+  const clips = {...unit.clips,...Object.fromEntries((unit.skillClips||[]).map(c=>[c.action,c.durationMs]))};
+  // Keep the reviewed saber raise packaged while the skill slots remain unassigned.
+  if (unit.dir==='ghost_captain' || unit.dir==='ghost_captain_v2')
+    clips['skill/skill1'] ??= read(path.join(root,unit.dir,'skill/skill1/animation.json')).clip.durationMs;
+  return clips;
+};
 const sum = xs => xs.reduce((s,n)=>s+n,0);
 function put(file, data, strict=check) {
   if (typeof data==='string') data=Buffer.from(data);
-  if(exists(file) && fs.readFileSync(file).equals(data))return;
+  if(sameExport(file,data))return;
   assert(!strict,'Out of sync: '+file);
   fs.mkdirSync(path.dirname(file),{recursive:true});
   fs.writeFileSync(file,data);
@@ -70,25 +76,29 @@ function trackSource(unit,act,times){
   const files=times.map((_,i)=>(i+1)+'.png');
   // These takes are registered directly from video at the final density.
   const name={grim_reaper:'死神',scales_arbiter:'天秤判官',death_knight:'死亡骑士',death_knight_v2:'黑暗统领',angel:'天使',angel_v2:'炽天使',
-    necromancer:'死灵法师',necromancer_v2:'死灵教主',oni_samurai:'鬼武者',oni_samurai_v2:'黄泉将军'}[unit.dir];
+    necromancer:'死灵法师',necromancer_v2:'死灵教主',oni_samurai:'鬼武者',oni_samurai_v2:'黄泉将军',
+    ghost_captain:'幽灵船长',ghost_captain_v2:'幽冥提督',
+    ghost_tamer:'御鬼者',ghost_tamer_v2:'半神御鬼者',knight:'人族重装骑兵'}[unit.dir];
   if(name){
     const take=path.resolve(project,'../../../SrcTexture/character2',name,'animation_source_registered');
     const spec=read(path.join(take,'source.json'));
     assert.equal(spec.unit,unit.dir);
     const track=spec.actions[act]??spec.skillActions[act];
-    assert.deepEqual(spec.pivot,foot);
-    assert.equal(track.flipped,act==='run' && unit.dir.startsWith('angel'));
-    assert.equal(track.loop,clip.loop);
-    for(const k of ['hitFrame','hitTimeMs','releaseFrame','releaseTimeMs'])assert.equal(track[k],clip[k]);
-    assert.deepEqual(track.frames.map(f=>f.durationMs),times);
-    const raster=act==='run'?size*runDensity:maxSide;
-    assert.equal(track.hdSide,raster);
-    const folder=path.join(take,'hd',act);
-    for(const [i,f] of files.entries())
-      assert.equal(hash(path.join(folder,f)),track.frames[i].hdSha256,'Changed registered frame: '+act+'/'+f);
-    return {folder,clip,files,tier:'registered-hd',density:raster/size,sourceSide:raster,raster,origin:[0,0]};
+    if(track){
+      assert.deepEqual(spec.pivot,foot);
+      assert.equal(track.flipped,act==='run' && unit.dir.startsWith('angel'));
+      assert.equal(track.loop,clip.loop);
+      for(const k of ['hitFrame','hitTimeMs','releaseFrame','releaseTimeMs'])assert.equal(track[k],clip[k]);
+      assert.deepEqual(track.frames.map(f=>f.durationMs),times);
+      const raster=act==='run'?size*runDensity:maxSide;
+      assert.equal(track.hdSide,raster);
+      const folder=path.join(take,'hd',act);
+      for(const [i,f] of files.entries())
+        assert.equal(hash(path.join(folder,f)),track.frames[i].hdSha256,'Changed registered frame: '+act+'/'+f);
+      return {folder,clip,files,tier:'registered-hd',density:raster/size,sourceSide:raster,raster,origin:[0,0]};
+    }
   }
-  const tier=['hd3','hd',''].find(d=>files.every(f=>exists(path.join(base,d,act,f))));
+  const tier=['hd3',''].find(d=>files.every(f=>exists(path.join(base,d,act,f))));
   assert(tier!==undefined,unit.dir+'/'+act);
   const master=path.resolve(project,'../../../SrcTexture/demo/战场跑步高清源帧',unit.dir);
   const registered=act==='run' && !unit.skin && exists(path.join(master,'source.json'));
@@ -102,7 +112,7 @@ function trackSource(unit,act,times){
       assert.equal(spec.frames[i].sha256,hash(path.join(master,f)),'Run master changed: '+unit.dir);
     }
   }
-  const density=registered ? 3 : unit.skin ? clip.density : tier==='hd3'?3:tier==='hd'?2:1;
+  const density=registered ? 3 : unit.skin ? clip.density : tier==='hd3'?3:1;
   // A mounted charge reaches behind the rider, its finisher reaches in front.
   // Change only the working window per clip, never the pose or the scale.
   const origin=unit.dir==='knight_v2' ? ({'skill/skill5':[-10,0],'skill/skill5_1':[37,0]})[act] : null;
@@ -148,7 +158,7 @@ async function render(unit,act,i,source) {
     .resize(raster,raster,{kernel:'lanczos3'}).raw().toBuffer();
   if(act==='run')clarifyRun(rgba,raster);
   cleanMatte(rgba,raster);
-  if(unit.dir==='knight' && act==='attack')await heavyImpact(rgba,raster,i+1-clip.hitFrame);
+  if(unit.dir==='knight' && act==='attack' && source.tier!=='registered-hd')await heavyImpact(rgba,raster,i+1-clip.hitFrame);
   let box=bounds(rgba,raster,raster);
   if(!box){
     assert(!extent,'Lost pose '+f);
@@ -163,6 +173,12 @@ async function render(unit,act,i,source) {
 async function exportUnit(unit){
   const {dir}=unit;
   const out=path.join(destination,dir,'frames137');
+  if (check && !stage) {
+    for (const old of ['animation.json','idle','run','attack','attack2','skill','hd','hd3']) {
+      const file=path.join(destination,dir,old);
+      assert(!exists(file),'Move production clips out of Content and into ArtSource/battleunits: '+file);
+    }
+  }
   if(dir==='shieldman'){
     execFileSync(process.execPath,[path.join(__dirname,'export_infantry_137.cjs'),...(check?['--check']:[]),...(stage?['--stage']:[])]);
     return out;
@@ -174,7 +190,7 @@ async function exportUnit(unit){
     const source=trackSource(unit,act,times);
     const {clip,files,origin,tier}=source;
     const a=info.actions[act]={frameCropBoxes:[],density:source.raster/size,durationMs:times,loop:clip?.loop??(act!=='attack'),sourceTier:tier||'original'};
-    const footShift=footAt72.has(dir)?Math.round((76-72)*ratio*a.density):0;
+    const footShift=footAt72.has(dir) && tier!=='registered-hd'?Math.round((76-72)*ratio*a.density):0;
     if(origin.some(Boolean))a.canvasOrigin=origin;
     for(const name of ['hit','release']){
       const frame=clip?.[name+'Frame'];
@@ -193,6 +209,16 @@ async function exportUnit(unit){
   const fresh=!check && !exists(out);
   const work=fresh?fs.mkdtempSync(path.join(review,'pending-')):out;
   for(const [rel,png] of pending)put(path.join(work,rel),png);
+  if(!check){
+    for(const [act,times] of Object.entries(tracks(unit))){
+      const actDir=path.join(work,act);
+      if(!exists(actDir))continue;
+      for(const f of fs.readdirSync(actDir)){
+        const m=/^(\d+)\.png$/.exec(f);
+        if(m && Number(m[1])>times.length)fs.unlinkSync(path.join(actDir,f));
+      }
+    }
+  }
   put(path.join(work,'animation.json'),JSON.stringify(info,null,2)+'\n');
   if(fresh){fs.mkdirSync(path.dirname(out),{recursive:true});fs.chmodSync(work,0o755);fs.renameSync(work,out);}
   return out;
@@ -213,8 +239,9 @@ async function inspect(unit,out){
     assert.equal(a.frameCropBoxes.length,times.length);
     assert.equal(fs.readdirSync(folder).filter(f=>f.endsWith('.png')).length,times.length);
     const density=a.density??m.density, raster=Math.round(size*density);
-    const src=trackSource(unit,act,times);
-    assert.equal(raster,src.raster,dir+'/'+act);
+    // Infantry is sampled directly from its approved masters by the dedicated exporter.
+    const expectedRaster=dir==='shieldman' ? (act==='run'?size*runDensity:maxSide) : trackSource(unit,act,times).raster;
+    assert.equal(raster,expectedRaster,dir+'/'+act);
     const poses=[],dims=[],heights=[];
     for(let n=0;n<times.length;n++){
       const [l,t,r,b]=a.frameCropBoxes[n];

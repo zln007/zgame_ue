@@ -20,6 +20,24 @@ struct FReplayVersion
 
 constexpr FReplayVersion Versions[] = {
     {EReplayRules::Current, Format, FMatchSetup::HandVersion, FMatchSetup::BuildingVersion},
+    {EReplayRules::Hand137Building74, Format, 137, 74}, // Meteor landings sampled all targets together.
+    {EReplayRules::Hand136Building73, Format, 136, 73}, // Before circular skill areas and targeted possession.
+    {EReplayRules::Hand135Building72, Format, 135, 72}, // Flanking before the bomber contact fix.
+    {EReplayRules::Hand134Building71, Format, 134, 71}, // Prefer stopping behind the fighting rank.
+    {EReplayRules::Hand133Building70, Format, 133, 70}, // First-clear steering through contact.
+    {EReplayRules::Hand132Building69, Format, 132, 69},
+    {EReplayRules::Hand131Building68, Format, 131, 68}, // Last hex-grid matches.
+    {EReplayRules::Hand130Building67, Format, 130, 67}, // 3074 only absorbed corpses.
+    {EReplayRules::Hand129Building66, Format, 129, 66}, // Before GhostTamer 2013.
+    {EReplayRules::Hand128, Format, 128, 66}, // Merges at one star below breakthrough did not refund non-zero companion stars above zero.
+    {EReplayRules::Hand127Building65, Format, 127, 65}, // Unit skills without a special tag use fixed/untyped damage.
+    {EReplayRules::Hand126, Format, 126, 65}, // Card-built camps started their lifetime and spawning on placement.
+    {EReplayRules::Hand126, Format, 125, 64}, // Earlier embedded tables omit cavalryTaken (defaults to 1).
+    {EReplayRules::Hand124Building63, Format, 124, 63}, // Command and ordinary rules reserved skills separately.
+    {EReplayRules::Hand123Building62, Format, 123, 62}, // Commanded marches could carry the old route across a cell boundary.
+    {EReplayRules::Hand122Building61, Format, 122, 61}, // Ten slots and three cards per high rank.
+    {EReplayRules::Hand121Building60, Format, 121, 60}, // No player-named trigger modifiers.
+    {EReplayRules::Hand120Building59, Format, 120, 59}, // Ranked casts could reuse skills assigned to earlier rules.
     {EReplayRules::Hand119Building58, Format, 119, 58}, // Per-unit cast order and longest-ready mage spells.
     {EReplayRules::Hand118, Format, 118, 58}, // One-hex Undead Court banners lasted eight seconds.
     {EReplayRules::Hand117Building57, Format, 117, 57}, // Fixed decks and one weighted rarity roll.
@@ -161,6 +179,12 @@ void Code(FArchive& Ar, FMatchTape& Tape)
         Ar << R.Id;
         Ref(R.Trigger);
         Ref(R.Modifier);
+        if (R.Modifier.Id == FAIRef::Command)
+        {
+            if (!FBattle::NamedCommands(Setup.ReplayRules)) { Ar.SetError(); return; }
+            ConfigText(Ar, R.CommandName, FAIRule::MaxCommandLength * 4);
+            if (!FAIRule::ValidCommandName(R.CommandName)) { Ar.SetError(); return; }
+        }
         Ref(R.Target);
         Items(Ar, R.Conditions, 15, Ref);
         Items(Ar, R.Actions, 4, Ref);
@@ -179,7 +203,7 @@ void Code(FArchive& Ar, FMatchTape& Tape)
             for (int32& Kind : Setup.TowerSets[Side].Kinds) Ar << Kind;
             if (!Set.Valid()) Ar.SetError();
         }
-        Items(Ar, Setup.Deck[Side], DeckSize, [&](int32& Id) { Ar << Id; });
+        Items(Ar, Setup.Deck[Side], FBattle::DeckLimits(Setup.ReplayRules).Size, [&](int32& Id) { Ar << Id; });
         auto& Programs = Setup.Programs[Side];
         TArray<int32> Keys;
         auto& Targets = Setup.TowerTargets[Side];
@@ -279,10 +303,16 @@ bool FMatchTape::Load(const FString& Path, const FBattle& Game)
     if (!Map) return false;
     const int32 TileCount = (*Map)->GetIntegerField(TEXT("cols")) * (*Map)->GetIntegerField(TEXT("rows"));
     int32 Last = -BattleTime::Countdown, Seq = 0, Count[2] = {};
+    TArray<FString> Commands[2];
+    for (int32 Side : {0, 1})
+        for (int32 Id : Parsed.Setup.Deck[Side])
+            if (const auto* Program = Parsed.Setup.Programs[Side].Find(Id))
+                Program->AppendCommands(Commands[Side]);
     for (const auto& C : Parsed.Inputs)
     {
         if (C.Tick < BattleTime::FirstFrame || C.Tick < Last || C.Tick > Parsed.Hashes.Num() - BattleTime::Countdown ||
             (C.Side != 0 && C.Side != 1) || !C.Input.Valid(Rules, TileCount) ||
+            (C.Input.Op == EMatchOp::ToggleCommand && !Commands[C.Side].IsValidIndex(C.Input.A)) ||
             !C.Input.AllowedInMode(Parsed.Setup.HandMode))
             return false;
         if (Last != C.Tick)

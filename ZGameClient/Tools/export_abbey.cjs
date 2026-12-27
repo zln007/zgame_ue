@@ -13,7 +13,9 @@ const surfaces = {cloister:[2048,682], paving:[1024,1024], ice:[512,512], water:
 const buildings = ['guard_tower','keep','citadel','mine','mine_lv2','barracks','barracks_lv2','crypt','crypt_lv2','watch','spire','spire_lv2','foundry','foundry_lv2','sanctum',
                    'necromancer','necromancer_lv2','grim_reaper','scales_arbiter',
                    'sanctum_lv2','stables','stables_lv2','archery','archery_lv2','belfry','bastion','orb','lantern','lantern_body','lantern_front','ossuary','ossuary_lv2','roost','roost_lv2','blood_manor','blood_manor_lv2',
-                   'nighthall','nighthall_lv2','pagoda','pagoda_lv2','cathedral','cathedral_lv2','belfry_ghost_graveyard','belfry_ghost_graveyard_lv2'];
+                   'nighthall','nighthall_lv2','pagoda','pagoda_lv2','ghost_tamer','ghost_tamer_lv2',
+                   'ghost_captain','ghost_captain_lv2',
+                   'cathedral','cathedral_lv2','belfry_ghost_graveyard','belfry_ghost_graveyard_lv2'];
 const masters = {
   keep: 'keep_cartoon_v1/keep_source.png',
   citadel: 'citadel_cartoon_v2/masters/citadel.png',
@@ -29,6 +31,8 @@ const pairs = {
   undead_keeps_cartoon_v1: ['blood_manor', 'nighthall'],
   undead_spires_cartoon_v1: ['roost', 'necromancer'],
   undead_summons_cartoon_v1: ['pagoda'],
+  ghost_tamer_cartoon_v1: ['ghost_tamer'],
+  ghost_captain_cartoon_v2: ['ghost_captain'],
   gold_cartoon_v1: ['mine'],
 };
 for (const [directory, keys] of Object.entries(pairs)) {
@@ -38,8 +42,8 @@ for (const [directory, keys] of Object.entries(pairs)) {
 for (const key of ['cloister', 'column', 'rubble', 'paving', 'lantern', 'lantern_body', 'lantern_front', 'ice', 'lava', 'water', 'marsh'])
   masters[key] = 'courtyard_cartoon_v1/masters/' + key + '.png';
 const towerSets = {1:'archer_towers_cartoon_v1', 2:'arms_cartoon_v1', 3:'arcane_cartoon_v1',
-                   4:'human_cartoon_v1', 5:'arcane_cartoon_v1'};
-for (const kind of [1, 2, 3, 4, 5]) {
+                   4:'human_cartoon_v1', 5:'arcane_cartoon_v1', 6:'portal_cartoon_v1'};
+for (const kind of [1, 2, 3, 4, 5, 6]) {
   const forms = kind === 3 ? [10, 20, 30, 41, 42, 43] : [10, 20, 30, 41, 42];
   for (const suffix of forms) {
     const key = 'tower_' + (kind * 100 + suffix);

@@ -74,7 +74,7 @@ struct FRuleReader
 
 int32 Arity(EAIBlock Block, int32 Id)
 {
-    static constexpr int32 Counts[] = {5, 4, FAIRef::TargetIsNotTower, FAIRef::NearestInRadius, FAIRef::FocusAttack};
+    static constexpr int32 Counts[] = {5, FAIRef::Command, FAIRef::TargetIsNotTower, FAIRef::RallyEnemy, FAIRef::ReturnToRally};
     if (Block == EAIBlock::Condition && FAIRef{Id}.Join())
         return 0;
     if (Id < 1 || Id > Counts[int32(Block)])
@@ -82,15 +82,15 @@ int32 Arity(EAIBlock Block, int32 Id)
     switch (Block)
     {
     case EAIBlock::Trigger: return Id == 5;
-    case EAIBlock::Modifier: return Id != 1;
+    case EAIBlock::Modifier: return Id != 1 && Id != FAIRef::Command;
     case EAIBlock::Condition:
         if (Id == 2 || Id == 5 || Id == 13 || Id == 14 || Id == 29 ||
             Id == FAIRef::TargetIsTower || Id == FAIRef::TargetIsNotTower)
             return 0;
         return Id == 15 || Id == 17 || Id == 18 || Id == 20 || Id == 23 || Id == 24 || Id == 27 || Id == 28 ? 2 : 1;
-    case EAIBlock::Target: return Id == 6 || Id == 7 || Id == 10 || Id == 11 || Id == FAIRef::NearestInRadius;
+    case EAIBlock::Target: return Id == 6 || Id == 7 || Id == 10 || Id == 11 || FAIRef{Id}.RadiusTarget();
     default:
-        if (Id == 3 || Id == 4 || Id == FAIRef::Reclaim || Id == FAIRef::FocusAttack)
+        if (Id == 3 || Id == 4 || Id == FAIRef::Reclaim || Id == FAIRef::FocusAttack || Id == FAIRef::ReturnToRally)
             return 0;
         return (Id >= 10 && Id <= 13) || Id >= 17 ? 2 : 1;
     }
@@ -99,7 +99,10 @@ int32 Arity(EAIBlock Block, int32 Id)
 bool ReadCatalog(FRuleReader& R, FAICatalog& C)
 {
     using B = EAIBlock;
-    if (R.Bytes.Num() < 20 || R.Word() != 0x5249415a || R.Short() != 2 || R.Short() != 20 ||
+    if (R.Bytes.Num() < 20 || R.Word() != 0x5249415a)
+        return false;
+    const uint16 Version = R.Short();
+    if ((Version != 2 && Version != 3) || R.Short() != 20 ||
         R.Word() != uint32(R.Bytes.Num()))
         return false;
     const uint32 Count = R.Word();
@@ -135,6 +138,15 @@ bool ReadCatalog(FRuleReader& R, FAICatalog& C)
             }
         }
     }
+    auto& Modifiers = C.Tables[int32(B::Modifier)].Rows;
+    if (Modifiers.Contains(FAIRef::Command) != (Version == 3))
+        return false;
+    if (Version == 2)
+    {
+        // Old recordings embed the four numeric modifiers but may contain player commands.
+        auto& Command = Modifiers.Add(FAIRef::Command);
+        Command.Name = TEXT("战场指令");
+    }
     TMap<int32, FAIRule> Rules;
     if (Count != R.Short())
         return false;
@@ -148,6 +160,12 @@ bool ReadCatalog(FRuleReader& R, FAICatalog& C)
         R.Text();
         Rule.Trigger = R.Ref(B::Trigger, C);
         Rule.Modifier = R.Ref(B::Modifier, C);
+        if (Rule.Modifier.Id == FAIRef::Command)
+        {
+            Rule.CommandName = R.Text();
+            if (Version == 2 || !FAIRule::ValidCommandName(Rule.CommandName))
+                return false;
+        }
         for (int32 N = R.Byte(); N && R.OK; --N)
             Rule.Conditions.Add(R.Ref(B::Condition, C));
         Rule.Target = R.Ref(B::Target, C);
@@ -175,11 +193,55 @@ bool ReadCatalog(FRuleReader& R, FAICatalog& C)
     }
     for (auto& Table : C.Tables)
         Table.Tip = R.Text();
-    for (int32 Id = 1001; Id <= 1010; ++Id)
+    for (int32 Id = 1001; Id <= (Version == 3 ? 1011 : 1010); ++Id)
         if (!C.Templates.Contains(Id))
             return false;
     return R.OK && R.P == R.Bytes.Num();
 }
+}
+
+bool FAIRule::ValidCommandName(const FString& Name)
+{
+    if (Name.IsEmpty() || Name.Len() > MaxCommandLength || Name != Name.TrimStartAndEnd())
+        return false;
+    for (TCHAR C : Name)
+        if (C < 32 || C == 127 || C == 0x2028 || C == 0x2029)
+            return false;
+    return true;
+}
+
+void FAIProgram::AppendCommands(TArray<FString>& Out) const
+{
+    for (const auto& R : Rules)
+        if (R.Modifier.Id == FAIRef::Command && !R.CommandName.IsEmpty())
+            Out.AddUnique(R.CommandName);
+}
+
+bool FAIProgram::RemoveCommand(const FString& Name, bool DeleteRules)
+{
+    bool Changed = false;
+    for (int32 I = Rules.Num() - 1; I >= 0; --I)
+    {
+        auto& R = Rules[I];
+        if (R.Modifier.Id != FAIRef::Command || R.CommandName != Name)
+            continue;
+        Changed = true;
+        if (DeleteRules)
+            Rules.RemoveAt(I);
+        else
+        {
+            R.Modifier = {};
+            R.CommandName.Reset();
+        }
+    }
+    if (!Changed) return false;
+    TemplateId = 0;
+    // An empty saved program is invalid. Never turn a removed order into a permanent attack.
+    if (Rules.IsEmpty())
+        Rules.Add({1, {2}, {}, {}, {}, {{2, 0}}});
+    for (int32 I = 0; I < Rules.Num(); ++I)
+        Rules[I].Id = I + 1;
+    return true;
 }
 
 bool FAICatalog::ValidateRef(EAIBlock Block, const FAIRef& Ref, bool& Complete) const
@@ -219,6 +281,8 @@ bool FAICatalog::Validate(FAIProgram& Program) const
     for (auto& Rule : Program.Rules)
     {
         Rule.Complete = true;
+        if (Rule.Modifier.Id == FAIRef::Command ? !FAIRule::ValidCommandName(Rule.CommandName) : !Rule.CommandName.IsEmpty())
+            return false;
         auto Valid = [&](B Kind, const FAIRef& Ref) { return ValidateRef(Kind, Ref, Rule.Complete); };
         if (Rule.Id < 0 || !Valid(B::Trigger, Rule.Trigger) || (Rule.Modifier.Id && !Valid(B::Modifier, Rule.Modifier)) ||
             (Rule.Target.Id && !Valid(B::Target, Rule.Target)) || Rule.Actions.IsEmpty() || Rule.Actions.Num() > 4 ||
@@ -257,7 +321,7 @@ bool FAICatalog::Load()
     const FString Path = FPaths::ProjectContentDir() / TEXT("B/config/AiRules.bin");
     if (FFileHelper::LoadFileToArray(Bytes, *Path) && Decode(Bytes))
         return true;
-    UE_LOG(LogTemp, Error, TEXT("Missing or invalid ZAIR v2 catalog: %s"), *Path);
+    UE_LOG(LogTemp, Error, TEXT("Missing or invalid ZAIR catalog: %s"), *Path);
     return false;
 }
 

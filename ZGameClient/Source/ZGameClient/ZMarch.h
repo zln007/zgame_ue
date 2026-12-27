@@ -21,7 +21,7 @@ struct FMeleeStance
     int32 StrikeTick = INDEX_NONE, Target = INDEX_NONE, Cell = INDEX_NONE;
     FVector2D Wall = FVector2D::ZeroVector; // Contact relative to the foundation, in world units.
     FVector Offset(int32 NowMs) const;
-    void MoveTo(FVector Shift, int32 AtMs, int32 TimeMs);
+    void MoveTo(FVector Shift, int32 AtMs, int32 TimeMs, float Speed);
 };
 
 // Heights are in design pixels above the ground, independent of atlas density.
@@ -49,6 +49,9 @@ struct FMarchPose
     int32 Serial = INDEX_NONE, From = INDEX_NONE, To = INDEX_NONE;
     int32 Slot = INDEX_NONE, Destination = INDEX_NONE;
     float Begin = 0, End = 0, FormScale = 1.f;
+    FVector BeginFoot = FVector::ZeroVector, EndFoot = FVector::ZeroVector;
+    bool Free = false, FreeMoving = false;
+    float SimProgress = 0; // Actual edge progress, before smoothing the rendered step.
     bool Mirrored = false, AttackMirrored = false;
     float Phase = 0, Cycles = 0;
     // Signed horizontal travel in artwork units. Zero for poses without a hoof contact track.
@@ -69,18 +72,28 @@ struct FMarchPose
     bool CampEdge = false; // Includes the final interpolated frame on the first leg.
     float LegProgress(float Alpha) const { return FMath::Lerp(Begin, End, Alpha); }
     bool OnEdge() const { return To != INDEX_NONE; }
-    bool Moving() const { return OnEdge() && !Holding; }
+    bool Moving() const { return Free ? FreeMoving : OnEdge() && !Holding; }
     static FVector StandingOffset(int32 Side, int32 Slot);
+    static FVector FreePoint(const FBattle& G, const TArray<FVector>& Centers, int32 Cell, FIntPoint Foot);
     FVector Foot(const TArray<FVector>& Centers, const FSoldier& Unit, float Alpha, bool Flying) const;
+    bool FinishStride(const TArray<FVector>& Centers, const FSoldier& Unit, bool Flying, int32 ElapsedMs,
+                      FVector& OutFoot, float& OutPhase) const;
     // Keep the original single-unit size, including when sharing or reserving a cell.
     static constexpr float BaseSize = 1.18f;
     float Size() const { return BaseSize * FormScale; }
+};
+
+struct FBomberVisual
+{
+    static int32 BurstFrame(const FUnitSpec& Spec, int32 ElapsedMs, bool EffectsOnly);
+    static float Trail(const FBomberRules& Rules, int32 Stars, int32 RunTicks, float Alpha);
 };
 
 struct FMarch
 {
     void Reset();
     void Advance(const FBattle& G, const TArray<FVector>& Centers, FMeleeView View = {});
+    bool Precedes(int32 NextTick) const { return Tick + 1 == NextTick; }
     const FMarchPose& operator[](int32 I) const { return Poses[I]; }
     const FMarchPose* Find(int32 Serial) const
     {

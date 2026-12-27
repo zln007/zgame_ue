@@ -1,4 +1,5 @@
 #include "ZTowerVisual.h"
+#include "ZTowerConstruction.h"
 
 namespace ZGame
 {
@@ -525,28 +526,8 @@ FVector2D FSniperPose::Transform(FVector2D Pixel) const
 
 namespace TowerArt
 {
-// Two quick taps, then a longer backswing for the heavy blow. Sample battle time directly
-// so pausing, replay seeking and low frame rates all show the same impact and debris.
-struct FBuildStroke
-{
-    int32 Index;
-    float Beat, Lift;
-    float Side() const { return (Index & 1) ? -1.f : 1.f; }
-    float HitX() const { return -6 + Side() * 16; }
-
-    static FBuildStroke Sample(float Age, float Progress)
-    {
-        const float Time = FMath::Max(Age, .30f * Progress) + .16f;
-        const int32 Set = FMath::FloorToInt(Time / .94f);
-        const float T = Time - Set * .94f;
-        if (T < .30f) return {Set * 3, T / .30f, .88f};
-        if (T < .56f) return {Set * 3 + 1, (T - .30f) / .26f, .73f};
-        return {Set * 3 + 2, (T - .56f) / .38f, 1.03f};
-    }
-};
-
 void BuildDust(FSurface& Ink, FSurface& Dust, const FAtlasRect& Smoke, FVector Center, FVector X, FVector Y,
-               const FBuildStroke& Hit, float Age, float Clear, float Alpha, bool Mobile)
+               const FTowerBuildStroke& Hit, float Age, float Clear, float Alpha, bool Mobile)
 {
     // Narrow, translucent sheets of grit stay close to the stone. Their edges break up
     // as they spread apart, leaving the masonry visible between strikes.
@@ -671,23 +652,23 @@ FAtlasRect FTowerPaint::Construction(FSurface& Wall, const FAtlasRect& Art, FSur
     const auto Facade = Art.Part(0, Hidden, Art.Size.X, Art.Size.Y - Hidden);
 
     // Alternate contact points during the backswing, keeping the face still during the strike.
-    const auto Hit = FBuildStroke::Sample(Age, Progress);
+    const auto Hit = FTowerBuildStroke::Sample(Age, Progress);
     const float Beat = Hit.Beat;
     const float Shift = FMath::SmoothStep(.10f, .58f, Beat);
     const float Unit = FMath::Min(Width * .01f, Size / 110.f);
-    const auto Right = X * (Flip ? -Unit : Unit), Up = Y * Unit;
+    const auto HammerRight = X * (Flip ? -Unit : Unit), Up = Y * Unit;
     const auto Center = Base + Y * (Size * Built) - Look * 5;
-    BuildDust(Ink, Dust, Smoke, Center, Right, Up, Hit, Age, Clear, Hue.A * (1 - Clear), Mobile);
+    BuildDust(Ink, Dust, Smoke, Center, HammerRight, Up, Hit, Age, Clear, Hue.A * (1 - Clear), Mobile);
 
-    const float Alpha = Hue.A * (1 - FMath::SmoothStep(.91f, .96f, Progress));
+    const float Alpha = Hue.A * Hit.Opacity;
     if (Alpha <= 0) return Facade;
     const float Fall = FMath::Clamp((Beat - .63f) / .37f, 0.f, 1.f);
     const float Recoil = .12f * FMath::Sin(PI * FMath::Min(1.f, Beat / .23f));
     const float Angle = Recoil + Hit.Lift * (FMath::SmoothStep(.08f, .59f, Beat) - Fall * Fall);
-    const auto Along = -Right * FMath::Cos(Angle) + Up * FMath::Sin(Angle);
-    const auto Across = Up * FMath::Cos(Angle) + Right * FMath::Sin(Angle);
-    const auto Contact = Center + Right * (Hit.HitX() - Hit.Side() * 32 * Shift) + Up * 1.5 - Look;
-    const auto Grip = Contact + Right * 33 + Up * 19;
+    const auto Along = -HammerRight * FMath::Cos(Angle) + Up * FMath::Sin(Angle);
+    const auto Across = Up * FMath::Cos(Angle) + HammerRight * FMath::Sin(Angle);
+    const auto Contact = Center + HammerRight * (Hit.HitX() - Hit.Side() * 32 * Shift) + Up * 1.5 - Look;
+    const auto Grip = Contact + HammerRight * 33 + Up * 19;
     const auto Head = Grip + Along * 33;
     if (Fall > .22f)
     {
@@ -698,7 +679,7 @@ FAtlasRect FTowerPaint::Construction(FSurface& Wall, const FAtlasRect& Art, FSur
             for (int32 I = 1; I <= 5; ++I)
             {
                 const float A = Angle + Fall * .14f * I;
-                const auto Next = Grip + (Up * FMath::Sin(A) - Right * FMath::Cos(A)) * Radius;
+                const auto Next = Grip + (Up * FMath::Sin(A) - HammerRight * FMath::Cos(A)) * Radius;
                 const Color Tint = Cream.CopyWithNewOpacity(Alpha * (1 - I / 6.f));
                 Stroke(Ink, Last, Next, Along * (1.8 - .28 * I), Tint, Tint);
                 Last = Next;
@@ -709,15 +690,15 @@ FAtlasRect FTowerPaint::Construction(FSurface& Wall, const FAtlasRect& Art, FSur
     if (Beat < .40f)
     {
         const float Life = Beat / .40f;
-        const auto Strike = Center + Right * Hit.HitX() + Up * 1.5 - Look * 2;
-        Flare(Glow, Strike, Right * 32, Up * 18, Gold, Alpha * FMath::Square(1 - Life));
+        const auto Strike = Center + HammerRight * Hit.HitX() + Up * 1.5 - Look * 2;
+        Flare(Glow, Strike, HammerRight * 32, Up * 18, Gold, Alpha * FMath::Square(1 - Life));
         const float Burst = Alpha * (1 - FMath::SmoothStep(.12f, .65f, Life));
         const auto Hot = Cream.CopyWithNewOpacity(Burst), Edge = Ember.CopyWithNewOpacity(Burst);
-        Facet(Ink, Strike, Right * (21 * Burst), Up * (5 * Burst), Edge, Edge);
-        Facet(Ink, Strike, Right * (6 * Burst), Up * (15 * Burst), Edge, Edge);
-        Facet(Ink, Strike, Right * (16 * Burst), Up * (4 * Burst), Hot, Hot);
-        Facet(Ink, Strike, Right * (4 * Burst), Up * (11 * Burst), Hot, Hot);
-        SparkFan(Ink, Strike, Right * 1.4, Up * 1.3, Ember, Life, Mobile ? 5 : 8);
+        Facet(Ink, Strike, HammerRight * (21 * Burst), Up * (5 * Burst), Edge, Edge);
+        Facet(Ink, Strike, HammerRight * (6 * Burst), Up * (15 * Burst), Edge, Edge);
+        Facet(Ink, Strike, HammerRight * (16 * Burst), Up * (4 * Burst), Hot, Hot);
+        Facet(Ink, Strike, HammerRight * (4 * Burst), Up * (11 * Burst), Hot, Hot);
+        SparkFan(Ink, Strike, HammerRight * 1.4, Up * 1.3, Ember, Life, Mobile ? 5 : 8);
     }
     return Facade;
 }
@@ -1057,7 +1038,7 @@ void FTowerPaint::Ambient(int32 Id, FVector Head, int32 Cell, float Time, float 
     }
 }
 
-FVector FTowerPaint::Socket(int32 TowerId, int32 Side, FVector Foot, FVector Right, FVector Up, double Height)
+FVector FTowerPaint::Socket(int32 TowerId, int32 Side, FVector Foot, FVector SocketRight, FVector Up, double Height)
 {
     // Authored on the blue 256 canvas with the foot on row 248. Mirror the barrel with the body.
     // Each fork can move the muzzle substantially, e.g. the skull between the
@@ -1093,7 +1074,7 @@ FVector FTowerPaint::Socket(int32 TowerId, int32 Side, FVector Foot, FVector Rig
     case 542: Pixel = TowerArt::BellSkull; break;
     default: break;
     }
-    return Foot + (Right * ((Side ? -1 : 1) * (Pixel.X - 128)) + Up * (248 - Pixel.Y)) * (Height / 248.);
+    return Foot + (SocketRight * ((Side ? -1 : 1) * (Pixel.X - 128)) + Up * (248 - Pixel.Y)) * (Height / 248.);
 }
 
 void FTowerPaint::Shot(const FTowerCue& Cue, int32 NowMs, FVector Start, FVector Target, int32 Ray) const
@@ -1673,6 +1654,7 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         const auto* Body = Building(Cell);
         const FVector Foot = Body ? Body->Foot : Centers[Cell] + FVector(-32, 0, 1);
         const double Height = Body ? (Body->Head - Foot).Dot(Y) : ColumnStep * .85;
+        if (Body && G.Tiles[Cell].Ship()) return Foot + Y * (Height * .27);
         return Socket(Id, Side, Foot, X, Y, Height);
     };
     // Bring effects forward along the view ray without shifting contact points on the tiled floor.
@@ -1682,10 +1664,46 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         return Eye + (P - Eye) * FMath::Clamp(Depth / FMath::Max(1., D), .1, 1.);
     };
     const float Seconds = NowMs * .001f;
+    for (const auto& Cue : G.FleetCues)
+    {
+        const bool Tide = Cue.Slot == 2;
+        const float U = (NowMs - Cue.At * BattleTime::Ms) / (Tide ? 950.f : 665.f);
+        if (U < 0 || U >= 1.f) continue;
+        const FVector Center = Centers[Cue.Cell] - Look * 45 + FVector::UpVector * 3;
+        const float Radius = ColumnStep * (Cue.Radius + (Tide ? .45f : 0.f));
+        const float Fade = 1 - FMath::SmoothStep(.45f, 1.f, U);
+        const Color Tint = Tide ? Color(.13f,.67f,.96f) : Color(.06f,.67f,.86f);
+        const FVector Axis = FVector::ForwardVector;
+        if (!Tide)
+        {
+            // A single pressure ripple inside the range marker keeps the breakers visible.
+            const float R = Radius*(.18f+.82f*FMath::Sqrt(U));
+            Halo(Glow, Center, X * R, Axis * R, Tint.CopyWithNewOpacity(.38f*Fade), U*5, .024f);
+            Halo(Glow, Center, X * Radius, Axis * Radius, Tint.CopyWithNewOpacity(.42f*Fade), 0.f, .016f);
+            continue;
+        }
+        for (int32 J = 0; J < 3; ++J)
+        {
+            const float K = 1.f - FMath::Frac(U + J / 3.f);
+            Halo(Glow, Center, X * (Radius*K), Axis * (Radius*K), Tint.CopyWithNewOpacity(.6f*Fade), U*5+J, .04f);
+        }
+        for (int32 J = 0; J < 3; ++J)
+        {
+            FVector Last = Center;
+            for (int32 K = 1; K <= 22; ++K)
+            {
+                const float T = K / 22.f, A = J * (2 * PI / 3) - U * 10 + T * 4;
+                const FVector Radial = X * FMath::Cos(A) + Axis * FMath::Sin(A);
+                const FVector Tip = Center + Radial * (Radius*T);
+                Stroke(Glow, Last, Tip, Radial * (5.f - 4.f*T), Ice.CopyWithNewOpacity(Fade*(1-T)), Tint.CopyWithNewOpacity(Fade*(1-T)));
+                Last = Tip;
+            }
+        }
+    }
     int32 LastSource = INDEX_NONE, LastTime = INDEX_NONE, LastSkill = INDEX_NONE, Ray = 0;
     for (const auto& Cue : G.TowerCues)
     {
-        if (Cue.TowerId == 242 || Cue.Skill == 3071 || NowMs < Cue.StartMs ||
+        if (Cue.TowerId == 242 || Cue.Skill == 3071 || Cue.TowerId / 100 == 6 || NowMs < Cue.StartMs ||
             !Centers.IsValidIndex(Cue.From) || !Centers.IsValidIndex(Cue.To))
             continue;
         if (Cue.Skill == 3032)
@@ -1713,6 +1731,20 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         LastTime = Cue.StartMs;
         LastSkill = Cue.Skill;
         Shot(Cue, NowMs, Front(A, Depth), Front(B, Depth), Ray);
+        if (Cue.TowerId == 210 && !Cue.Skill && G.Tiles[Cue.From].Ship())
+        {
+            const float Age = (NowMs - Cue.StartMs - Cue.FlightMs()) / 465.f;
+            if (Age < 0.f || Age >= 1.f) continue;
+            const float Reach = ColumnStep * G.ShipRules(G.Tiles[Cue.From]).ShellRadius;
+            if (Reach <= 0) continue;
+            const float K = FMath::SmoothStep(0.f, .46f, Age);
+            const float Fade = 1.f - FMath::SmoothStep(.36f, 1.f, Age);
+            const FVector Center = Centers[Cue.To] - Look * 45 + FVector::UpVector * 3;
+            const FVector Axis = FVector::ForwardVector;
+            Halo(Glow, Center, X * Reach, Axis * Reach, Color(.06f,.67f,.86f,.58f*Fade), 0.f, .016f);
+            const float Wave = Reach * (.13f + .87f*K);
+            Halo(Glow, Center, X * Wave, Axis * Wave, Color(.38f,.9f,1.f,.65f*Fade), Age*3, .032f);
+        }
     }
     for (const auto& Body : Table.Buildings)
     {
@@ -1722,6 +1754,29 @@ void FTowerPaint::Battlefield(const FBattle& G, const AZTable& Table, const TMap
         const auto& Stats = G.TowerStats[Site.Tower];
         const int32 Id = G.Towers[Site.Tower]->GetIntegerField(TEXT("id"));
         const auto Start = Muzzle(Id, Cell, Site.Side) - Look * 5;
+        if (Site.Ship())
+        {
+            if (!G.Gunship(Site)) continue;
+            const auto& S = Site.TowerState.Ship;
+            const auto& R = G.ShipRules(Site);
+            const bool Firing = S.Phase == ETowerPhase::Firing;
+            const float Age = float(NowMs) / BattleTime::Ms - S.PhaseAt;
+            const float Progress = S.Phase == ETowerPhase::Charging ? float(S.ChargeWork) / R.Charge :
+                Age / (Firing ? R.Duration : R.Cooldown);
+            const FVector Origin = FMath::Lerp(Body.Foot, Body.Head, .27) - Look * 8;
+            // Six overlapping full-size tower flares hide both the ship and the front line.
+            const double Scale = Firing ? .22 : .52;
+            const FTowerPaint Broadside{Ink, Glow, X * Scale, Y * Scale, Mobile, Wake};
+            for (int32 J = 0; J < (Firing ? R.Rays : 1); ++J)
+            {
+                const int32 EndCell = G.ShipRayEnd(Cell, J);
+                if (Firing && EndCell == Cell) continue;
+                const FVector End = Centers[EndCell] + Origin - Centers[Cell];
+                const double Depth = FMath::Min((Origin - Eye).Dot(Look), (End - Eye).Dot(Look)) - 68;
+                Broadside.Laser(Front(Origin, Depth), Front(End, Depth), S.Phase, FMath::Clamp(Progress, 0.f, 1.f), NowMs);
+            }
+            continue;
+        }
         if (Stats.Trait.Id == 3065)
         {
             // Souls circle the finial. Empty sockets stay dark.

@@ -44,6 +44,7 @@ struct FUnitPicture
     int32 RetainTick = INDEX_NONE; // Keep the pose for a grave or soul without marking the soldier as present.
     int32 DissolveAtMs = INDEX_NONE; // Timed removal has no death event. Retain only its last pose.
     bool NeutralDissolve = false;
+    TSharedPtr<const ZGame::FMarchPose> FinalStride; // Only while waiting for a lethal impact.
 };
 struct FIceShatter
 {
@@ -202,7 +203,7 @@ class AZTable : public AActor
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool Setup(const ZGame::FBattle& Game, bool Compact);
     void Frame(const ZGame::FBattle& Game, float Fraction, int32 Selected, TConstArrayView<FCellOutline> CellOutlines,
-               float AudioRate, FVector2D FieldY);
+               float AudioRate, FVector2D FieldY, int32 SelectedSerial);
     ZGame::FUnitAudio UnitAudio;
     ZGame::FMarch March;
     void ResetReplayView(const ZGame::FBattle& Game);
@@ -238,10 +239,13 @@ class AZTable : public AActor
     }
     FVector2D Span() const
     {
+        if (SquareGrid) return bLegacy ? FVector2D(Rows*112,Cols*112) : FVector2D(Cols*112,Rows*112);
         return bLegacy ? FVector2D((Rows + .33) * 98, (Cols + .5) * 112)
                        : FVector2D((Cols + .5) * 112, (Rows + .33) * 98);
     }
     FVector Corner(int32 Index) const;
+    bool SquareGrid = false;
+    int32 SideCount() const { return SquareGrid ? 4 : 6; }
     bool bLegacy = false, Scenic = false, bTopDown = false;
     // Temporary placement views leave the player's V toggle alone.
     bool bPlacementView = false;
@@ -250,12 +254,13 @@ class AZTable : public AActor
     float BuildAmount() const { return FMath::SmoothStep(0.f, 1.f, BuildBlend); }
     float TopDownAmount() const { return bTopDown ? 1.f : FMath::Max(PlacementAmount(), BuildAmount()); }
     float StepX() const { return 112; }
-    float StepY() const { return 98; }
+    float StepY() const { return SquareGrid ? 112 : 98; }
 
   private:
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Terrain;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Figures;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Effects;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> DomainFloor;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Skyline;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Parapet;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Courtyard;
@@ -270,6 +275,7 @@ class AZTable : public AActor
     UPROPERTY() TObjectPtr<UMaterialInterface> Glow;
     UPROPERTY() TObjectPtr<UMaterialInterface> Shade;
     UPROPERTY() TObjectPtr<UMaterialInterface> GateMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DomainMaterial;
     TMap<FString, FArtRegion> Art;
     TMap<int32, FUnitPicture> Pictures;
     TArray<FIceShatter> IceShatters;

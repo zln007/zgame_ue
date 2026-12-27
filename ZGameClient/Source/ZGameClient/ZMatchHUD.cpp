@@ -92,6 +92,7 @@ void AZBattleHUD::SeekReplay(int32 Tick)
     BattlePopup = EZAction::None;
     Selected = SelectedSoldier = Inspect = Hovered = INDEX_NONE;
     SpecialPoolShownAt = SpecialPoolExitAt = ResultShownAt = -1;
+    BattleMusic.Stop();
     Match->Running = true;
     Accumulator = 0;
     Paused = false;
@@ -101,6 +102,7 @@ void AZBattleHUD::SeekReplay(int32 Tick)
 
 void AZBattleHUD::LeaveMatch()
 {
+    BattleMusic.Stop();
     Match->Running = false;
     Match->EndPlayback();
     ReplayLibrary = ReplayHeld = false;
@@ -156,6 +158,10 @@ void AZBattleHUD::ObserveMatch(float Seconds)
     Accumulator = Match->RenderTime();
     if (Game.Winner == -2 || ResultShownAt >= 0 || (Online() && !Match->Link->Settled())) return;
     ResultShownAt = Clock;
+    if (Game.Winner >= 0)
+        BattleMusic.PlayResult(*this, Game.Winner == MySide());
+    else
+        BattleMusic.Stop();
     // A release from the last battle frame must not activate a result button.
     CancelPointer();
     NoticeTime = 0;

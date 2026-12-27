@@ -112,14 +112,26 @@ inline bool Roll(const FRandomStream& Stream, FFixed Chance)
 }
 }
 
-// Hex cube coordinates are interpolated in simulation space, independently
-// of the world-space vectors used by the renderer.
+// Integer hypotenuse, including on mobile and replay hosts.
+inline int32 GroundLength(int32 X, int32 Y)
+{
+    uint64 N = uint64(int64(X)*X + int64(Y)*Y);
+    if (!N) return 0;
+    uint64 Root = uint64(1) << ((FMath::FloorLog2_64(N) + 2) / 2);
+    for (;;)
+    {
+        const uint64 Next = (Root + N / Root) / 2;
+        if (Next >= Root) return int32(Root);
+        Root = Next;
+    }
+}
 struct FBattlePosition
 {
     FFixed X, Y, Z;
     explicit FBattlePosition(FIntVector V) : X(V.X), Y(V.Y), Z(V.Z) {}
     FBattlePosition(FFixed InX, FFixed InY, FFixed InZ) : X(InX), Y(InY), Z(InZ) {}
     FBattlePosition operator-(const FBattlePosition& B) const { return {X - B.X, Y - B.Y, Z - B.Z}; }
+    FFixed Length() const { return FFixed::FromRaw(GroundLength(int32(X.Raw()), int32(Y.Raw()))); }
     FFixed GetAbsMax() const
     {
         return FMath::Max3(X < 0 ? -X : X, Y < 0 ? -Y : Y, Z < 0 ? -Z : Z);

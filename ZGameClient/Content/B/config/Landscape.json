@@ -624,7 +624,7 @@
         "hpMul": 1.1,
         "defenseMul": 1.1,
         "attackMul": 1.1,
-        "vsAssassinMul": 1.25,
+        "vsAssassinMul": 1.3,
         "physicalTakenMul": 1,
         "damageMul": 1
       },
@@ -660,6 +660,7 @@
           "def": 1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 2,
           "jobMul": 1,
           "critBonus": 0,
@@ -671,6 +672,7 @@
           "def": 1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 2,
           "jobMul": 1,
           "critBonus": 0,
@@ -682,6 +684,7 @@
           "def": 1.1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 2,
           "jobMul": 1,
           "critBonus": 0,
@@ -693,6 +696,7 @@
           "def": 1.1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 2,
           "jobMul": 1,
           "critBonus": 0,
@@ -704,8 +708,9 @@
           "def": 1.1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 2,
-          "jobMul": 1.25,
+          "jobMul": 1.3,
           "critBonus": 0,
           "rangeBonus": 0
         }
@@ -728,6 +733,7 @@
             "def": 1,
             "speed": 1,
             "physicalTaken": 0.85,
+            "cavalryTaken": 1,
             "targetJob": 2,
             "jobMul": 1,
             "critBonus": 0,
@@ -739,6 +745,7 @@
             "def": 1,
             "speed": 1,
             "physicalTaken": 0.85,
+            "cavalryTaken": 1,
             "targetJob": 2,
             "jobMul": 1,
             "critBonus": 0,
@@ -750,6 +757,7 @@
             "def": 1.1,
             "speed": 1,
             "physicalTaken": 0.85,
+            "cavalryTaken": 1,
             "targetJob": 2,
             "jobMul": 1,
             "critBonus": 0,
@@ -761,6 +769,7 @@
             "def": 1.1,
             "speed": 1,
             "physicalTaken": 0.85,
+            "cavalryTaken": 1,
             "targetJob": 2,
             "jobMul": 1,
             "critBonus": 0,
@@ -772,21 +781,31 @@
             "def": 1.1,
             "speed": 1,
             "physicalTaken": 0.85,
+            "cavalryTaken": 1,
             "targetJob": 2,
-            "jobMul": 1.25,
+            "jobMul": 1.3,
             "critBonus": 0,
             "rangeBonus": 0
           }
-        ]
+        ],
+        "collisionRadius": 0.2
       },
       "advPortrait": {
         "dir": "shieldman_v2",
         "clips": {
           "idle": [
-            300,
-            300,
-            300,
-            300
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100
           ],
           "run": [
             83.33333333333333,
@@ -822,7 +841,7 @@
         "offsets": [
           [
             -0.5,
-            -0.5
+            -1
           ],
           [
             0,
@@ -859,26 +878,58 @@
           }
         ],
         "idleLayout": {
-          "width": 64,
+          "width": 65,
           "height": 71,
-          "footX": 10,
+          "footX": 9.5,
           "footWidth": 36,
           "offsets": [
             [
-              -32,
-              -70
-            ],
-            [
-              -32,
-              -71
-            ],
-            [
-              -32,
+              -33.5,
               -72
             ],
             [
-              -32,
-              -71
+              -33.5,
+              -72
+            ],
+            [
+              -33.5,
+              -72
+            ],
+            [
+              -33.5,
+              -72
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -72
             ]
           ]
         }
@@ -965,7 +1016,7 @@
         },
         {
           "name": "刺客杀手",
-          "detail": "对刺客职业的兵种造成的伤害+25%",
+          "detail": "对刺客职业的兵种造成的伤害+30%",
           "valueRanges": [
             {
               "start": 14,
@@ -985,10 +1036,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          300,
-          300,
-          300,
-          300
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
         ],
         "run": [
           125,
@@ -1049,29 +1108,62 @@
       "campUpgradePrice": 50,
       "attackType": 1,
       "idleLayout": {
-        "width": 61,
-        "height": 70,
-        "footX": 7,
-        "footWidth": 37,
+        "width": 63,
+        "height": 73,
+        "footX": 7.5,
+        "footWidth": 38,
         "offsets": [
           [
-            -31.5,
-            -71
+            -34.5,
+            -74
           ],
           [
-            -31.5,
-            -71
+            -34.5,
+            -74
           ],
           [
-            -31.5,
-            -71
+            -34.5,
+            -74
           ],
           [
-            -31.5,
-            -71
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
+          ],
+          [
+            -34.5,
+            -74
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "枪兵",
@@ -1095,10 +1187,11 @@
       "knowledge": 0,
       "critChance": 0.05,
       "pike": {
-        "hpMul": 1.1,
+        "hpMul": 1,
         "attackMul": 1.1,
         "defenseMul": 1.1,
         "cavalryDamageMul": 1.4,
+        "cavalryTakenMul": 0.6,
         "fortified": false
       },
       "advanced": false,
@@ -1111,7 +1204,7 @@
       "offsets": [
         [
           4.5,
-          -3.5
+          -3
         ],
         [
           5,
@@ -1133,6 +1226,7 @@
           "def": 1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 3,
           "jobMul": 1.2,
           "critBonus": 0,
@@ -1144,6 +1238,7 @@
           "def": 1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 3,
           "jobMul": 1.2,
           "critBonus": 0,
@@ -1155,28 +1250,31 @@
           "def": 1.1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 3,
           "jobMul": 1.2,
           "critBonus": 0,
           "rangeBonus": 0
         },
         {
-          "hp": 1.1,
+          "hp": 1,
           "atk": 1.1,
           "def": 1.1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 0.6,
           "targetJob": 3,
           "jobMul": 1.2,
           "critBonus": 0,
           "rangeBonus": 0
         },
         {
-          "hp": 1.1,
+          "hp": 1,
           "atk": 1.1,
           "def": 1.1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 0.6,
           "targetJob": 3,
           "jobMul": 1.4,
           "critBonus": 0,
@@ -1201,6 +1299,7 @@
             "def": 1,
             "speed": 1,
             "physicalTaken": 0.8,
+            "cavalryTaken": 1,
             "targetJob": 3,
             "jobMul": 1.2,
             "critBonus": 0,
@@ -1212,6 +1311,7 @@
             "def": 1,
             "speed": 1,
             "physicalTaken": 0.8,
+            "cavalryTaken": 1,
             "targetJob": 3,
             "jobMul": 1.2,
             "critBonus": 0,
@@ -1223,46 +1323,56 @@
             "def": 1.1,
             "speed": 1,
             "physicalTaken": 0.8,
+            "cavalryTaken": 1,
             "targetJob": 3,
             "jobMul": 1.2,
             "critBonus": 0,
             "rangeBonus": 0
           },
           {
-            "hp": 1.1,
+            "hp": 1,
             "atk": 1.1,
             "def": 1.1,
             "speed": 1,
             "physicalTaken": 0.8,
+            "cavalryTaken": 0.6,
             "targetJob": 3,
             "jobMul": 1.2,
             "critBonus": 0,
             "rangeBonus": 0
           },
           {
-            "hp": 1.1,
+            "hp": 1,
             "atk": 1.1,
             "def": 1.1,
             "speed": 1,
             "physicalTaken": 0.8,
+            "cavalryTaken": 0.6,
             "targetJob": 3,
             "jobMul": 1.4,
             "critBonus": 0,
             "rangeBonus": 0
           }
         ],
-        "fortified": true
+        "fortified": true,
+        "collisionRadius": 0.2
       },
       "advPortrait": {
         "dir": "pikeman_v2",
         "clips": {
           "idle": [
-            150,
-            160,
-            180,
-            245,
-            175,
-            170
+            75,
+            75,
+            80,
+            80,
+            90,
+            90,
+            122,
+            123,
+            87,
+            88,
+            85,
+            85
           ],
           "run": [
             83,
@@ -1316,28 +1426,52 @@
           "footWidth": 28,
           "offsets": [
             [
+              -29,
+              -73
+            ],
+            [
+              -28,
+              -73
+            ],
+            [
               -28,
               -72
             ],
             [
+              -28,
+              -71
+            ],
+            [
               -27,
               -71
             ],
             [
-              -26,
-              -70
-            ],
-            [
-              -26,
-              -69
-            ],
-            [
-              -26,
-              -70
+              -27,
+              -71
             ],
             [
               -27,
               -71
+            ],
+            [
+              -27,
+              -71
+            ],
+            [
+              -27,
+              -71
+            ],
+            [
+              -28,
+              -72
+            ],
+            [
+              -28,
+              -72
+            ],
+            [
+              -29,
+              -73
             ]
           ]
         }
@@ -1351,7 +1485,7 @@
       "jobName": "战士",
       "bio": "守住这道阵线，是我今天唯一的差事。",
       "traitText": "骑兵杀手  对骑兵伤害+20%",
-      "advText": "重装强化-枪  所受物理伤害减少20%，免疫骑兵冲锋和步兵打击",
+      "advText": "重装强化-枪  所受物理伤害减少20%，免疫骑兵冲锋和步兵杀手",
       "traits": [
         {
           "name": "骑兵杀手",
@@ -1365,7 +1499,7 @@
         },
         {
           "name": "重装强化-枪",
-          "detail": "所受物理伤害减少20%，免疫骑兵冲锋和步兵打击"
+          "detail": "所受物理伤害减少20%，免疫骑兵冲锋和步兵杀手"
         }
       ],
       "starSkills": [
@@ -1390,12 +1524,12 @@
           ]
         },
         {
-          "name": "生命强化",
-          "detail": "生命+10%",
+          "name": "枪阵",
+          "detail": "受到骑兵的伤害减少40%",
           "valueRanges": [
             {
-              "start": 3,
-              "end": 5
+              "start": 9,
+              "end": 11
             }
           ]
         },
@@ -1421,12 +1555,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          160,
-          140,
-          160,
-          260,
-          160,
-          170
+          80,
+          80,
+          70,
+          70,
+          80,
+          80,
+          130,
+          130,
+          80,
+          80,
+          85,
+          85
         ],
         "run": [
           83.33333333333333,
@@ -1463,12 +1603,12 @@
         "footWidth": 27,
         "offsets": [
           [
-            -26.5,
-            -67
+            -27.5,
+            -68
           ],
           [
-            -26.5,
-            -67
+            -27.5,
+            -68
           ],
           [
             -27.5,
@@ -1476,18 +1616,43 @@
           ],
           [
             -28.5,
-            -68
+            -69
           ],
           [
-            -27.5,
-            -68
+            -28.5,
+            -69
+          ],
+          [
+            -29.5,
+            -69
+          ],
+          [
+            -29.5,
+            -70
+          ],
+          [
+            -29.5,
+            -69
+          ],
+          [
+            -28.5,
+            -69
+          ],
+          [
+            -28.5,
+            -69
+          ],
+          [
+            -28.5,
+            -69
           ],
           [
             -27.5,
             -68
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "弓兵",
@@ -1549,6 +1714,7 @@
           "def": 1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 7,
           "jobMul": 1.3,
           "critBonus": 0,
@@ -1560,6 +1726,7 @@
           "def": 1,
           "speed": 1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 7,
           "jobMul": 1.3,
           "critBonus": 0,
@@ -1571,6 +1738,7 @@
           "def": 1,
           "speed": 1.1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 7,
           "jobMul": 1.3,
           "critBonus": 0,
@@ -1582,6 +1750,7 @@
           "def": 1,
           "speed": 1.1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 7,
           "jobMul": 1.3,
           "critBonus": 0.1,
@@ -1593,6 +1762,7 @@
           "def": 1,
           "speed": 1.1,
           "physicalTaken": 1,
+          "cavalryTaken": 1,
           "targetJob": 7,
           "jobMul": 1.3,
           "critBonus": 0.1,
@@ -1617,6 +1787,7 @@
             "def": 1,
             "speed": 1,
             "physicalTaken": 1,
+            "cavalryTaken": 1,
             "targetJob": 7,
             "jobMul": 1.3,
             "critBonus": 0,
@@ -1628,6 +1799,7 @@
             "def": 1,
             "speed": 1,
             "physicalTaken": 1,
+            "cavalryTaken": 1,
             "targetJob": 7,
             "jobMul": 1.3,
             "critBonus": 0,
@@ -1639,6 +1811,7 @@
             "def": 1,
             "speed": 1.1,
             "physicalTaken": 1,
+            "cavalryTaken": 1,
             "targetJob": 7,
             "jobMul": 1.3,
             "critBonus": 0,
@@ -1650,6 +1823,7 @@
             "def": 1,
             "speed": 1.1,
             "physicalTaken": 1,
+            "cavalryTaken": 1,
             "targetJob": 7,
             "jobMul": 1.3,
             "critBonus": 0.1,
@@ -1661,22 +1835,32 @@
             "def": 1,
             "speed": 1.1,
             "physicalTaken": 1,
+            "cavalryTaken": 1,
             "targetJob": 7,
             "jobMul": 1.3,
             "critBonus": 0.1,
             "rangeBonus": 1
           }
         ],
-        "pierceChance": 0.5
+        "pierceChance": 0.5,
+        "collisionRadius": 0.15
       },
       "advPortrait": {
         "dir": "archer_v2",
         "clips": {
           "idle": [
-            250,
-            240,
-            270,
-            240
+            83,
+            84,
+            83,
+            83,
+            84,
+            83,
+            83,
+            84,
+            83,
+            83,
+            84,
+            83
           ],
           "run": [
             83,
@@ -1724,7 +1908,7 @@
         },
         "offsets": [
           [
-            -1,
+            -0.5,
             0
           ],
           [
@@ -1744,7 +1928,39 @@
           "footWidth": 27,
           "offsets": [
             [
-              -30,
+              -29,
+              -73
+            ],
+            [
+              -29,
+              -73
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -29,
               -74
             ],
             [
@@ -1756,8 +1972,8 @@
               -74
             ],
             [
-              -30,
-              -74
+              -29,
+              -73
             ]
           ]
         }
@@ -1841,12 +2057,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          200,
-          200,
-          200,
-          200,
-          200,
-          200
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
         ],
         "run": [
           83,
@@ -1900,31 +2122,56 @@
         "footWidth": 27,
         "offsets": [
           [
-            -27.5,
+            -28.5,
             -74
           ],
           [
-            -27.5,
+            -28.5,
             -74
           ],
           [
-            -27.5,
+            -28.5,
             -74
           ],
           [
-            -27.5,
+            -28.5,
             -74
           ],
           [
-            -27.5,
+            -28.5,
             -74
           ],
           [
-            -27.5,
+            -28.5,
+            -74
+          ],
+          [
+            -28.5,
+            -74
+          ],
+          [
+            -28.5,
+            -74
+          ],
+          [
+            -28.5,
+            -74
+          ],
+          [
+            -28.5,
+            -74
+          ],
+          [
+            -28.5,
+            -74
+          ],
+          [
+            -28.5,
             -74
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "僧侣",
@@ -1960,7 +2207,7 @@
             "duration": 0,
             "active": true,
             "cooldown": 10,
-            "range": 255,
+            "range": 3,
             "targets": "ally",
             "cellTarget": false,
             "monk": {
@@ -2000,7 +2247,7 @@
       },
       "offsets": [
         [
-          0.5,
+          -0.5,
           0.5
         ],
         [
@@ -2040,7 +2287,7 @@
               "duration": 0,
               "active": true,
               "cooldown": 10,
-              "range": 255,
+              "range": 3,
               "targets": "ally",
               "cellTarget": false,
               "monk": {
@@ -2084,16 +2331,25 @@
           ],
           "releaseTicks": 6,
           "castTicks": 12
-        }
+        },
+        "collisionRadius": 0.15
       },
       "advPortrait": {
         "dir": "monk_v2",
         "clips": {
           "idle": [
-            360,
-            360,
-            360,
-            360
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120
           ],
           "run": [
             88,
@@ -2128,8 +2384,8 @@
         },
         "offsets": [
           [
-            6.5,
-            2.5
+            7,
+            1.5
           ],
           [
             5.5,
@@ -2181,26 +2437,58 @@
           }
         ],
         "idleLayout": {
-          "width": 51,
+          "width": 52,
           "height": 75,
-          "footX": -3,
-          "footWidth": 33,
+          "footX": -2.5,
+          "footWidth": 31,
           "offsets": [
             [
-              -26.5,
+              -27,
+              -75
+            ],
+            [
+              -27,
+              -75
+            ],
+            [
+              -27,
+              -75
+            ],
+            [
+              -27,
               -76
             ],
             [
-              -26.5,
+              -27,
               -76
             ],
             [
-              -26.5,
+              -27,
               -76
             ],
             [
-              -26.5,
+              -27,
               -76
+            ],
+            [
+              -27,
+              -76
+            ],
+            [
+              -26,
+              -76
+            ],
+            [
+              -26,
+              -76
+            ],
+            [
+              -26,
+              -75
+            ],
+            [
+              -26,
+              -75
             ]
           ]
         }
@@ -2213,35 +2501,61 @@
       "raceName": "人族",
       "jobName": "回复",
       "bio": "替每个倒下的人念完最后一句祷词。",
-      "traitText": "治疗  对邻近和自身格子内的1友军恢复 知识*2点生命，冷却时间 3 秒",
-      "advText": "圣光  对目标格内的所有普通和稀有亡灵单位即死，冷却时间 8 秒",
+      "traitText": "治疗  为自身范围内的 1 名友军恢复 知识×2 点生命，冷却时间 3 秒。",
+      "advText": "圣光  使范围内的所有普通和稀有亡灵单位即死，冷却时间 8 秒。",
       "traits": [
         {
           "name": "治疗",
-          "detail": "对邻近和自身格子内的1友军恢复 知识*2点生命，冷却时间 3 秒",
+          "detail": "为自身范围内的 1 名友军恢复 知识×2 点生命，冷却时间 3 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 1,
+              "end": 5,
+              "body": "×  √  ×      自身为中心\n√  ★  √      作用半径 1 格\n×  √  ×\n按脚点距离选取友军。",
+              "diagramBody": "作用半径 1 格\n按脚点距离选取友军。",
+              "center": "自身",
+              "shape": "脚点圆",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 10,
-              "end": 11
+              "start": 8,
+              "end": 9
             },
             {
               "start": 19,
               "end": 20
             },
             {
-              "start": 29,
-              "end": 30
+              "start": 30,
+              "end": 31
             }
           ],
           "baseCooldown": 3
         },
         {
           "name": "圣光",
-          "detail": "对目标格内的所有普通和稀有亡灵单位即死，冷却时间 8 秒",
+          "detail": "使范围内的所有普通和稀有亡灵单位即死，冷却时间 8 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 2 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 2 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 25,
-              "end": 26
+              "start": 24,
+              "end": 25
             }
           ],
           "baseCooldown": 8
@@ -2274,7 +2588,19 @@
         },
         {
           "name": "护盾",
-          "detail": "给我方单位施加一个护盾，吸收100+知识x2点伤害，持续10秒，冷却时间10秒",
+          "detail": "给我方单位施加一个护盾，吸收100+知识x2点伤害，持续10秒，冷却时间10秒  施法范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 41,
+              "end": 45,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
               "start": 14,
@@ -2307,10 +2633,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          360,
-          360,
-          360,
-          360
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120
         ],
         "run": [
           80,
@@ -2387,28 +2721,61 @@
       "attackType": 2,
       "idleLayout": {
         "width": 62,
-        "height": 72,
-        "footX": 3.5,
-        "footWidth": 33,
+        "height": 71,
+        "footX": 3,
+        "footWidth": 34,
         "offsets": [
           [
-            -31,
+            -32,
             -72
           ],
           [
-            -31,
+            -32,
             -72
           ],
           [
-            -31,
+            -33,
             -72
           ],
           [
-            -31,
+            -33,
+            -72
+          ],
+          [
+            -33,
+            -72
+          ],
+          [
+            -33,
+            -73
+          ],
+          [
+            -32,
+            -73
+          ],
+          [
+            -32,
+            -73
+          ],
+          [
+            -32,
+            -72
+          ],
+          [
+            -32,
+            -72
+          ],
+          [
+            -32,
+            -72
+          ],
+          [
+            -32,
             -72
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "自爆兵",
@@ -2504,18 +2871,25 @@
           "splashFraction": 0.5,
           "damageType": 111,
           "impactTicks": 3
-        }
+        },
+        "collisionRadius": 0.1
       },
       "advPortrait": {
         "dir": "deathsworn_v2",
         "clips": {
           "idle": [
-            166,
-            167,
-            167,
-            166,
-            167,
-            167
+            83,
+            83,
+            83,
+            84,
+            83,
+            84,
+            83,
+            83,
+            83,
+            84,
+            83,
+            84
           ],
           "run": [
             64,
@@ -2547,7 +2921,7 @@
         },
         "offsets": [
           [
-            -5,
+            -4.5,
             -2.5
           ],
           [
@@ -2567,28 +2941,52 @@
           "footWidth": 22,
           "offsets": [
             [
-              -22.5,
-              -62
-            ],
-            [
-              -22.5,
-              -62
-            ],
-            [
-              -22.5,
-              -65
-            ],
-            [
-              -22.5,
-              -65
-            ],
-            [
-              -22.5,
-              -61
-            ],
-            [
-              -22.5,
+              -23.5,
               -63
+            ],
+            [
+              -23.5,
+              -63
+            ],
+            [
+              -23.5,
+              -63
+            ],
+            [
+              -23.5,
+              -65
+            ],
+            [
+              -23.5,
+              -66
+            ],
+            [
+              -23.5,
+              -66
+            ],
+            [
+              -23.5,
+              -66
+            ],
+            [
+              -23.5,
+              -66
+            ],
+            [
+              -23.5,
+              -62
+            ],
+            [
+              -23.5,
+              -63
+            ],
+            [
+              -23.5,
+              -64
+            ],
+            [
+              -23.5,
+              -64
             ]
           ]
         }
@@ -2601,32 +2999,56 @@
       "raceName": "人族",
       "jobName": "刺客",
       "bio": "别靠太近，我的誓言烫得很。",
-      "traitText": "自爆  同格有敌方单位或相邻格有敌方建筑时主动自爆，对同格的所有敌方单位和相邻格的所有敌方建筑造成攻击x2+50 的攻城伤害；被击杀不触发",
-      "advText": "自我引爆  出身后每秒扣除最大生命18%的生命，死亡后也会触发自爆",
+      "traitText": "自爆  贴近敌兵或相邻敌方建筑时自爆，对自身范围内的敌兵和周围的敌方建筑造成攻击x2+50 的攻城伤害。被击杀不触发。",
+      "advText": "自我引爆  出身后每秒扣除最大生命18%的生命，死亡后也会触发自爆  范围",
       "traits": [
         {
           "name": "自爆",
-          "detail": "同格有敌方单位或相邻格有敌方建筑时主动自爆，对同格的所有敌方单位和相邻格的所有敌方建筑造成攻击x2+50 的攻城伤害；被击杀不触发",
+          "detail": "贴近敌兵或相邻敌方建筑时自爆，对自身范围内的敌兵和周围的敌方建筑造成攻击x2+50 的攻城伤害。被击杀不触发。",
           "links": [
             {
-              "start": 54,
-              "end": 56,
+              "start": 43,
+              "end": 45,
               "kind": "note",
               "note": "攻城攻击",
               "title": "攻城",
               "body": "攻城攻击，对建筑伤害加倍，对士兵单位伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 16,
+              "end": 20,
+              "body": "×  ×  ×      自身为中心\n×  ★  ×      仅限中心格\n×  ×  ×\n同格敌兵和相邻敌方建筑分别结算。",
+              "diagramBody": "仅限中心格\n同格敌兵和相邻敌方建筑分别结算。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 0
             }
           ],
           "valueRanges": [
             {
-              "start": 48,
-              "end": 49
+              "start": 37,
+              "end": 38
             }
           ]
         },
         {
           "name": "自我引爆",
-          "detail": "出身后每秒扣除最大生命18%的生命，死亡后也会触发自爆",
+          "detail": "出身后每秒扣除最大生命18%的生命，死亡后也会触发自爆  范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 29,
+              "end": 31,
+              "body": "×  ×  ×      自身为中心\n×  ★  ×      仅限中心格\n×  ×  ×\n沿用自爆的伤害范围。",
+              "diagramBody": "仅限中心格\n沿用自爆的伤害范围。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
               "start": 11,
@@ -2672,11 +3094,24 @@
         },
         {
           "name": "自爆强化",
-          "detail": "自爆伤害提升50%，并且随机对目标格邻近的一格造成自爆伤害50%的伤害",
+          "detail": "自爆伤害提高 50%。自身范围内其余敌兵均受到自爆伤害的 50%。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 11,
+              "end": 15,
+              "body": "×  √  ×      自身为中心\n√  ★  √      作用半径 1 格\n×  √  ×",
+              "diagramBody": "作用半径 1 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 6,
-              "end": 8
+              "start": 7,
+              "end": 9
             },
             {
               "start": 29,
@@ -2696,12 +3131,18 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          166,
-          167,
-          167,
-          166,
-          167,
-          167
+          83,
+          83,
+          83,
+          84,
+          83,
+          84,
+          83,
+          83,
+          83,
+          84,
+          83,
+          84
         ],
         "run": [
           60,
@@ -2743,7 +3184,43 @@
         "footWidth": 24,
         "offsets": [
           [
-            -23,
+            -24,
+            -70
+          ],
+          [
+            -24,
+            -69
+          ],
+          [
+            -24,
+            -69
+          ],
+          [
+            -25,
+            -70
+          ],
+          [
+            -26,
+            -71
+          ],
+          [
+            -26,
+            -69
+          ],
+          [
+            -26,
+            -69
+          ],
+          [
+            -25,
+            -70
+          ],
+          [
+            -24,
+            -69
+          ],
+          [
+            -24,
             -69
           ],
           [
@@ -2751,23 +3228,12 @@
             -68
           ],
           [
-            -25,
-            -70
-          ],
-          [
-            -25,
-            -68
-          ],
-          [
-            -23,
-            -68
-          ],
-          [
-            -22,
-            -67
+            -24,
+            -69
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.1
     },
     {
       "name": "重装骑兵",
@@ -2815,16 +3281,16 @@
       },
       "offsets": [
         [
-          -6.5,
-          4.5
+          -6,
+          4
         ],
         [
           -6,
           6
         ],
         [
-          -1,
-          17.5
+          -7.5,
+          -13.5
         ]
       ],
       "stars": 1,
@@ -2857,18 +3323,25 @@
           "crit": 1,
           "speed": 1.15
         },
-        "infantryStrikeMul": 1.3
+        "infantryStrikeMul": 1.3,
+        "collisionRadius": 0.3
       },
       "advPortrait": {
         "dir": "knight_v2",
         "clips": {
           "idle": [
-            200,
-            200,
-            200,
-            200,
-            200,
-            200
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100
           ],
           "run": [
             80,
@@ -2902,7 +3375,7 @@
         "offsets": [
           [
             1,
-            2.5
+            2
           ],
           [
             -0.5,
@@ -2983,28 +3456,52 @@
           "footWidth": 42,
           "offsets": [
             [
-              -32.5,
-              -74
+              -35.5,
+              -76
             ],
             [
-              -32.5,
-              -74
+              -35.5,
+              -76
             ],
             [
-              -32.5,
-              -74
+              -35.5,
+              -76
             ],
             [
-              -32.5,
-              -74
+              -35.5,
+              -76
             ],
             [
-              -32.5,
-              -74
+              -35.5,
+              -76
             ],
             [
-              -32.5,
-              -74
+              -35.5,
+              -76
+            ],
+            [
+              -35.5,
+              -76
+            ],
+            [
+              -35.5,
+              -76
+            ],
+            [
+              -35.5,
+              -76
+            ],
+            [
+              -35.5,
+              -76
+            ],
+            [
+              -35.5,
+              -76
+            ],
+            [
+              -35.5,
+              -76
             ]
           ]
         }
@@ -3110,12 +3607,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          200,
-          200,
-          200,
-          200,
-          200,
-          200
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
         ],
         "run": [
           80,
@@ -3128,25 +3631,23 @@
           80
         ],
         "attack": [
-          65,
           50,
           50,
           55,
-          55,
-          70,
+          45,
+          45,
+          45,
+          45,
+          45,
+          45,
+          45,
+          50,
           40,
-          35,
           40,
-          40,
-          55,
-          55,
-          50,
-          50,
-          55,
-          80
+          40
         ]
       },
-      "impactMs": 420,
+      "impactMs": 200,
       "skillClips": [
         {
           "action": "skill/skill5",
@@ -3215,35 +3716,60 @@
       "idleLayout": {
         "width": 75,
         "height": 76,
-        "footX": 2,
-        "footWidth": 43,
+        "footX": 3,
+        "footWidth": 41,
         "offsets": [
           [
-            -35.5,
-            -76
+            -38.5,
+            -79
           ],
           [
-            -37.5,
-            -76
+            -39.5,
+            -79
           ],
           [
-            -37.5,
-            -76
+            -39.5,
+            -79
           ],
           [
-            -37.5,
-            -76
+            -39.5,
+            -79
           ],
           [
-            -35.5,
-            -77
+            -39.5,
+            -79
           ],
           [
-            -31.5,
-            -77
+            -39.5,
+            -79
+          ],
+          [
+            -39.5,
+            -79
+          ],
+          [
+            -39.5,
+            -79
+          ],
+          [
+            -38.5,
+            -79
+          ],
+          [
+            -36.5,
+            -79
+          ],
+          [
+            -34.5,
+            -79
+          ],
+          [
+            -36.5,
+            -79
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.25
     },
     {
       "name": "大法师",
@@ -3281,7 +3807,7 @@
             "active": true,
             "duration": 0,
             "cooldown": 10,
-            "range": 2,
+            "range": 3,
             "targets": "enemy",
             "cellTarget": true,
             "mage": {
@@ -3386,7 +3912,7 @@
               "active": true,
               "duration": 0,
               "cooldown": 10,
-              "range": 2,
+              "range": 3,
               "targets": "enemy",
               "cellTarget": true,
               "mage": {
@@ -3438,7 +3964,7 @@
               "active": true,
               "duration": 0,
               "cooldown": 20,
-              "range": 5,
+              "range": 6,
               "targets": "enemy",
               "cellTarget": true,
               "mage": {
@@ -3456,18 +3982,25 @@
           "fireballTravelTicks": 4,
           "meteorFallTicks": 5,
           "meteorStepTicks": 3
-        }
+        },
+        "collisionRadius": 0.15
       },
       "advPortrait": {
         "dir": "archmage_v2",
         "clips": {
           "idle": [
-            230,
-            145,
-            155,
-            220,
-            155,
-            155
+            88,
+            89,
+            88,
+            88,
+            89,
+            88,
+            88,
+            89,
+            88,
+            88,
+            89,
+            88
           ],
           "run": [
             42,
@@ -3504,8 +4037,8 @@
         },
         "offsets": [
           [
-            -2.5,
-            -0.5
+            -2,
+            0
           ],
           [
             0.5,
@@ -3636,28 +4169,52 @@
           "footWidth": 49,
           "offsets": [
             [
-              -33.5,
-              -70
-            ],
-            [
-              -34.5,
-              -70
-            ],
-            [
               -34.5,
               -71
             ],
             [
-              -33.5,
+              -35.5,
+              -72
+            ],
+            [
+              -35.5,
               -71
             ],
             [
-              -33.5,
+              -35.5,
+              -72
+            ],
+            [
+              -35.5,
+              -72
+            ],
+            [
+              -35.5,
+              -73
+            ],
+            [
+              -34.5,
+              -72
+            ],
+            [
+              -35.5,
+              -73
+            ],
+            [
+              -34.5,
+              -72
+            ],
+            [
+              -34.5,
+              -72
+            ],
+            [
+              -34.5,
               -71
             ],
             [
-              -33.5,
-              -70
+              -35.5,
+              -72
             ]
           ]
         }
@@ -3670,16 +4227,16 @@
       "raceName": "人族",
       "jobName": "魔法",
       "bio": "仰望星空，真理或许就在那里。",
-      "traitText": "大火球  对目标格内的所有敌军造成知识 x2 的魔法伤害，并附带燃烧效果，持续 3 秒，冷却3秒",
-      "advText": "陨石  随机对目标及目标相邻格子内的敌人造成 8次，每次知识*5的混沌伤害，冷却时间 20秒，目标格至少会命中1次,施法距离:5",
+      "traitText": "大火球  对范围内的所有敌军造成知识×2的魔法伤害，附带燃烧效果，持续 3 秒，冷却 3 秒。",
+      "advText": "陨石  范围内随机落下 8 颗陨石，目标格至少 1 颗。\n每颗造成知识×5的混沌伤害。\n冷却时间 20 秒，施法距离 6 格。",
       "traits": [
         {
           "name": "大火球",
-          "detail": "对目标格内的所有敌军造成知识 x2 的魔法伤害，并附带燃烧效果，持续 3 秒，冷却3秒",
+          "detail": "对范围内的所有敌军造成知识×2的魔法伤害，附带燃烧效果，持续 3 秒，冷却 3 秒。",
           "links": [
             {
-              "start": 27,
-              "end": 29,
+              "start": 23,
+              "end": 25,
               "kind": "buff",
               "buffId": 101,
               "title": "燃烧",
@@ -3690,57 +4247,80 @@
                   "end": 14
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 2 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 2 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
             }
           ],
           "valueRanges": [
             {
-              "start": 16,
-              "end": 17
+              "start": 14,
+              "end": 15
             },
             {
-              "start": 35,
-              "end": 36
+              "start": 31,
+              "end": 32
             },
             {
-              "start": 41,
-              "end": 42
+              "start": 38,
+              "end": 39
             }
           ],
           "baseCooldown": 3
         },
         {
           "name": "陨石",
-          "detail": "随机对目标及目标相邻格子内的敌人造成 8次，每次知识*5的混沌伤害，冷却时间 20秒，目标格至少会命中1次,施法距离:5",
+          "detail": "范围内随机落下 8 颗陨石，目标格至少 1 颗。\n每颗造成知识×5的混沌伤害。\n冷却时间 20 秒，施法距离 6 格。",
           "links": [
             {
-              "start": 29,
-              "end": 33,
+              "start": 34,
+              "end": 38,
               "kind": "note",
               "note": "混沌伤害",
               "title": "混沌伤害",
               "body": "无视防御"
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 0,
+              "end": 2,
+              "body": "× × × √ × × ×\n× √ √ √ √ √ ×\n× √ √ √ √ √ ×      目标格为中心\n√ √ √ ★ √ √ √      施法距离 6 格\n× √ √ √ √ √ ×      选点半径 3 格\n× √ √ √ √ √ ×      单颗作用半径 1 格\n× × × √ × × ×",
+              "diagramBody": "施法距离 6 格    选点半径 3 格    单颗作用半径 1 格",
+              "impactRadius": 1,
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 3
             }
           ],
           "valueRanges": [
             {
-              "start": 19,
-              "end": 20
+              "start": 8,
+              "end": 9
             },
             {
-              "start": 27,
-              "end": 28
+              "start": 20,
+              "end": 21
             },
             {
-              "start": 39,
-              "end": 41
+              "start": 32,
+              "end": 33
             },
             {
-              "start": 51,
-              "end": 52
+              "start": 45,
+              "end": 47
             },
             {
-              "start": 59,
-              "end": 60
+              "start": 55,
+              "end": 56
             }
           ],
           "baseCooldown": 20
@@ -3749,11 +4329,11 @@
       "starSkills": [
         {
           "name": "暴风雪",
-          "detail": "对目标格及邻近格内的敌军造成每秒知识*0.5的伤害，持续5秒，冷却时间10秒,并对目标单位造成冰缓,持续4秒，被暴风雪持续造成3秒以上的伤害，将被冰冻",
+          "detail": "对范围内的敌军每秒造成知识×0.5的伤害，持续 5 秒，冷却时间 10 秒。命中后施加冰缓，持续 4 秒。连续受到 3 秒伤害的敌军将被冰冻。",
           "links": [
             {
-              "start": 47,
-              "end": 49,
+              "start": 43,
+              "end": 45,
               "kind": "buff",
               "buffId": 108,
               "title": "冰缓",
@@ -3770,8 +4350,8 @@
               ]
             },
             {
-              "start": 73,
-              "end": 75,
+              "start": 68,
+              "end": 70,
               "kind": "buff",
               "buffId": 102,
               "title": "冰冻",
@@ -3782,35 +4362,59 @@
                   "end": 13
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "√  √  √      目标格为中心\n√  ★  √      施法距离 3 格\n√  √  √      向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "施法距离 3 格    向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "目标",
+              "shape": "方形",
+              "radius": 1
             }
           ],
           "valueRanges": [
             {
-              "start": 19,
-              "end": 22
+              "start": 14,
+              "end": 17
             },
             {
-              "start": 28,
-              "end": 29
+              "start": 24,
+              "end": 25
             },
             {
-              "start": 35,
-              "end": 37
+              "start": 33,
+              "end": 35
             },
             {
-              "start": 52,
-              "end": 53
+              "start": 49,
+              "end": 50
             },
             {
-              "start": 63,
-              "end": 64
+              "start": 58,
+              "end": 59
             }
           ],
           "baseCooldown": 10
         },
         {
           "name": "奥术光环",
-          "detail": "自身及周围邻近格内的技能冷却时间-10%",
+          "detail": "自身范围内友军的技能冷却时间缩短 10%。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
               "start": 17,
@@ -3820,11 +4424,24 @@
         },
         {
           "name": "传送",
-          "detail": "可以将我方任意格内的友军传送到自身格内或者邻近格内，冷却10秒，触发目标可被AI修改",
+          "detail": "将战场上的一名友军传送到自身范围内的可用位置，冷却 10 秒。AI 可修改传送目标。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 12,
+              "end": 16,
+              "body": "√  √  √      自身为中心\n√  ★  √      全场选取\n√  √  √      向四周延伸 1 格\n优先落在自身格，其次选择可用位置。",
+              "diagramBody": "全场选取    向四周延伸 1 格\n优先落在自身格，其次选择可用位置。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 28,
-              "end": 30
+              "start": 26,
+              "end": 28
             }
           ],
           "baseCooldown": 10
@@ -3871,12 +4488,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          240,
-          145,
-          155,
-          220,
-          145,
-          155
+          88,
+          89,
+          88,
+          88,
+          89,
+          88,
+          88,
+          89,
+          88,
+          88,
+          89,
+          88
         ],
         "run": [
           83,
@@ -4010,31 +4633,56 @@
         "footWidth": 36,
         "offsets": [
           [
-            -34,
-            -69
-          ],
-          [
-            -34,
+            -35,
             -70
           ],
           [
-            -34,
-            -70
-          ],
-          [
-            -34,
+            -36,
             -71
           ],
           [
-            -34,
-            -70
+            -35,
+            -71
           ],
           [
-            -34,
-            -70
+            -36,
+            -72
+          ],
+          [
+            -35,
+            -71
+          ],
+          [
+            -36,
+            -72
+          ],
+          [
+            -35,
+            -72
+          ],
+          [
+            -36,
+            -72
+          ],
+          [
+            -35,
+            -71
+          ],
+          [
+            -35,
+            -72
+          ],
+          [
+            -35,
+            -71
+          ],
+          [
+            -35,
+            -71
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "天使",
@@ -4070,7 +4718,7 @@
             "duration": 0,
             "active": true,
             "cooldown": 10,
-            "range": 2,
+            "range": 3,
             "targets": "ally",
             "cellTarget": false,
             "angel": {
@@ -4138,7 +4786,7 @@
       },
       "offsets": [
         [
-          -2.5,
+          -2,
           -0.5
         ],
         [
@@ -4178,7 +4826,7 @@
               "duration": 0,
               "active": true,
               "cooldown": 10,
-              "range": 2,
+              "range": 3,
               "targets": "ally",
               "cellTarget": false,
               "angel": {
@@ -4254,18 +4902,25 @@
           ],
           "releaseTicks": 6,
           "castTicks": 12
-        }
+        },
+        "collisionRadius": 0.25
       },
       "advPortrait": {
         "dir": "angel_v2",
         "clips": {
           "idle": [
-            175,
-            175,
-            175,
-            175,
-            175,
-            173
+            87,
+            88,
+            87,
+            88,
+            87,
+            88,
+            87,
+            88,
+            87,
+            87,
+            87,
+            87
           ],
           "run": [
             80,
@@ -4296,7 +4951,7 @@
         "offsets": [
           [
             -2,
-            1
+            0.5
           ],
           [
             -6,
@@ -4351,24 +5006,48 @@
               -80
             ],
             [
+              -50,
+              -80
+            ],
+            [
               -51,
               -80
             ],
             [
               -51,
               -81
+            ],
+            [
+              -51,
+              -80
+            ],
+            [
+              -51,
+              -80
             ],
             [
               -50,
               -81
             ],
             [
+              -50,
+              -80
+            ],
+            [
               -51,
               -80
             ],
             [
               -51,
               -80
+            ],
+            [
+              -51,
+              -80
+            ],
+            [
+              -51,
+              -81
             ]
           ]
         }
@@ -4381,27 +5060,39 @@
       "raceName": "人族",
       "jobName": "回复",
       "bio": "光落下的时候，没有谁会被丢在原地。",
-      "traitText": "复活  复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:3",
-      "advText": "圣光剑  对自身施加圣光剑,持续20秒，冷却时间30秒",
+      "traitText": "复活  复活一名友军，冷却时间 10 秒，施法距离 3 格。",
+      "advText": "圣光剑  对自身施加圣光剑,持续20秒，冷却时间30秒  范围",
       "traits": [
         {
           "name": "复活",
-          "detail": "复活:复活目标格内的友军一名，冷却时间 10 秒，施法距离:3",
+          "detail": "复活一名友军，冷却时间 10 秒，施法距离 3 格。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法距离",
+              "start": 17,
+              "end": 21,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
-              "start": 20,
-              "end": 22
+              "start": 12,
+              "end": 14
             },
             {
-              "start": 30,
-              "end": 31
+              "start": 22,
+              "end": 23
             }
           ],
           "baseCooldown": 10
         },
         {
           "name": "圣光剑",
-          "detail": "对自身施加圣光剑,持续20秒，冷却时间30秒",
+          "detail": "对自身施加圣光剑,持续20秒，冷却时间30秒  范围",
           "links": [
             {
               "start": 5,
@@ -4430,6 +5121,17 @@
                   "end": 59
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 24,
+              "end": 26,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      普攻附带\n×  ×  ×      作用半径 0.5 格\n图示为附魔后的普攻范围。",
+              "diagramBody": "普攻附带    作用半径 0.5 格\n图示为附魔后的普攻范围。",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
             }
           ],
           "valueRanges": [
@@ -4448,19 +5150,31 @@
       "starSkills": [
         {
           "name": "圣盾",
-          "detail": "对我方一个单位施加无敌护盾，持续5秒，冷却时间10秒,施法距离:2",
+          "detail": "为一名友军施加无敌护盾，持续 5 秒，冷却时间 10 秒，施法距离 3 格。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法距离",
+              "start": 29,
+              "end": 33,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
-              "start": 16,
-              "end": 17
+              "start": 15,
+              "end": 16
             },
             {
-              "start": 23,
-              "end": 25
+              "start": 24,
+              "end": 26
             },
             {
-              "start": 32,
-              "end": 33
+              "start": 34,
+              "end": 35
             }
           ],
           "baseCooldown": 10
@@ -4481,7 +5195,7 @@
         },
         {
           "name": "神圣之光",
-          "detail": "在目标格施加一个光阵,持续8秒，冷却16秒 ，施法距离2",
+          "detail": "在目标范围内施加光阵，持续 8 秒，冷却 16 秒，施法距离 2 格。",
           "links": [
             {
               "start": 8,
@@ -4508,35 +5222,59 @@
                   "end": 37
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "目标范围",
+              "start": 1,
+              "end": 5,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 2 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 2 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
             }
           ],
           "valueRanges": [
             {
-              "start": 13,
-              "end": 14
+              "start": 14,
+              "end": 15
             },
             {
-              "start": 18,
-              "end": 20
+              "start": 21,
+              "end": 23
             },
             {
-              "start": 27,
-              "end": 28
+              "start": 31,
+              "end": 32
             }
           ],
           "baseCooldown": 16
         },
         {
           "name": "高级复活",
-          "detail": "复活目标格内所有友军，冷却时间10秒，施法距离2",
+          "detail": "复活范围内的所有友军，冷却时间 10 秒，施法距离 2 格。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 2,
+              "end": 4,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 2 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 2 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 15,
-              "end": 17
+              "start": 16,
+              "end": 18
             },
             {
-              "start": 23,
-              "end": 24
+              "start": 26,
+              "end": 27
             }
           ],
           "baseCooldown": 10
@@ -4553,12 +5291,18 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          168,
-          168,
-          168,
-          208,
-          168,
-          168
+          87,
+          88,
+          87,
+          88,
+          87,
+          88,
+          87,
+          88,
+          87,
+          87,
+          87,
+          87
         ],
         "run": [
           62,
@@ -4648,8 +5392,24 @@
         "footWidth": 36,
         "offsets": [
           [
-            -40,
-            -78
+            -39,
+            -77
+          ],
+          [
+            -39,
+            -76
+          ],
+          [
+            -39,
+            -76
+          ],
+          [
+            -39,
+            -77
+          ],
+          [
+            -39,
+            -77
           ],
           [
             -40,
@@ -4657,22 +5417,31 @@
           ],
           [
             -40,
-            -78
+            -76
           ],
           [
-            -41,
+            -39,
+            -76
+          ],
+          [
+            -39,
             -77
           ],
           [
-            -40,
+            -39,
             -77
           ],
           [
-            -40,
-            -78
+            -39,
+            -77
+          ],
+          [
+            -39,
+            -77
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.2
     },
     {
       "name": "骷髅",
@@ -4712,8 +5481,8 @@
       },
       "offsets": [
         [
-          -6.5,
-          -0.5
+          -6,
+          0
         ],
         [
           -6.5,
@@ -4790,18 +5559,25 @@
             "def": 1.3,
             "speed": 1.1
           }
-        ]
+        ],
+        "collisionRadius": 0.15
       },
       "advPortrait": {
         "dir": "skeleton_v2",
         "clips": {
           "idle": [
-            235,
-            235,
-            235,
-            235,
-            235,
-            235
+            118,
+            117,
+            118,
+            117,
+            118,
+            117,
+            118,
+            117,
+            118,
+            117,
+            118,
+            117
           ],
           "run": [
             82,
@@ -4832,8 +5608,8 @@
         },
         "offsets": [
           [
-            -11.5,
-            -1
+            -11,
+            -0.5
           ],
           [
             -10,
@@ -4852,28 +5628,52 @@
           "footWidth": 43,
           "offsets": [
             [
-              -40,
-              -72
+              -41,
+              -74
             ],
             [
-              -40,
-              -71
+              -41,
+              -73
             ],
             [
-              -40,
-              -71
+              -41,
+              -73
             ],
             [
-              -40,
-              -71
+              -41,
+              -73
             ],
             [
-              -40,
-              -71
+              -41,
+              -73
             ],
             [
-              -40,
-              -71
+              -41,
+              -73
+            ],
+            [
+              -41,
+              -73
+            ],
+            [
+              -41,
+              -73
+            ],
+            [
+              -41,
+              -73
+            ],
+            [
+              -41,
+              -73
+            ],
+            [
+              -41,
+              -73
+            ],
+            [
+              -41,
+              -74
             ]
           ]
         }
@@ -4957,12 +5757,20 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          330,
-          330,
-          330,
-          330,
-          330,
-          330
+          141,
+          142,
+          141,
+          142,
+          141,
+          142,
+          141,
+          141,
+          142,
+          141,
+          142,
+          141,
+          142,
+          141
         ],
         "run": [
           82,
@@ -4999,31 +5807,64 @@
         "footWidth": 38,
         "offsets": [
           [
-            -38.5,
-            -72
-          ],
-          [
-            -39.5,
-            -72
-          ],
-          [
-            -40.5,
-            -71
+            -41.5,
+            -74
           ],
           [
             -41.5,
-            -71
+            -74
           ],
           [
-            -40.5,
-            -72
+            -42.5,
+            -74
           ],
           [
-            -39.5,
-            -72
+            -42.5,
+            -74
+          ],
+          [
+            -42.5,
+            -74
+          ],
+          [
+            -42.5,
+            -74
+          ],
+          [
+            -42.5,
+            -73
+          ],
+          [
+            -42.5,
+            -73
+          ],
+          [
+            -42.5,
+            -74
+          ],
+          [
+            -42.5,
+            -74
+          ],
+          [
+            -42.5,
+            -74
+          ],
+          [
+            -42.5,
+            -74
+          ],
+          [
+            -41.5,
+            -74
+          ],
+          [
+            -41.5,
+            -74
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.1
     },
     {
       "name": "丧尸",
@@ -5076,8 +5917,8 @@
       },
       "offsets": [
         [
-          3,
-          -1
+          2.5,
+          -0.5
         ],
         [
           2,
@@ -5168,18 +6009,25 @@
           "infectFlat": 10,
           "infectMaxHpPercent": 2,
           "attackDownPercent": 20
-        }
+        },
+        "collisionRadius": 0.2
       },
       "advPortrait": {
         "dir": "zombie_v2",
         "clips": {
           "idle": [
-            167,
-            167,
-            250,
-            208,
-            208,
-            125
+            94,
+            94,
+            93,
+            94,
+            94,
+            94,
+            93,
+            94,
+            94,
+            94,
+            93,
+            94
           ],
           "run": [
             208,
@@ -5224,34 +6072,58 @@
         ],
         "impactMs": 160,
         "idleLayout": {
-          "width": 113,
+          "width": 114,
           "height": 99,
-          "footX": -4,
-          "footWidth": 57,
+          "footX": -4.5,
+          "footWidth": 59,
           "offsets": [
             [
-              -58.5,
-              -99
+              -60,
+              -101
             ],
             [
-              -56.5,
-              -100
+              -60,
+              -101
             ],
             [
-              -53.5,
-              -100
+              -59,
+              -101
             ],
             [
-              -51.5,
-              -100
+              -57,
+              -101
             ],
             [
-              -54.5,
-              -100
+              -56,
+              -101
             ],
             [
-              -57.5,
-              -100
+              -54,
+              -101
+            ],
+            [
+              -54,
+              -101
+            ],
+            [
+              -55,
+              -101
+            ],
+            [
+              -57,
+              -101
+            ],
+            [
+              -59,
+              -101
+            ],
+            [
+              -60,
+              -101
+            ],
+            [
+              -60,
+              -101
             ]
           ]
         }
@@ -5265,7 +6137,7 @@
       "jobName": "战士",
       "bio": "我走得很慢，不过被我咬过的人，会替我跑完剩下的路。别催，再催我就先咬你。",
       "traitText": "感染  给目标造成伤害时附加感染，持续3秒",
-      "advText": "瘟疫光环  自身格内及邻近格内的所有敌军单位受感染,受影响单位离开光环后，感染3秒后消失",
+      "advText": "瘟疫光环  自身范围内的敌军受到感染，离开光环 3 秒后效果消失。",
       "traits": [
         {
           "name": "感染",
@@ -5299,11 +6171,11 @@
         },
         {
           "name": "瘟疫光环",
-          "detail": "自身格内及邻近格内的所有敌军单位受感染,受影响单位离开光环后，感染3秒后消失",
+          "detail": "自身范围内的敌军受到感染，离开光环 3 秒后效果消失。",
           "links": [
             {
-              "start": 17,
-              "end": 19,
+              "start": 10,
+              "end": 12,
               "kind": "buff",
               "buffId": 105,
               "title": "感染",
@@ -5320,28 +6192,21 @@
               ]
             },
             {
-              "start": 31,
-              "end": 33,
-              "kind": "buff",
-              "buffId": 105,
-              "title": "感染",
-              "body": "每秒扣除10+最大生命*2%的伤害",
-              "bodyValueRanges": [
-                {
-                  "start": 4,
-                  "end": 6
-                },
-                {
-                  "start": 12,
-                  "end": 13
-                }
-              ]
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  √  ×      自身为中心\n√  ★  √      作用半径 1 格\n×  √  ×",
+              "diagramBody": "作用半径 1 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 1
             }
           ],
           "valueRanges": [
             {
-              "start": 33,
-              "end": 34
+              "start": 18,
+              "end": 19
             }
           ]
         }
@@ -5419,12 +6284,16 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          124,
-          124,
-          124,
-          124,
-          124,
-          125
+          75,
+          74,
+          75,
+          74,
+          75,
+          74,
+          75,
+          74,
+          75,
+          74
         ],
         "run": [
           165,
@@ -5455,37 +6324,54 @@
       "campUpgradePrice": 100,
       "attackType": 1,
       "idleLayout": {
-        "width": 54,
-        "height": 70,
-        "footX": -3,
+        "width": 55,
+        "height": 71,
+        "footX": -2.5,
         "footWidth": 34,
         "offsets": [
           [
-            -28,
-            -72
+            -30.5,
+            -74
           ],
           [
-            -27,
-            -71
+            -29.5,
+            -74
           ],
           [
-            -24,
-            -71
+            -27.5,
+            -74
           ],
           [
-            -24,
-            -71
+            -26.5,
+            -74
           ],
           [
-            -26,
-            -71
+            -25.5,
+            -74
           ],
           [
-            -28,
-            -71
+            -26.5,
+            -74
+          ],
+          [
+            -27.5,
+            -74
+          ],
+          [
+            -28.5,
+            -74
+          ],
+          [
+            -30.5,
+            -74
+          ],
+          [
+            -30.5,
+            -74
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "鬼魂",
@@ -5551,8 +6437,8 @@
       },
       "offsets": [
         [
-          -0.5,
-          -1
+          -1,
+          -0.5
         ],
         [
           -1,
@@ -5601,6 +6487,8 @@
         "cooldown": 10,
         "drainSlot": 4,
         "drain": 1,
+        "sealRange": 3,
+        "possessRange": 0,
         "possessRank": 0
       },
       "ghostSockets": [
@@ -5674,19 +6562,30 @@
           "cooldown": 10,
           "drainSlot": 4,
           "drain": 1,
+          "sealRange": 3,
+          "possessRange": 3,
           "possessRank": 3
-        }
+        },
+        "collisionRadius": 0.15
       },
       "advPortrait": {
         "dir": "ghost_v2",
         "clips": {
           "idle": [
-            310,
-            310,
-            310,
-            310,
-            310,
-            313
+            133,
+            133,
+            133,
+            133,
+            133,
+            133,
+            134,
+            133,
+            133,
+            133,
+            133,
+            133,
+            133,
+            133
           ],
           "run": [
             129,
@@ -5717,8 +6616,8 @@
         },
         "offsets": [
           [
-            -1,
-            -1
+            -1.5,
+            -0.5
           ],
           [
             -2.5,
@@ -5763,32 +6662,64 @@
         "idleLayout": {
           "width": 61,
           "height": 70,
-          "footX": -4.5,
-          "footWidth": 32,
+          "footX": -5,
+          "footWidth": 31,
           "offsets": [
             [
-              -29.5,
-              -72
-            ],
-            [
-              -29.5,
-              -72
-            ],
-            [
-              -30.5,
-              -71
+              -31.5,
+              -74
             ],
             [
               -31.5,
-              -71
+              -74
             ],
             [
               -31.5,
-              -71
+              -74
             ],
             [
-              -30.5,
-              -71
+              -31.5,
+              -74
+            ],
+            [
+              -32.5,
+              -74
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -34.5,
+              -73
+            ],
+            [
+              -34.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -33.5,
+              -73
+            ],
+            [
+              -32.5,
+              -74
+            ],
+            [
+              -32.5,
+              -74
             ]
           ]
         }
@@ -5802,7 +6733,7 @@
       "jobName": "刺客",
       "bio": "刀剑穿过我就像穿过空气，我还得配合地喊一声。只是别拿魔法砸我，那是真的疼。",
       "traitText": "虚灵之躯  免疫物理伤害，但受到非物理伤害翻倍",
-      "advText": "附身  死后化身为怨灵，可以附身到敌方身上，使其变为我方\n只能附身3阶及以下的敌人，不可二次附身",
+      "advText": "附身  阵亡时附身施法范围内一名 3 阶及以下的敌兵，使其变为友军。默认选择最近的敌兵，不可重复附身。",
       "traits": [
         {
           "name": "虚灵之躯",
@@ -5810,11 +6741,23 @@
         },
         {
           "name": "附身",
-          "detail": "死后化身为怨灵，可以附身到敌方身上，使其变为我方\n只能附身3阶及以下的敌人，不可二次附身",
+          "detail": "阵亡时附身施法范围内一名 3 阶及以下的敌兵，使其变为友军。默认选择最近的敌兵，不可重复附身。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 5,
+              "end": 9,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
-              "start": 29,
-              "end": 30
+              "start": 13,
+              "end": 14
             }
           ]
         }
@@ -5842,7 +6785,7 @@
         },
         {
           "name": "封印",
-          "detail": "给敌人施加封印，持续6，冷却 10 秒",
+          "detail": "给敌人施加封印，持续6，冷却 10 秒  施法范围",
           "links": [
             {
               "start": 5,
@@ -5851,6 +6794,16 @@
               "buffId": 118,
               "title": "封印",
               "body": "受该状态影响的单位无法使用主动技能"
+            },
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 21,
+              "end": 25,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
             }
           ],
           "valueRanges": [
@@ -5887,12 +6840,18 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          289,
-          289,
-          289,
-          289,
-          289,
-          294
+          145,
+          145,
+          145,
+          145,
+          145,
+          145,
+          144,
+          145,
+          145,
+          145,
+          145,
+          145
         ],
         "run": [
           253,
@@ -5933,31 +6892,56 @@
         "footWidth": 29,
         "offsets": [
           [
-            -30.5,
+            -32.5,
+            -74
+          ],
+          [
+            -33.5,
+            -73
+          ],
+          [
+            -33.5,
+            -73
+          ],
+          [
+            -33.5,
+            -72
+          ],
+          [
+            -34.5,
+            -72
+          ],
+          [
+            -33.5,
+            -71
+          ],
+          [
+            -32.5,
+            -71
+          ],
+          [
+            -31.5,
+            -71
+          ],
+          [
+            -31.5,
             -72
           ],
           [
             -31.5,
-            -70
+            -73
           ],
           [
             -31.5,
-            -69
+            -73
           ],
           [
-            -30.5,
-            -69
-          ],
-          [
-            -28.5,
-            -70
-          ],
-          [
-            -29.5,
-            -71
+            -31.5,
+            -74
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "石像鬼",
@@ -6018,7 +7002,7 @@
       "offsets": [
         [
           1.5,
-          -1
+          -0.5
         ],
         [
           0,
@@ -6115,18 +7099,27 @@
           "magic": 0.5,
           "rangeBonus": 1,
           "releaseMs": 175
-        }
+        },
+        "collisionRadius": 0.2
       },
       "advPortrait": {
         "dir": "gargoyle_v2",
         "clips": {
           "idle": [
-            310,
-            310,
-            310,
-            310,
-            310,
-            313
+            133,
+            133,
+            133,
+            133,
+            133,
+            133,
+            134,
+            133,
+            133,
+            133,
+            133,
+            133,
+            133,
+            133
           ],
           "run": [
             176,
@@ -6177,28 +7170,60 @@
           "footWidth": 42,
           "offsets": [
             [
-              -39.5,
-              -72
+              -41.5,
+              -74
             ],
             [
-              -39.5,
-              -72
+              -41.5,
+              -74
             ],
             [
-              -39.5,
-              -72
+              -41.5,
+              -74
             ],
             [
-              -40.5,
-              -73
+              -41.5,
+              -74
             ],
             [
-              -39.5,
-              -72
+              -41.5,
+              -74
             ],
             [
-              -39.5,
-              -72
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
+            ],
+            [
+              -41.5,
+              -74
             ]
           ]
         }
@@ -6325,12 +7350,20 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          317,
-          317,
-          317,
-          317,
-          317,
-          320
+          136,
+          136,
+          136,
+          136,
+          136,
+          136,
+          137,
+          136,
+          136,
+          136,
+          136,
+          136,
+          136,
+          136
         ],
         "run": [
           134,
@@ -6400,31 +7433,64 @@
         "footWidth": 42,
         "offsets": [
           [
-            -39,
-            -71
+            -41,
+            -73
           ],
           [
-            -39,
-            -71
+            -41,
+            -73
           ],
           [
-            -40,
-            -71
+            -41,
+            -73
           ],
           [
-            -40,
-            -71
+            -41,
+            -73
           ],
           [
-            -40,
-            -71
+            -41,
+            -73
           ],
           [
-            -40,
-            -71
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
+          ],
+          [
+            -41,
+            -73
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.2
     },
     {
       "name": "吸血鬼",
@@ -6493,7 +7559,7 @@
       "offsets": [
         [
           -0.5,
-          -1
+          -0.5
         ],
         [
           -9.5,
@@ -6587,18 +7653,31 @@
           "knowledgeMul": 1,
           "healPercent": 40,
           "castTenths": 8
-        }
+        },
+        "collisionRadius": 0.2
       },
       "advPortrait": {
         "dir": "vampire_v2",
         "clips": {
           "idle": [
-            483,
-            483,
-            483,
-            483,
-            483,
-            484
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            162,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161
           ],
           "run": [
             119,
@@ -6629,8 +7708,8 @@
         },
         "offsets": [
           [
-            -5.5,
-            -1
+            -4.5,
+            -0.5
           ],
           [
             -10,
@@ -6673,32 +7752,80 @@
         "idleLayout": {
           "width": 66,
           "height": 70,
-          "footX": 0,
-          "footWidth": 40,
+          "footX": -1.5,
+          "footWidth": 41,
           "offsets": [
             [
-              -30,
-              -71
-            ],
-            [
               -32,
-              -71
-            ],
-            [
-              -35,
-              -71
+              -73
             ],
             [
               -33,
-              -71
+              -73
+            ],
+            [
+              -34,
+              -73
+            ],
+            [
+              -35,
+              -73
+            ],
+            [
+              -36,
+              -73
+            ],
+            [
+              -36,
+              -73
+            ],
+            [
+              -36,
+              -73
+            ],
+            [
+              -36,
+              -73
+            ],
+            [
+              -36,
+              -73
+            ],
+            [
+              -35,
+              -73
+            ],
+            [
+              -34,
+              -73
+            ],
+            [
+              -32,
+              -74
+            ],
+            [
+              -31,
+              -74
             ],
             [
               -29,
-              -72
+              -74
             ],
             [
-              -26,
-              -72
+              -28,
+              -74
+            ],
+            [
+              -28,
+              -74
+            ],
+            [
+              -29,
+              -74
+            ],
+            [
+              -31,
+              -73
             ]
           ]
         }
@@ -6763,49 +7890,73 @@
         },
         {
           "name": "吸血光环",
-          "detail": "自身格及邻格内的友军单位获得吸血效果，回复每次攻击造成伤害的 15%",
+          "detail": "自身范围内的友军每次攻击回复造成伤害的 15% 的生命。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 31,
-              "end": 33
+              "start": 20,
+              "end": 22
             }
           ]
         },
         {
           "name": "蝠群冲击",
-          "detail": "对目标格内的所有敌军释放蝠群，持续时间8秒，冷却时间16秒，释放距离2",
+          "detail": "对范围内的所有敌军释放蝠群，持续 8 秒，冷却时间 16 秒，释放距离 2 格。",
           "links": [
             {
-              "start": 12,
-              "end": 14,
+              "start": 11,
+              "end": 13,
               "kind": "buff",
               "buffId": 119,
               "title": "蝠群",
-              "body": "对目标格内所有敌人造成知识×1/每秒的伤害，恢复造成总伤害40%的生命",
+              "body": "每秒对范围内的所有敌军造成知识×1点伤害，恢复造成总伤害的40%的生命。",
               "bodyValueRanges": [
                 {
-                  "start": 14,
-                  "end": 15
+                  "start": 16,
+                  "end": 17
                 },
                 {
                   "start": 29,
                   "end": 31
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 2 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 2 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
             }
           ],
           "valueRanges": [
             {
-              "start": 19,
-              "end": 20
+              "start": 17,
+              "end": 18
             },
             {
               "start": 26,
               "end": 28
             },
             {
-              "start": 34,
-              "end": 35
+              "start": 36,
+              "end": 37
             }
           ],
           "baseCooldown": 16
@@ -6822,12 +7973,22 @@
       "advFootRatio": 0.96875,
       "clips": {
         "idle": [
-          372,
-          372,
-          372,
-          372,
-          372,
-          376
+          140,
+          140,
+          139,
+          140,
+          140,
+          140,
+          139,
+          140,
+          140,
+          140,
+          139,
+          140,
+          140,
+          140,
+          139,
+          140
         ],
         "run": [
           88,
@@ -6891,36 +8052,77 @@
       "attackType": 1,
       "idleLayout": {
         "width": 62,
-        "height": 71,
-        "footX": -1.5,
-        "footWidth": 37,
+        "height": 70,
+        "footX": -3,
+        "footWidth": 40,
         "offsets": [
           [
-            -30,
-            -72
+            -32,
+            -74
           ],
           [
-            -30,
-            -72
+            -31,
+            -74
+          ],
+          [
+            -31,
+            -74
           ],
           [
             -32,
-            -72
+            -74
           ],
           [
-            -29,
-            -71
+            -34,
+            -74
           ],
           [
-            -29,
-            -72
+            -34,
+            -74
+          ],
+          [
+            -33,
+            -74
+          ],
+          [
+            -33,
+            -74
+          ],
+          [
+            -31,
+            -74
+          ],
+          [
+            -31,
+            -74
+          ],
+          [
+            -31,
+            -74
+          ],
+          [
+            -31,
+            -74
           ],
           [
             -32,
-            -72
+            -74
+          ],
+          [
+            -33,
+            -74
+          ],
+          [
+            -34,
+            -74
+          ],
+          [
+            -34,
+            -74
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "死灵法师",
@@ -6959,7 +8161,7 @@
       },
       "offsets": [
         [
-          -2.5,
+          -2,
           -5
         ],
         [
@@ -7057,18 +8259,27 @@
             "speed": 1,
             "knowledge": 1.15
           }
-        ]
+        ],
+        "collisionRadius": 0.15
       },
       "advPortrait": {
         "dir": "necromancer_v2",
         "clips": {
           "idle": [
-            320,
-            319,
-            320,
-            319,
-            320,
-            319
+            137,
+            137,
+            137,
+            137,
+            137,
+            137,
+            137,
+            136,
+            137,
+            137,
+            137,
+            137,
+            137,
+            137
           ],
           "run": [
             140,
@@ -7167,8 +8378,40 @@
               -67
             ],
             [
+              -33.5,
+              -67
+            ],
+            [
+              -33.5,
+              -68
+            ],
+            [
               -34.5,
               -67
+            ],
+            [
+              -34.5,
+              -67
+            ],
+            [
+              -34.5,
+              -67
+            ],
+            [
+              -34.5,
+              -68
+            ],
+            [
+              -34.5,
+              -66
+            ],
+            [
+              -34.5,
+              -67
+            ],
+            [
+              -34.5,
+              -68
             ],
             [
               -34.5,
@@ -7193,20 +8436,32 @@
       "raceName": "亡灵",
       "jobName": "召唤",
       "bio": "我这儿从不缺人手，它们不要工钱，也不要加班费。唯一的缺点是，每天都得重新招一遍。",
-      "traitText": "死灵法术  尸体可以复活为骷髅（骷髅战士），星级以当前持有卡牌的星级为准，冷却时间 2 秒,释放距离3",
+      "traitText": "死灵法术  尸体可以复活为骷髅（骷髅战士），星级以当前持有卡牌的星级为准，冷却时间 2 秒,释放距离 3 格",
       "advText": "召唤尸王  召唤一具尸王，冷却时间 50 秒，最多只能存在一具",
       "traits": [
         {
           "name": "死灵法术",
-          "detail": "尸体可以复活为骷髅（骷髅战士），星级以当前持有卡牌的星级为准，冷却时间 2 秒,释放距离3",
+          "detail": "尸体可以复活为骷髅（骷髅战士），星级以当前持有卡牌的星级为准，冷却时间 2 秒,释放距离 3 格",
+          "links": [
+            {
+              "kind": "range",
+              "title": "释放距离",
+              "start": 40,
+              "end": 44,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
               "start": 36,
               "end": 37
             },
             {
-              "start": 44,
-              "end": 45
+              "start": 45,
+              "end": 46
             }
           ],
           "baseCooldown": 2
@@ -7246,30 +8501,43 @@
         },
         {
           "name": "苦痛诅咒",
-          "detail": "降低目标格子内所有敌方单位防御 20%，冷却时间 10秒，持续 10 秒",
+          "detail": "范围内的所有敌军防御降低 20%，持续 10 秒，冷却时间 10 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 0,
+              "end": 2,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 2 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 2 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 16,
-              "end": 18
+              "start": 13,
+              "end": 15
             },
             {
-              "start": 25,
-              "end": 27
+              "start": 20,
+              "end": 22
             },
             {
-              "start": 32,
-              "end": 34
+              "start": 30,
+              "end": 32
             }
           ],
           "baseCooldown": 10
         },
         {
           "name": "毒爆",
-          "detail": "目标格及邻近格造成知识*2的伤害，并给目标单位施加毒，持续6秒，冷却时间10秒",
+          "detail": "对范围内的敌军造成知识×2的伤害，施加毒，持续 6 秒，冷却时间 10 秒。",
           "links": [
             {
-              "start": 25,
-              "end": 26,
+              "start": 19,
+              "end": 20,
               "kind": "buff",
               "buffId": 104,
               "title": "毒",
@@ -7280,6 +8548,17 @@
                   "end": 9
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 2 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 2 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
             }
           ],
           "valueRanges": [
@@ -7288,12 +8567,12 @@
               "end": 13
             },
             {
-              "start": 29,
-              "end": 30
+              "start": 24,
+              "end": 25
             },
             {
-              "start": 36,
-              "end": 38
+              "start": 33,
+              "end": 35
             }
           ],
           "baseCooldown": 10
@@ -7310,12 +8589,20 @@
       "advFootRatio": 1,
       "clips": {
         "idle": [
-          347,
-          348,
-          347,
-          347,
-          348,
-          347
+          149,
+          149,
+          149,
+          148,
+          149,
+          149,
+          149,
+          149,
+          149,
+          149,
+          148,
+          149,
+          149,
+          149
         ],
         "run": [
           69,
@@ -7391,8 +8678,8 @@
       "idleLayout": {
         "width": 61,
         "height": 66,
-        "footX": 0,
-        "footWidth": 33,
+        "footX": -3,
+        "footWidth": 39,
         "offsets": [
           [
             -30.5,
@@ -7404,6 +8691,18 @@
           ],
           [
             -30.5,
+            -66
+          ],
+          [
+            -30.5,
+            -66
+          ],
+          [
+            -30.5,
+            -66
+          ],
+          [
+            -30.5,
             -67
           ],
           [
@@ -7416,10 +8715,31 @@
           ],
           [
             -30.5,
+            -66
+          ],
+          [
+            -30.5,
+            -66
+          ],
+          [
+            -30.5,
+            -66
+          ],
+          [
+            -30.5,
+            -66
+          ],
+          [
+            -30.5,
             -67
+          ],
+          [
+            -30.5,
+            -66
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.15
     },
     {
       "name": "死亡骑士",
@@ -7450,7 +8770,7 @@
       },
       "offsets": [
         [
-          -2.5,
+          -2,
           -3
         ],
         [
@@ -7483,6 +8803,7 @@
         "attack": 80,
         "pactDuration": 10,
         "pactCooldown": 10,
+        "pactRange": 3,
         "releaseMs": 940,
         "castMs": 1440
       },
@@ -7514,20 +8835,31 @@
           "attack": 80,
           "pactDuration": 10,
           "pactCooldown": 10,
+          "pactRange": 3,
           "releaseMs": 910,
           "castMs": 1700
-        }
+        },
+        "collisionRadius": 0.3
       },
       "advPortrait": {
         "dir": "death_knight_v2",
         "clips": {
           "idle": [
-            350,
-            350,
-            350,
-            350,
-            350,
-            350
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140,
+            140
           ],
           "run": [
             80,
@@ -7618,34 +8950,70 @@
           }
         ],
         "idleLayout": {
-          "width": 95,
+          "width": 96,
           "height": 97,
-          "footX": 1,
+          "footX": 1.5,
           "footWidth": 65,
           "offsets": [
             [
-              -45.5,
+              -45,
               -99
             ],
             [
-              -50.5,
+              -48,
+              -99
+            ],
+            [
+              -49,
+              -99
+            ],
+            [
+              -50,
               -100
             ],
             [
-              -49.5,
+              -50,
               -100
             ],
             [
-              -47.5,
+              -49,
               -100
             ],
             [
-              -47.5,
+              -48,
               -100
             ],
             [
-              -45.5,
+              -47,
               -100
+            ],
+            [
+              -48,
+              -100
+            ],
+            [
+              -48,
+              -100
+            ],
+            [
+              -47,
+              -100
+            ],
+            [
+              -47,
+              -100
+            ],
+            [
+              -45,
+              -100
+            ],
+            [
+              -44,
+              -100
+            ],
+            [
+              -44,
+              -99
             ]
           ]
         }
@@ -7658,27 +9026,53 @@
       "raceName": "亡灵",
       "jobName": "骑兵",
       "bio": "我讲义气，队友倒下我会扶它们起来再战。只是偶尔，扶之前得先咬一口。",
-      "traitText": "亡灵大军  目标格及邻格内的所有单位尸体复活，为死亡骑士作战，持续 30 秒后消失，冷却时间 35 秒,复活后的士兵种族为亡灵",
-      "advText": "黑暗降临  亡灵大军变为黑暗降临，去除持续时间限制，并且复活的单位前5秒是无敌状态，复活的单位是亡灵族",
+      "traitText": "亡灵大军  复活范围内的所有尸体，作为亡灵为死亡骑士作战，持续 30 秒，冷却时间 35 秒。",
+      "advText": "黑暗降临  亡灵大军变为黑暗降临，去除持续时间限制，并且复活的单位前5秒是无敌状态，复活的单位是亡灵族  范围",
       "traits": [
         {
           "name": "亡灵大军",
-          "detail": "目标格及邻格内的所有单位尸体复活，为死亡骑士作战，持续 30 秒后消失，冷却时间 35 秒,复活后的士兵种族为亡灵",
+          "detail": "复活范围内的所有尸体，作为亡灵为死亡骑士作战，持续 30 秒，冷却时间 35 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 2,
+              "end": 4,
+              "body": "√  √  √      目标格为中心\n√  ★  √      同格选取\n√  √  √      向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "同格选取    向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "目标",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 28,
-              "end": 30
+              "start": 26,
+              "end": 28
             },
             {
-              "start": 41,
-              "end": 43
+              "start": 36,
+              "end": 38
             }
           ],
           "baseCooldown": 35
         },
         {
           "name": "黑暗降临",
-          "detail": "亡灵大军变为黑暗降临，去除持续时间限制，并且复活的单位前5秒是无敌状态，复活的单位是亡灵族",
+          "detail": "亡灵大军变为黑暗降临，去除持续时间限制，并且复活的单位前5秒是无敌状态，复活的单位是亡灵族  范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 47,
+              "end": 49,
+              "body": "√  √  √      目标格为中心\n√  ★  √      同格选取\n√  √  √      向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "同格选取    向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "目标",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
               "start": 28,
@@ -7690,11 +9084,11 @@
       "starSkills": [
         {
           "name": "恐惧领域",
-          "detail": "对目标格内的敌人释放恐惧,持续6秒，冷却时间5秒",
+          "detail": "对范围内的敌军施加恐惧，持续 6 秒，冷却时间 5 秒。",
           "links": [
             {
-              "start": 10,
-              "end": 12,
+              "start": 9,
+              "end": 11,
               "kind": "buff",
               "buffId": 120,
               "title": "恐惧",
@@ -7705,6 +9099,17 @@
                   "end": 16
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      同格选取\n×  √  ×      作用半径 1 格",
+              "diagramBody": "同格选取    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
             }
           ],
           "valueRanges": [
@@ -7713,35 +9118,73 @@
               "end": 16
             },
             {
-              "start": 22,
-              "end": 23
+              "start": 24,
+              "end": 25
             }
           ],
           "baseCooldown": 5
         },
         {
           "name": "亡魂领域",
-          "detail": "自身格及邻格有单位死亡时，吸收灵魂，每一点灵魂减少亡灵大军冷却时间1秒",
+          "detail": "自身范围内有单位阵亡时吸收灵魂，保留尸体。每点灵魂使亡灵大军的冷却时间减少 1 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 33,
-              "end": 34
+              "start": 38,
+              "end": 39
             }
           ]
         },
         {
           "name": "黑暗光环",
-          "detail": "自身格及邻格内的友军攻击+30%",
+          "detail": "自身范围内的友军攻击+30%。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "valueRanges": [
             {
-              "start": 13,
-              "end": 15
+              "start": 11,
+              "end": 13
             }
           ]
         },
         {
           "name": "死亡契约",
-          "detail": "吞噬友军单位，恢复自身生命值和提高自身攻击力，回复量为目标单位的 80%，攻击力为目标单位的80%,持续10秒，冷却时间10秒，可叠加",
+          "detail": "吞噬友军单位，恢复自身生命值和提高自身攻击力，回复量为目标单位的 80%，攻击力为目标单位的80%,持续10秒，冷却时间10秒，可叠加  施法范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 69,
+              "end": 73,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
               "start": 33,
@@ -7774,12 +9217,21 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          550,
-          190,
-          260,
-          460,
-          290,
-          350
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140
         ],
         "run": [
           80,
@@ -7856,37 +9308,74 @@
       "campUpgradePrice": 250,
       "attackType": 1,
       "idleLayout": {
-        "width": 94,
+        "width": 95,
         "height": 98,
-        "footX": 0.5,
+        "footX": 0,
         "footWidth": 65,
         "offsets": [
           [
-            -44,
+            -44.5,
             -99
           ],
           [
-            -42,
+            -44.5,
             -100
           ],
           [
-            -44,
-            -101
-          ],
-          [
-            -48,
-            -101
-          ],
-          [
-            -49,
+            -43.5,
             -100
           ],
           [
-            -48,
+            -42.5,
+            -100
+          ],
+          [
+            -42.5,
+            -100
+          ],
+          [
+            -44.5,
+            -101
+          ],
+          [
+            -46.5,
+            -101
+          ],
+          [
+            -48.5,
+            -101
+          ],
+          [
+            -49.5,
+            -100
+          ],
+          [
+            -49.5,
+            -100
+          ],
+          [
+            -49.5,
+            -99
+          ],
+          [
+            -48.5,
+            -99
+          ],
+          [
+            -48.5,
+            -99
+          ],
+          [
+            -47.5,
+            -99
+          ],
+          [
+            -46.5,
             -99
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.25
     },
     {
       "name": "鬼武者",
@@ -7919,7 +9408,7 @@
           "range": 3,
           "targets": "enemy",
           "cellTarget": true,
-          "attackMul": 2
+          "attackMul": 1.5
         },
         {
           "slot": 4,
@@ -8014,18 +9503,31 @@
             "attackPerTarget": 10,
             "radius": 1
           }
-        }
+        },
+        "collisionRadius": 0.25
       },
       "advPortrait": {
         "dir": "oni_samurai_v2",
         "clips": {
           "idle": [
-            360,
-            360,
-            360,
-            360,
-            360,
-            360
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120,
+            120
           ],
           "run": [
             120,
@@ -8122,33 +9624,81 @@
           }
         ],
         "idleLayout": {
-          "width": 49,
+          "width": 50,
           "height": 47,
-          "footX": -2.5,
+          "footX": -2,
           "footWidth": 38,
           "offsets": [
             [
-              -26.5,
+              -26,
               -48
             ],
             [
-              -26.5,
+              -26,
+              -48
+            ],
+            [
+              -26,
               -49
             ],
             [
-              -25.5,
-              -50
-            ],
-            [
-              -25.5,
-              -50
-            ],
-            [
-              -27.5,
+              -26,
               -49
             ],
             [
-              -27.5,
+              -26,
+              -49
+            ],
+            [
+              -25,
+              -50
+            ],
+            [
+              -25,
+              -50
+            ],
+            [
+              -25,
+              -50
+            ],
+            [
+              -25,
+              -50
+            ],
+            [
+              -25,
+              -50
+            ],
+            [
+              -26,
+              -50
+            ],
+            [
+              -26,
+              -50
+            ],
+            [
+              -27,
+              -49
+            ],
+            [
+              -27,
+              -49
+            ],
+            [
+              -27,
+              -49
+            ],
+            [
+              -27,
+              -48
+            ],
+            [
+              -27,
+              -48
+            ],
+            [
+              -26,
               -48
             ]
           ]
@@ -8163,7 +9713,7 @@
       "jobName": "刺客",
       "bio": "我分得出两个一模一样的自己，唯一的问题是它们都不太能打。所以请冲我来，我比较贵。",
       "traitText": "冥炎刀  将鬼火附着在刀身上，自身获得冥炎刀状态，持续20秒，冷却时间25秒",
-      "advText": "鬼面觉醒  对自身格及邻格内的所有单位造成目标最大生命50%的伤害，并给自身施加一个增益状态鬼面，持续10秒，冷却20秒，无法被鬼分身继承",
+      "advText": "鬼面觉醒  对自身范围内除自己以外的所有单位造成其最大生命 50% 的伤害，自身获得鬼面，持续 10 秒，冷却 20 秒。鬼分身无法继承。",
       "traits": [
         {
           "name": "冥炎刀",
@@ -8242,11 +9792,11 @@
         },
         {
           "name": "鬼面觉醒",
-          "detail": "对自身格及邻格内的所有单位造成目标最大生命50%的伤害，并给自身施加一个增益状态鬼面，持续10秒，冷却20秒，无法被鬼分身继承",
+          "detail": "对自身范围内除自己以外的所有单位造成其最大生命 50% 的伤害，自身获得鬼面，持续 10 秒，冷却 20 秒。鬼分身无法继承。",
           "links": [
             {
-              "start": 40,
-              "end": 42,
+              "start": 36,
+              "end": 38,
               "kind": "buff",
               "buffId": 112,
               "title": "鬼面",
@@ -8273,20 +9823,31 @@
                   "end": 69
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 1,
+              "end": 5,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n不影响施法者本人。",
+              "diagramBody": "向四周延伸 1 格\n不影响施法者本人。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
             }
           ],
           "valueRanges": [
             {
-              "start": 21,
-              "end": 23
+              "start": 24,
+              "end": 26
             },
             {
-              "start": 45,
-              "end": 47
+              "start": 42,
+              "end": 44
             },
             {
-              "start": 51,
-              "end": 53
+              "start": 50,
+              "end": 52
             }
           ],
           "baseCooldown": 20
@@ -8295,11 +9856,11 @@
       "starSkills": [
         {
           "name": "鬼炎霸斩",
-          "detail": "在冥炎刀状态时，有40概率触发冥炎斩，对当前格内的所有敌人造成伤害",
+          "detail": "处于冥炎刀状态时，有 40% 概率触发冥炎斩，对目标范围内的所有敌军造成伤害。",
           "links": [
             {
-              "start": 1,
-              "end": 4,
+              "start": 2,
+              "end": 5,
               "kind": "buff",
               "buffId": 114,
               "title": "冥炎刀",
@@ -8354,30 +9915,49 @@
                   "end": 71
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "目标范围",
+              "start": 24,
+              "end": 28,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      普攻附带\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "普攻附带    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
             }
           ],
           "valueRanges": [
             {
-              "start": 9,
-              "end": 11
+              "start": 11,
+              "end": 13
             }
           ]
         },
         {
           "name": "瞬斩",
-          "detail": "可以瞬身到距离当前格3格距离的敌方格上进行斩击，造成攻击力*2的伤害，冷却时间5秒",
+          "detail": "瞬身到施法范围内的敌人身边，造成攻击力×1.5的伤害，冷却时间 5 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 3,
+              "end": 7,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "valueRanges": [
             {
-              "start": 10,
-              "end": 11
+              "start": 20,
+              "end": 23
             },
             {
-              "start": 30,
-              "end": 31
-            },
-            {
-              "start": 39,
-              "end": 40
+              "start": 32,
+              "end": 33
             }
           ],
           "baseCooldown": 5
@@ -8404,7 +9984,7 @@
         },
         {
           "name": "鬼分身",
-          "detail": "分出两个一摸一样的分身参与战斗，分身无防御力，攻击力只有本体的70%，其他属性一致，可以继承冥炎刀状态效果，分身持续30秒，冷却时间30秒",
+          "detail": "分出两个一摸一样的分身参与战斗，分身无防御力，攻击力只有本体的70%，其他属性一致，可以继承冥炎刀状态效果，分身持续30秒，冷却时间30秒  范围",
           "links": [
             {
               "start": 46,
@@ -8463,6 +10043,17 @@
                   "end": 71
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 71,
+              "end": 73,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n在可用位置生成分身。",
+              "diagramBody": "向四周延伸 1 格\n在可用位置生成分身。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
             }
           ],
           "valueRanges": [
@@ -8493,12 +10084,21 @@
       "advFootRatio": 0.953125,
       "clips": {
         "idle": [
-          350,
-          350,
-          350,
-          350,
-          350,
-          350
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140,
+          140
         ],
         "run": [
           140,
@@ -8574,6 +10174,18 @@
           ],
           [
             -29,
+            -70
+          ],
+          [
+            -29,
+            -71
+          ],
+          [
+            -28,
+            -71
+          ],
+          [
+            -28,
             -71
           ],
           [
@@ -8590,10 +10202,1252 @@
           ],
           [
             -28,
+            -72
+          ],
+          [
+            -28,
+            -72
+          ],
+          [
+            -28,
+            -72
+          ],
+          [
+            -28,
+            -71
+          ],
+          [
+            -28,
+            -71
+          ],
+          [
+            -29,
+            -70
+          ],
+          [
+            -29,
             -70
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.2
+    },
+    {
+      "name": "御鬼者",
+      "rarity": "legend",
+      "rank": 4,
+      "faction": "human",
+      "hp": 340,
+      "atk": 36,
+      "interval": 0.9523809523809523,
+      "range": 1,
+      "speed": 1.75,
+      "spawnInterval": 8,
+      "cap": 1,
+      "sprite": "unit_archer",
+      "flying": false,
+      "career": 2013,
+      "job": 2,
+      "race": 1,
+      "corpse": true,
+      "defense": 2,
+      "knowledge": 24,
+      "critChance": 0.15,
+      "advanced": false,
+      "id": 2013,
+      "art": {
+        "backdrop": "card-window-bg-ghost-crypt",
+        "shadow": "card-unit-shadow"
+      },
+      "offsets": [
+        [
+          -2.5,
+          -15.5
+        ],
+        [
+          -2,
+          -14.5
+        ],
+        [
+          4.5,
+          -15.5
+        ]
+      ],
+      "stars": 1,
+      "shards": 26,
+      "advCost": 20,
+      "advMats": 20,
+      "ghostTamer": {
+        "absorbRadius": 1,
+        "hpPercent": 10,
+        "drainPercent": 1,
+        "executePercent": 10,
+        "blinkSlot": 1,
+        "blinkActive": true,
+        "blinkRange": 3,
+        "blinkAttackMul": 1.2,
+        "blinkCooldown": 6,
+        "lifeSlot": 2,
+        "regenPercent": 2,
+        "cdReducePercent": 10,
+        "killSlot": 3,
+        "attackPercent": 10,
+        "critPercent": 10,
+        "attackSpeedPercent": 10,
+        "enhanceSlot": 4,
+        "starEnhance": 5,
+        "rankEnhance": [
+          10,
+          20,
+          30,
+          40
+        ]
+      },
+      "advStats": {
+        "hp": 390,
+        "atk": 42,
+        "knowledge": 30,
+        "def": 2,
+        "moveSpeed": 1.9,
+        "atkSpeed": 1.15,
+        "crit": 20,
+        "range": 1,
+        "spawnInterval": 8,
+        "campDuration": 18,
+        "ghostTamer": {
+          "absorbRadius": 1,
+          "hpPercent": 10,
+          "drainPercent": 1,
+          "executePercent": 10,
+          "blinkSlot": 1,
+          "blinkActive": true,
+          "blinkRange": 3,
+          "blinkAttackMul": 1.2,
+          "blinkCooldown": 6,
+          "lifeSlot": 2,
+          "regenPercent": 2,
+          "cdReducePercent": 10,
+          "killSlot": 3,
+          "attackPercent": 10,
+          "critPercent": 10,
+          "attackSpeedPercent": 10,
+          "enhanceSlot": 4,
+          "starEnhance": 5,
+          "rankEnhance": [
+            10,
+            20,
+            30,
+            40
+          ],
+          "domainActive": true,
+          "domainBaseRadius": 2,
+          "domainRangePerSoul": 1,
+          "domainSlowPercent": 10,
+          "domainHealReducePercent": 20,
+          "domainCooldown": 30,
+          "domainDuration": 10
+        },
+        "collisionRadius": 0.2
+      },
+      "advPortrait": {
+        "dir": "ghost_tamer_v2",
+        "clips": {
+          "idle": [
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100
+          ],
+          "run": [
+            110,
+            110,
+            110,
+            110,
+            110,
+            110,
+            110,
+            110
+          ],
+          "attack": [
+            45,
+            45,
+            45,
+            45,
+            55,
+            55,
+            50,
+            50,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45
+          ]
+        },
+        "offsets": [
+          [
+            -3,
+            -14
+          ],
+          [
+            -1,
+            -13.5
+          ],
+          [
+            4,
+            -13.5
+          ]
+        ],
+        "impactMs": 180,
+        "idleLayout": {
+          "width": 45,
+          "height": 49,
+          "footX": 2.5,
+          "footWidth": 20,
+          "offsets": [
+            [
+              -25.5,
+              -51
+            ],
+            [
+              -25.5,
+              -51
+            ],
+            [
+              -25.5,
+              -51
+            ],
+            [
+              -25.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -24.5,
+              -51
+            ],
+            [
+              -25.5,
+              -51
+            ]
+          ]
+        }
+      },
+      "costs": [
+        2,
+        6,
+        18
+      ],
+      "raceName": "人族",
+      "jobName": "刺客",
+      "bio": "我把亡魂锁在掌心，也把理智押在刃尖。别靠太近，我分不清先醒来的是刀还是鬼。",
+      "traitText": "御鬼之力  吸收自身范围内的所有尸体或者生命低于10%的稀有品阶及以下的敌方亡灵单位即死，每叠加一个尸体或者范围内有亡灵单位死亡时增加灵魂计数，每有一层生命上限+10%,每秒扣除最大生命1%的自身生命，不会导致死亡",
+      "advText": "多重鬼域  在自身范围内展开鬼域，持续10秒，自身瞬杀可以在鬼域内任意穿梭，无视距离，并且影响目标单位的移速和攻速：每叠加一个刺客或者魔法的灵魂，鬼域范围+1，每叠加一个战士，骑兵的灵魂，目标攻速，移速-10%,每叠加一个回复职业的灵魂，目标生命回复效果-20%。技能冷却时间30秒",
+      "traits": [
+        {
+          "name": "御鬼之力",
+          "detail": "吸收自身范围内的所有尸体或者生命低于10%的稀有品阶及以下的敌方亡灵单位即死，每叠加一个尸体或者范围内有亡灵单位死亡时增加灵魂计数，每有一层生命上限+10%,每秒扣除最大生命1%的自身生命，不会导致死亡",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 2,
+              "end": 6,
+              "body": "√  √  √      自身为中心\n√  ★  √      向四周延伸 1 格\n√  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 18,
+              "end": 20
+            },
+            {
+              "start": 75,
+              "end": 77
+            },
+            {
+              "start": 87,
+              "end": 88
+            }
+          ]
+        },
+        {
+          "name": "多重鬼域",
+          "detail": "在自身范围内展开鬼域，持续10秒，自身瞬杀可以在鬼域内任意穿梭，无视距离，并且影响目标单位的移速和攻速：每叠加一个刺客或者魔法的灵魂，鬼域范围+1，每叠加一个战士，骑兵的灵魂，目标攻速，移速-10%,每叠加一个回复职业的灵魂，目标生命回复效果-20%。技能冷却时间30秒",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 1,
+              "end": 5,
+              "body": "√  √  √  √  √\n√  √  √  √  √      自身为中心\n√  √  ★  √  √      向四周延伸 2 格\n√  √  √  √  √\n√  √  √  √  √\n图示为基础范围，吸收灵魂后可扩大。",
+              "diagramBody": "向四周延伸 2 格\n图示为基础范围，吸收灵魂后可扩大。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 2
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 13,
+              "end": 15
+            },
+            {
+              "start": 72,
+              "end": 73
+            },
+            {
+              "start": 96,
+              "end": 98
+            },
+            {
+              "start": 122,
+              "end": 124
+            },
+            {
+              "start": 132,
+              "end": 134
+            }
+          ],
+          "baseCooldown": 30
+        }
+      ],
+      "starSkills": [
+        {
+          "name": "瞬杀",
+          "detail": "传送至施法范围内的目标身边，造成攻击力×1.2的伤害，冷却时间 6 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 3,
+              "end": 7,
+              "body": "施法距离 3 格    仅选一个目标\n鬼域内可无视距离。",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 20,
+              "end": 23
+            },
+            {
+              "start": 32,
+              "end": 33
+            }
+          ],
+          "baseCooldown": 6
+        },
+        {
+          "name": "御鬼之力-生",
+          "detail": "吸收的灵魂里，每叠加一个职业为回复的灵魂，每秒生命回复2%的最大生命，每叠加一个职业为魔法的灵魂，所有技能冷却时间缩短10%",
+          "valueRanges": [
+            {
+              "start": 27,
+              "end": 28
+            },
+            {
+              "start": 59,
+              "end": 61
+            }
+          ]
+        },
+        {
+          "name": "御鬼之力-杀",
+          "detail": "吸收的灵魂里，每叠加一个职业为战士灵魂攻击力+10%，每叠加一个职业为刺客的灵魂暴击率+10%,每叠加一个职业为骑兵的灵魂攻速+10%",
+          "valueRanges": [
+            {
+              "start": 23,
+              "end": 25
+            },
+            {
+              "start": 44,
+              "end": 46
+            },
+            {
+              "start": 64,
+              "end": 66
+            }
+          ]
+        },
+        {
+          "name": "御鬼之力-强化",
+          "detail": "吸收的灵魂里，灵魂里每有1颗星，增益效果提升5%，每有一个高阶品质，增益效果提升:普通10%，稀有20%，史诗30%，传说40%",
+          "valueRanges": [
+            {
+              "start": 22,
+              "end": 23
+            },
+            {
+              "start": 43,
+              "end": 45
+            },
+            {
+              "start": 49,
+              "end": 51
+            },
+            {
+              "start": 55,
+              "end": 57
+            },
+            {
+              "start": 61,
+              "end": 63
+            }
+          ]
+        }
+      ],
+      "buildingDamageMask": 0,
+      "advName": "半神御鬼者",
+      "scale": 1.15,
+      "advScale": 1.15,
+      "dir": "ghost_tamer",
+      "body": "buildings/oni_barracks/body",
+      "footRatio": 0.953125,
+      "advBody": "buildings/oni_barracks/body",
+      "advFootRatio": 0.953125,
+      "clips": {
+        "idle": [
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120
+        ],
+        "run": [
+          110,
+          110,
+          110,
+          110,
+          110,
+          110,
+          110,
+          110
+        ],
+        "attack": [
+          45,
+          45,
+          45,
+          45,
+          55,
+          55,
+          50,
+          50,
+          45,
+          45,
+          45,
+          45,
+          45,
+          45
+        ]
+      },
+      "impactMs": 180,
+      "buildingHp": 1000,
+      "campDuration": 18,
+      "campUpgradePrice": 250,
+      "attackType": 1,
+      "idleLayout": {
+        "width": 43,
+        "height": 46,
+        "footX": 1.5,
+        "footWidth": 20,
+        "offsets": [
+          [
+            -24.5,
+            -48
+          ],
+          [
+            -24.5,
+            -48
+          ],
+          [
+            -24.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -22.5,
+            -48
+          ],
+          [
+            -22.5,
+            -48
+          ],
+          [
+            -22.5,
+            -48
+          ],
+          [
+            -22.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ],
+          [
+            -23.5,
+            -48
+          ]
+        ]
+      },
+      "collisionRadius": 0.15
+    },
+    {
+      "name": "幽灵船长",
+      "rarity": "legend",
+      "rank": 4,
+      "faction": "undead",
+      "hp": 460,
+      "atk": 36,
+      "interval": 1.0526315789473684,
+      "range": 1,
+      "speed": 1.2,
+      "spawnInterval": 8,
+      "cap": 1,
+      "sprite": "unit_skeleton_mage",
+      "flying": false,
+      "career": 2014,
+      "job": 9,
+      "race": 2,
+      "corpse": false,
+      "defense": 4,
+      "knowledge": 20,
+      "critChance": 0.1,
+      "advanced": false,
+      "id": 2014,
+      "art": {
+        "backdrop": "card-window-bg-ghost-crypt",
+        "shadow": "card-unit-shadow"
+      },
+      "offsets": [
+        [
+          2,
+          -16.5
+        ],
+        [
+          7,
+          -16
+        ],
+        [
+          16.5,
+          -11
+        ]
+      ],
+      "stars": 1,
+      "shards": 26,
+      "advCost": 20,
+      "advMats": 20,
+      "advStats": {
+        "hp": 520,
+        "atk": 40,
+        "knowledge": 24,
+        "def": 5,
+        "moveSpeed": 1.2,
+        "atkSpeed": 1,
+        "crit": 10,
+        "range": 1,
+        "spawnInterval": 8,
+        "campDuration": 18,
+        "collisionRadius": 0.25
+      },
+      "advPortrait": {
+        "dir": "ghost_captain_v2",
+        "clips": {
+          "idle": [
+            180,
+            180,
+            180,
+            180,
+            180,
+            180
+          ],
+          "run": [
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70,
+            70
+          ],
+          "attack": [
+            20,
+            20,
+            20,
+            20,
+            20,
+            20,
+            20,
+            20,
+            20,
+            40,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            40,
+            30
+          ]
+        },
+        "offsets": [
+          [
+            0,
+            -16
+          ],
+          [
+            6.5,
+            -14.5
+          ],
+          [
+            16,
+            -11
+          ]
+        ],
+        "impactMs": 180,
+        "skillClips": [
+          {
+            "action": "skill/skill1",
+            "slots": [
+              2,
+              5,
+              6
+            ],
+            "finish": false,
+            "durationMs": [
+              30,
+              30,
+              30,
+              30,
+              30,
+              30,
+              30,
+              30,
+              30,
+              30,
+              50,
+              240,
+              40,
+              40,
+              40,
+              40,
+              40,
+              40,
+              40,
+              40,
+              40,
+              40,
+              50,
+              40
+            ],
+            "loop": false,
+            "spriteOffset": [
+              -2.5,
+              -5.5
+            ]
+          }
+        ],
+        "idleLayout": {
+          "width": 41,
+          "height": 45,
+          "footX": -1,
+          "footWidth": 37,
+          "offsets": [
+            [
+              -19.5,
+              -45
+            ],
+            [
+              -19.5,
+              -44
+            ],
+            [
+              -20.5,
+              -44
+            ],
+            [
+              -20.5,
+              -45
+            ],
+            [
+              -20.5,
+              -45
+            ],
+            [
+              -20.5,
+              -45
+            ]
+          ]
+        }
+      },
+      "costs": [
+        2,
+        6,
+        18
+      ],
+      "raceName": "亡灵",
+      "jobName": "召唤",
+      "bio": "我把战船葬在了海底，船员却一个也没少。潮水一涨，他们照旧听我发令。",
+      "traitText": "幽灵船来袭  召唤幽灵船，航行 1.25 秒后撞击 3 格内的目标格，对范围内的敌兵造成知识×1.5的物理伤害并眩晕 2.5 秒。未解锁噬魂战舰时，船体撞击后损毁。冷却时间 60 秒。",
+      "advText": "幽冥炮舰  幽灵船最高 5 级。达到 5 级后化为幽冥炮舰。蓄力 12 秒后向 6 个方向发射贯穿激光，持续 5 秒，每秒对沿途敌兵和敌方建筑（主城除外）造成舰炮攻击×20的物理伤害。船长攻速影响蓄力，期间仍可普攻。冷却时间 5 秒。",
+      "traits": [
+        {
+          "name": "幽灵船来袭",
+          "detail": "召唤幽灵船，航行 1.25 秒后撞击 3 格内的目标格，对范围内的敌兵造成知识×1.5的物理伤害并眩晕 2.5 秒。未解锁噬魂战舰时，船体撞击后损毁。冷却时间 60 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 29,
+              "end": 31,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      目标格为中心\n√  √  ★  √  √      施法距离 3 格\n×  √  √  √  ×      作用半径 2 格\n×  ×  √  ×  ×\n按脚点距离判定，包含边界。",
+              "diagramBody": "施法距离 3 格    作用半径 2 格\n按脚点距离判定，包含边界。",
+              "center": "目标",
+              "shape": "脚点圆",
+              "radius": 2
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 9,
+              "end": 13
+            },
+            {
+              "start": 19,
+              "end": 20
+            },
+            {
+              "start": 40,
+              "end": 43
+            },
+            {
+              "start": 52,
+              "end": 55
+            },
+            {
+              "start": 80,
+              "end": 82
+            }
+          ],
+          "baseCooldown": 60
+        },
+        {
+          "name": "幽冥炮舰",
+          "detail": "幽灵船最高 5 级。达到 5 级后化为幽冥炮舰。蓄力 12 秒后向 6 个方向发射贯穿激光，持续 5 秒，每秒对沿途敌兵和敌方建筑（主城除外）造成舰炮攻击×20的物理伤害。船长攻速影响蓄力，期间仍可普攻。冷却时间 5 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "贯穿激光",
+              "start": 41,
+              "end": 45,
+              "body": "向多个方向贯穿",
+              "center": "自身",
+              "shape": "射线",
+              "radius": 0
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 6,
+              "end": 7
+            },
+            {
+              "start": 13,
+              "end": 14
+            },
+            {
+              "start": 27,
+              "end": 29
+            },
+            {
+              "start": 34,
+              "end": 35
+            },
+            {
+              "start": 49,
+              "end": 50
+            },
+            {
+              "start": 78,
+              "end": 80
+            },
+            {
+              "start": 107,
+              "end": 108
+            }
+          ],
+          "baseCooldown": 5
+        }
+      ],
+      "starSkills": [
+        {
+          "name": "噬魂战舰",
+          "detail": "幽灵船撞击后停在目标格，最高 2 级。吸收阵亡士兵的灵魂或尸体，每名普通零星士兵提供 1 经验，每多一星增加 1，每高一阶增加 4。船长的攻击和攻速强化舰炮，随机选择 3 格内的敌军格，炮击范围内的敌兵。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 95,
+              "end": 97,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 3 格\n×  √  ×      作用半径 1 格\n按脚点距离判定，包含边界。",
+              "diagramBody": "施法距离 3 格    作用半径 1 格\n按脚点距离判定，包含边界。",
+              "center": "目标",
+              "shape": "脚点圆",
+              "radius": 1
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 15,
+              "end": 16
+            },
+            {
+              "start": 43,
+              "end": 44
+            },
+            {
+              "start": 55,
+              "end": 56
+            },
+            {
+              "start": 64,
+              "end": 65
+            },
+            {
+              "start": 84,
+              "end": 85
+            }
+          ]
+        },
+        {
+          "name": "潮汐漩涡",
+          "detail": "在 3 格内卷起漩涡，将范围内的敌兵拉向中心，造成知识×1.5的魔法伤害。冷却时间 10 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 12,
+              "end": 14,
+              "body": "√  √  √      目标格为中心\n√  ★  √      施法距离 3 格\n√  √  √      向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "施法距离 3 格    向四周延伸 1 格\n包含斜角格，地图外的格子不计入。",
+              "center": "目标",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 2,
+              "end": 3
+            },
+            {
+              "start": 28,
+              "end": 31
+            },
+            {
+              "start": 42,
+              "end": 44
+            }
+          ],
+          "baseCooldown": 10
+        },
+        {
+          "name": "压制光环",
+          "detail": "幽灵船最高 3 级。达到 3 级后，自身范围内的我军士兵对敌兵每高一星，伤害提高 10%，每高一阶，伤害提高 15%。同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 18,
+              "end": 22,
+              "body": "√  √  √  √  √\n√  √  √  √  √      自身为中心\n√  √  ★  √  √      向四周延伸 2 格\n√  √  √  √  √\n√  √  √  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 2 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 2
+            }
+          ],
+          "valueRanges": [
+            {
+              "start": 6,
+              "end": 7
+            },
+            {
+              "start": 13,
+              "end": 14
+            },
+            {
+              "start": 41,
+              "end": 43
+            },
+            {
+              "start": 55,
+              "end": 57
+            }
+          ]
+        },
+        {
+          "name": "亡灵复仇",
+          "detail": "幽灵船最高 4 级。达到 4 级后，每隔 5 秒消耗一份已吸收的灵魂，复活该士兵为我方亡灵。复活兵不会再次供魂。",
+          "valueRanges": [
+            {
+              "start": 6,
+              "end": 7
+            },
+            {
+              "start": 13,
+              "end": 14
+            },
+            {
+              "start": 21,
+              "end": 22
+            }
+          ]
+        }
+      ],
+      "buildingDamageMask": 32,
+      "advName": "幽冥提督",
+      "scale": 1.1,
+      "advScale": 1.1,
+      "dir": "ghost_captain",
+      "body": "buildings/abbey/ghost_captain",
+      "footRatio": 0.96875,
+      "advBody": "buildings/abbey/ghost_captain_lv2",
+      "advFootRatio": 0.96875,
+      "clips": {
+        "idle": [
+          180,
+          180,
+          180,
+          180,
+          180,
+          180
+        ],
+        "run": [
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70
+        ],
+        "attack": [
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          40,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          40,
+          30
+        ]
+      },
+      "impactMs": 180,
+      "skillClips": [
+        {
+          "action": "skill/skill1",
+          "slots": [
+            2,
+            5,
+            6
+          ],
+          "finish": false,
+          "durationMs": [
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            30,
+            50,
+            240,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40
+          ],
+          "loop": false,
+          "spriteOffset": [
+            -2.5,
+            -5.5
+          ]
+        }
+      ],
+      "buildingHp": 1000,
+      "campDuration": 18,
+      "campUpgradePrice": 250,
+      "attackType": 1,
+      "idleLayout": {
+        "width": 34,
+        "height": 44,
+        "footX": -2,
+        "footWidth": 26,
+        "offsets": [
+          [
+            -17,
+            -44
+          ],
+          [
+            -17,
+            -43
+          ],
+          [
+            -17,
+            -43
+          ],
+          [
+            -17,
+            -43
+          ],
+          [
+            -17,
+            -44
+          ],
+          [
+            -17,
+            -44
+          ]
+        ]
+      },
+      "ghostFleet": {
+        "ram": 1.5,
+        "ramCD": 60,
+        "ramRange": 3,
+        "ramRadius": 2,
+        "ramStun": 2.5,
+        "sailTime": 1.25,
+        "cap1": 2,
+        "xp": 1,
+        "perStar": 1,
+        "perRank": 4,
+        "range": 3,
+        "shellRadius": 1,
+        "tideRange": 3,
+        "tideRadius": 1,
+        "tide": 1.5,
+        "tideCD": 10,
+        "cap3": 3,
+        "auraLevel": 3,
+        "starBonus": 10,
+        "rankBonus": 15,
+        "cap4": 4,
+        "reviveLevel": 4,
+        "reviveCD": 5,
+        "cap5": 5,
+        "rays": 6,
+        "laser": 20,
+        "duration": 5,
+        "charge": 12,
+        "cooldown": 5,
+        "levels": [
+          {
+            "xp": 8,
+            "hp": 260,
+            "atk": 12,
+            "armor": 2,
+            "rate": 0.7,
+            "crit": 5,
+            "powerShare": 25,
+            "speedShare": 100
+          },
+          {
+            "xp": 16,
+            "hp": 340,
+            "atk": 15,
+            "armor": 3,
+            "rate": 0.78,
+            "crit": 6,
+            "powerShare": 30,
+            "speedShare": 100
+          },
+          {
+            "xp": 24,
+            "hp": 430,
+            "atk": 19,
+            "armor": 4,
+            "rate": 0.86,
+            "crit": 8,
+            "powerShare": 35,
+            "speedShare": 100
+          },
+          {
+            "xp": 32,
+            "hp": 540,
+            "atk": 23,
+            "armor": 5,
+            "rate": 0.94,
+            "crit": 9,
+            "powerShare": 40,
+            "speedShare": 100
+          },
+          {
+            "xp": 0,
+            "hp": 680,
+            "atk": 28,
+            "armor": 6,
+            "rate": 1,
+            "crit": 10,
+            "powerShare": 45,
+            "speedShare": 100
+          }
+        ]
+      },
+      "collisionRadius": 0.2
     }
   ],
   "neutralUnits": [
@@ -8631,7 +11485,8 @@
         "crit": 0,
         "range": 1,
         "spawnInterval": 10,
-        "campDuration": 22
+        "campDuration": 22,
+        "collisionRadius": 0.25
       },
       "scale": 1.6,
       "advScale": 1.6,
@@ -8644,15 +11499,28 @@
         {
           "id": 3057,
           "name": "收割",
-          "detail": "追踪自身格及8格内的双方士兵。攻击目标格内所有士兵，每名士兵有50%概率即死。无法攻击建筑",
+          "detail": "追踪 8 格内的双方士兵。攻击目标范围内的所有士兵，每名士兵有 50% 概率即死。无法攻击建筑。",
           "valueRanges": [
             {
-              "start": 6,
-              "end": 7
+              "start": 3,
+              "end": 4
             },
             {
-              "start": 31,
-              "end": 33
+              "start": 32,
+              "end": 34
+            }
+          ],
+          "links": [
+            {
+              "kind": "range",
+              "title": "目标范围",
+              "start": 15,
+              "end": 19,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      追踪距离 8 格\n×  ×  ×      作用半径 0.5 格\n近战出手，图示为命中范围。",
+              "diagramBody": "追踪距离 8 格    作用半径 0.5 格\n近战出手，图示为命中范围。",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
             }
           ]
         },
@@ -8690,12 +11558,18 @@
       "dir": "grim_reaper",
       "clips": {
         "idle": [
-          300,
-          300,
-          300,
-          300,
-          300,
-          300
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150,
+          150
         ],
         "run": [
           200,
@@ -8742,37 +11616,62 @@
       ],
       "impactMs": 300,
       "idleLayout": {
-        "width": 45,
+        "width": 46,
         "height": 54,
-        "footX": -4.5,
-        "footWidth": 36,
+        "footX": -3,
+        "footWidth": 38,
         "offsets": [
           [
-            -25.5,
+            -25,
             -53
           ],
           [
-            -24.5,
+            -25,
             -53
           ],
           [
-            -23.5,
+            -24,
+            -53
+          ],
+          [
+            -24,
+            -54
+          ],
+          [
+            -23,
             -55
           ],
           [
-            -22.5,
+            -22,
             -56
           ],
           [
-            -23.5,
+            -22,
+            -56
+          ],
+          [
+            -23,
             -57
           ],
           [
-            -24.5,
+            -23,
+            -57
+          ],
+          [
+            -24,
+            -56
+          ],
+          [
+            -24,
             -55
+          ],
+          [
+            -25,
+            -53
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.25
     },
     {
       "name": "天秤判官",
@@ -8808,7 +11707,8 @@
         "crit": 0,
         "range": 1,
         "spawnInterval": 10,
-        "campDuration": 22
+        "campDuration": 22,
+        "collisionRadius": 0.2
       },
       "scale": 1.6,
       "advScale": 1.6,
@@ -8825,7 +11725,7 @@
         {
           "id": 3072,
           "name": "生命审判",
-          "detail": "登场2秒后，每4秒在自身格及周围4格内，不分敌我，锁定生命百分比最低和最高的两名士兵。2秒后互换生命百分比。无敌、禁疗或离圈则取消。同一判官对每名士兵只换血1次。",
+          "detail": "登场2秒后，每4秒在自身范围内，不分敌我，锁定生命百分比最低和最高的两名士兵。2秒后互换生命百分比。无敌、禁疗或离圈则取消。同一判官对每名士兵只换血1次。",
           "valueRanges": [
             {
               "start": 2,
@@ -8836,12 +11736,21 @@
               "end": 8
             },
             {
-              "start": 16,
-              "end": 17
-            },
+              "start": 39,
+              "end": 40
+            }
+          ],
+          "links": [
             {
-              "start": 43,
-              "end": 44
+              "kind": "range",
+              "title": "自身范围",
+              "start": 10,
+              "end": 14,
+              "body": "√√√√√√√√√\n√√√√√√√√√\n√√√√√√√√√\n√√√√√√√√√      自身为中心\n√√√√★√√√√      向四周延伸 4 格\n√√√√√√√√√\n√√√√√√√√√\n√√√√√√√√√\n√√√√√√√√√\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 4 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 4
             }
           ]
         },
@@ -8879,19 +11788,31 @@
       "dir": "scales_arbiter",
       "clips": {
         "idle": [
-          360,
-          360,
-          360,
-          360,
-          360,
-          360
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120,
+          120
         ],
         "run": [],
         "attack": []
       },
       "offsets": [
         [
-          -0.5,
+          0,
           -15.5
         ],
         [
@@ -8960,8 +11881,8 @@
       "idleLayout": {
         "width": 52,
         "height": 52,
-        "footX": 0,
-        "footWidth": 46,
+        "footX": 1,
+        "footWidth": 48,
         "offsets": [
           [
             -26,
@@ -8969,7 +11890,23 @@
           ],
           [
             -26,
+            -54
+          ],
+          [
+            -26,
             -55
+          ],
+          [
+            -26,
+            -55
+          ],
+          [
+            -27,
+            -54
+          ],
+          [
+            -27,
+            -53
           ],
           [
             -28,
@@ -8980,15 +11917,48 @@
             -51
           ],
           [
+            -28,
+            -51
+          ],
+          [
+            -28,
+            -51
+          ],
+          [
+            -28,
+            -51
+          ],
+          [
+            -28,
+            -52
+          ],
+          [
+            -27,
+            -53
+          ],
+          [
             -27,
             -53
           ],
           [
             -26,
             -54
+          ],
+          [
+            -26,
+            -54
+          ],
+          [
+            -26,
+            -54
+          ],
+          [
+            -25,
+            -54
           ]
         ]
-      }
+      },
+      "collisionRadius": 0.2
     }
   ],
   "terrain": [
@@ -9286,7 +12256,20 @@
         {
           "id": 3012,
           "name": "荆棘缠绕",
-          "detail": "目标格内所有地面敌军被荆棘缠绕，无法移动 3 秒，冷却时间 8 秒",
+          "detail": "缠绕范围内所有地面敌军，使其无法移动 3 秒，冷却时间 8 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 2,
+              "end": 4,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [
             3,
             8
@@ -9343,6 +12326,18 @@
           "id": 3013,
           "name": "狙杀",
           "detail": "对目标单位造成攻击×3的物理伤害，目标为普通或稀有单位时有50%概率直接秒杀。射程 6 格，冷却时间 10 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "射程",
+              "start": 39,
+              "end": 41,
+              "body": "施法距离 6 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "params": [
             3,
             50,
@@ -9399,7 +12394,20 @@
         {
           "id": 3002,
           "name": "重型火炮",
-          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "detail": "普攻命中范围内所有地面敌军，无法对空。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 4,
+              "end": 6,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [],
           "buffParams": [],
           "scope": 1
@@ -9439,7 +12447,20 @@
         {
           "id": 3002,
           "name": "重型火炮",
-          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "detail": "普攻命中范围内所有地面敌军，无法对空。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 4,
+              "end": 6,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [],
           "buffParams": [],
           "scope": 1
@@ -9479,7 +12500,20 @@
         {
           "id": 3002,
           "name": "重型火炮",
-          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "detail": "普攻命中范围内所有地面敌军，无法对空。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 4,
+              "end": 6,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [],
           "buffParams": [],
           "scope": 1
@@ -9519,7 +12553,20 @@
         {
           "id": 3002,
           "name": "重型火炮",
-          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "detail": "普攻命中范围内所有地面敌军，无法对空。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 4,
+              "end": 6,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [],
           "buffParams": [],
           "scope": 1
@@ -9527,7 +12574,7 @@
         {
           "id": 3021,
           "name": "燃烧弹",
-          "detail": "普攻和集束弹点燃落点 3 秒。地面敌军触火后燃烧 3 秒，每秒造成 10 点火焰伤害。",
+          "detail": "普攻和集束弹点燃落点 3 秒。地面敌军触火后燃烧 3 秒，每秒造成 10 点火焰伤害。  范围",
           "links": [
             {
               "start": 22,
@@ -9542,6 +12589,17 @@
                   "end": 13
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 45,
+              "end": 47,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
             }
           ],
           "params": [
@@ -9554,7 +12612,20 @@
         {
           "id": 3022,
           "name": "集束弹",
-          "detail": "向目标格及邻格随机发射 6 枚子炮，每枚造成 30 点物理伤害。冷却时间 12 秒。",
+          "detail": "向范围内随机发射 6 枚子炮，每枚造成 30 点物理伤害。冷却时间 12 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "√  √  √      目标格为中心\n√  ★  √      施法距离 3 格\n√  √  √      向四周延伸 1 格\n每枚子炮随机选一格，可重复。",
+              "diagramBody": "施法距离 3 格    向四周延伸 1 格\n每枚子炮随机选一格，可重复。",
+              "center": "目标",
+              "shape": "方形",
+              "radius": 1
+            }
+          ],
           "params": [
             6,
             30,
@@ -9598,7 +12669,20 @@
         {
           "id": 3002,
           "name": "重型火炮",
-          "detail": "普攻命中目标格内所有地面敌军，无法对空。",
+          "detail": "普攻命中范围内所有地面敌军，无法对空。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 4,
+              "end": 6,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [],
           "buffParams": [],
           "scope": 1
@@ -9617,6 +12701,18 @@
           "id": 3024,
           "name": "激光炮",
           "detail": "向前方整排发射激光，持续 5 秒。每秒只对沿途的敌军和敌方建筑（主城除外）造成攻击×20的物理伤害。冷却时间 5 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "前方整排",
+              "start": 1,
+              "end": 5,
+              "body": "前方整排",
+              "center": "自身",
+              "shape": "直线",
+              "radius": 0
+            }
+          ],
           "params": [
             5,
             20,
@@ -9660,15 +12756,26 @@
         {
           "id": 3003,
           "name": "秘法光环",
-          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "detail": "自身范围内的友军魔法攻击+20%，多个秘法光环不叠加。",
           "links": [
             {
-              "start": 14,
-              "end": 18,
+              "start": 8,
+              "end": 12,
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
               "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -9713,15 +12820,26 @@
         {
           "id": 3003,
           "name": "秘法光环",
-          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "detail": "自身范围内的友军魔法攻击+20%，多个秘法光环不叠加。",
           "links": [
             {
-              "start": 14,
-              "end": 18,
+              "start": 8,
+              "end": 12,
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
               "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -9766,15 +12884,26 @@
         {
           "id": 3003,
           "name": "秘法光环",
-          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "detail": "自身范围内的友军魔法攻击+20%，多个秘法光环不叠加。",
           "links": [
             {
-              "start": 14,
-              "end": 18,
+              "start": 8,
+              "end": 12,
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
               "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -9819,15 +12948,26 @@
         {
           "id": 3003,
           "name": "秘法光环",
-          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "detail": "自身范围内的友军魔法攻击+20%，多个秘法光环不叠加。",
           "links": [
             {
-              "start": 14,
-              "end": 18,
+              "start": 8,
+              "end": 12,
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
               "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -9840,7 +12980,19 @@
         {
           "id": 3031,
           "name": "瓦解射线",
-          "detail": "对目标单位造成攻击力×4的魔法伤害。目标为普通或稀有单位时直接消灭。冷却时间 14 秒。",
+          "detail": "对目标单位造成攻击力×4的魔法伤害。目标为普通或稀有单位时直接消灭。冷却时间 14 秒。  施法范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 46,
+              "end": 50,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "params": [
             4,
             14
@@ -9851,7 +13003,20 @@
         {
           "id": 3032,
           "name": "法力封印",
-          "detail": "封印目标格内所有敌军的技能 5 秒，冷却时间 9 秒",
+          "detail": "封印范围内所有敌军的技能 5 秒，冷却时间 9 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 2,
+              "end": 4,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [
             5,
             9
@@ -9894,15 +13059,26 @@
         {
           "id": 3003,
           "name": "秘法光环",
-          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "detail": "自身范围内的友军魔法攻击+20%，多个秘法光环不叠加。",
           "links": [
             {
-              "start": 14,
-              "end": 18,
+              "start": 8,
+              "end": 12,
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
               "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -9926,7 +13102,19 @@
         {
           "id": 3034,
           "name": "蛙变术",
-          "detail": "将目标变成蟾蜍，持续 4 秒。期间无法攻击或释放技能，移速降低 50%。对传说和远古单位无效，冷却时间 6 秒。",
+          "detail": "将目标变成蟾蜍，持续 4 秒。期间无法攻击或释放技能，移速降低 50%。对传说和远古单位无效，冷却时间 6 秒。  施法范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 58,
+              "end": 62,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "params": [
             4,
             6,
@@ -9970,15 +13158,26 @@
         {
           "id": 3003,
           "name": "秘法光环",
-          "detail": "自身格及周围 2 格内的友军魔法攻击+20%，多个秘法光环不叠加。",
+          "detail": "自身范围内的友军魔法攻击+20%，多个秘法光环不叠加。",
           "links": [
             {
-              "start": 14,
-              "end": 18,
+              "start": 8,
+              "end": 12,
               "kind": "note",
               "note": "魔法攻击",
               "title": "魔法攻击",
               "body": "魔法攻击，计算伤害时，敌人防御x0.8，建筑伤害减半"
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -9991,7 +13190,20 @@
         {
           "id": 3070,
           "name": "重力光环",
-          "detail": "自身格及周围 2 格内的敌军移速降低 40%，同类光环不叠加。",
+          "detail": "自身范围内的敌军移速降低 40%，同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
+            }
+          ],
           "params": [
             2,
             40
@@ -10002,7 +13214,20 @@
         {
           "id": 3071,
           "name": "黑洞",
-          "detail": "吸入目标格内所有地面和空中敌兵，使其即死。冷却时间 15 秒。",
+          "detail": "吸入范围内所有地面和空中敌兵，使其即死。冷却时间 15 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 2,
+              "end": 4,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [
             15
           ],
@@ -10045,7 +13270,20 @@
         {
           "id": 3060,
           "name": "协同防御",
-          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "detail": "自身范围内的友军士兵防御+20%，同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
+            }
+          ],
           "params": [
             2,
             20
@@ -10089,7 +13327,20 @@
         {
           "id": 3060,
           "name": "协同防御",
-          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "detail": "自身范围内的友军士兵防御+20%，同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
+            }
+          ],
           "params": [
             2,
             20
@@ -10133,7 +13384,20 @@
         {
           "id": 3060,
           "name": "协同防御",
-          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "detail": "自身范围内的友军士兵防御+20%，同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
+            }
+          ],
           "params": [
             2,
             20
@@ -10177,7 +13441,20 @@
         {
           "id": 3060,
           "name": "协同防御",
-          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "detail": "自身范围内的友军士兵防御+20%，同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
+            }
+          ],
           "params": [
             2,
             20
@@ -10189,6 +13466,18 @@
           "id": 3061,
           "name": "圣光庇护",
           "detail": "为范围内生命比例最低的友军施加护盾，可吸收塔攻击力×2的伤害，持续 5 秒，冷却时间 10 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "params": [
             2,
             5,
@@ -10200,7 +13489,20 @@
         {
           "id": 3062,
           "name": "救赎之光",
-          "detail": "为目标格内每名友军恢复相当于塔攻击力×2的生命，并解除一种可净化的异常状态。冷却时间 13 秒。",
+          "detail": "为范围内每名友军恢复相当于塔攻击力×2的生命，并解除一种可净化的异常状态。冷却时间 13 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 1,
+              "end": 3,
+              "body": "×  ×  ×      目标格为中心\n×  ★  ×      施法距离 3 格\n×  ×  ×      作用半径 0.5 格",
+              "diagramBody": "施法距离 3 格    作用半径 0.5 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 0.5
+            }
+          ],
           "params": [
             2,
             13
@@ -10244,7 +13546,20 @@
         {
           "id": 3060,
           "name": "协同防御",
-          "detail": "自身格及周围 2 格内的友军士兵防御+20%，同类光环不叠加。",
+          "detail": "自身范围内的友军士兵防御+20%，同类光环不叠加。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
+            }
+          ],
           "params": [
             2,
             20
@@ -10268,6 +13583,18 @@
           "id": 3064,
           "name": "穿阵射击",
           "detail": "沿直线贯穿至多 3 名敌兵，分别造成攻击×1.8的物理伤害。冷却时间 8 秒。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "沿直线",
+              "start": 0,
+              "end": 3,
+              "body": "施法距离 4 格    沿目标方向贯穿",
+              "center": "自身",
+              "shape": "直线",
+              "radius": 0
+            }
+          ],
           "params": [
             3,
             1.8,
@@ -10312,6 +13639,19 @@
           "id": 3065,
           "name": "收割灵魂",
           "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "射程",
+              "start": 0,
+              "end": 2,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
           "params": [
             6
           ],
@@ -10354,6 +13694,19 @@
           "id": 3065,
           "name": "收割灵魂",
           "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "射程",
+              "start": 0,
+              "end": 2,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
           "params": [
             6
           ],
@@ -10396,6 +13749,19 @@
           "id": 3065,
           "name": "收割灵魂",
           "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "射程",
+              "start": 0,
+              "end": 2,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
           "params": [
             6
           ],
@@ -10438,6 +13804,19 @@
           "id": 3065,
           "name": "收割灵魂",
           "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "射程",
+              "start": 0,
+              "end": 2,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
           "params": [
             6
           ],
@@ -10447,7 +13826,19 @@
         {
           "id": 3066,
           "name": "灵魂齐射",
-          "detail": "灵魂集满后消耗全部灵魂，向 AI 选中的目标发射 6 枚魂弹，每枚造成攻击力×0.3的魔法伤害。",
+          "detail": "灵魂集满后消耗全部灵魂，向 AI 选中的目标发射 6 枚魂弹，每枚造成攻击力×0.3的魔法伤害。  施法范围",
+          "links": [
+            {
+              "kind": "range",
+              "title": "施法范围",
+              "start": 50,
+              "end": 54,
+              "body": "施法距离 3 格    仅选一个目标",
+              "center": "目标",
+              "shape": "单体",
+              "radius": 0
+            }
+          ],
           "params": [
             6,
             0.3
@@ -10502,6 +13893,19 @@
           "id": 3065,
           "name": "收割灵魂",
           "detail": "射程内每有一名敌我士兵阵亡，获得 1 点灵魂，最多积累 6 点。临时召唤物不计入，收魂不消耗尸体。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "射程",
+              "start": 0,
+              "end": 2,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
           "params": [
             6
           ],
@@ -10511,11 +13915,11 @@
         {
           "id": 3068,
           "name": "衰亡钟声",
-          "detail": "消耗 3 点灵魂，对目标格及邻格内敌兵施加衰老，持续 5 秒，冷却时间 8 秒。",
+          "detail": "消耗 3 点灵魂，对范围内的敌兵施加衰老，持续 5 秒，冷却时间 8 秒。",
           "links": [
             {
-              "start": 21,
-              "end": 23,
+              "start": 18,
+              "end": 20,
               "kind": "buff",
               "buffId": 106,
               "title": "衰老",
@@ -10530,6 +13934,17 @@
                   "end": 19
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 10,
+              "end": 12,
+              "body": "×  √  ×      目标格为中心\n√  ★  √      施法距离 3 格\n×  √  ×      作用半径 1 格",
+              "diagramBody": "施法距离 3 格    作用半径 1 格",
+              "center": "目标",
+              "shape": "圆形",
+              "radius": 1
             }
           ],
           "params": [
@@ -10546,11 +13961,11 @@
         {
           "id": 3069,
           "name": "亡者恸哭",
-          "detail": "自身格及周围 2 格内的敌兵受到恐惧影响，离开范围后解除。",
+          "detail": "自身范围内的敌兵受到恐惧影响，离开范围后解除。",
           "links": [
             {
-              "start": 16,
-              "end": 18,
+              "start": 10,
+              "end": 12,
               "kind": "buff",
               "buffId": 120,
               "title": "恐惧",
@@ -10561,6 +13976,17 @@
                   "end": 16
                 }
               ]
+            },
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 0,
+              "end": 4,
+              "body": "×  ×  √  ×  ×\n×  √  √  √  ×      自身为中心\n√  √  ★  √  √      作用半径 2 格\n×  √  √  √  ×\n×  ×  √  ×  ×",
+              "diagramBody": "作用半径 2 格",
+              "center": "自身",
+              "shape": "圆形",
+              "radius": 2
             }
           ],
           "params": [
@@ -10569,6 +13995,340 @@
           "buffParams": [
             50
           ],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 610,
+      "kind": 6,
+      "name": "传送门",
+      "level": 1,
+      "branch": 0,
+      "prereq": 0,
+      "price": 125,
+      "hp": 138,
+      "atk": 0,
+      "defense": 1,
+      "atkSpeed": 0,
+      "crit": 0,
+      "range": 2,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3080,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_610",
+      "tag": "敌后投兵",
+      "desc": "可在敌方空地开建。完工后从门口或范围内的空地出兵。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3080,
+          "name": "敌后增援",
+          "detail": "可在敌方空地建造，工期 10 秒。可在自身范围内投兵，用完名额后冷却。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 19,
+              "end": 23,
+              "body": "√  √  √  √  √\n√  √  √  √  √      自身为中心\n√  √  ★  √  √      向四周延伸 2 格\n√  √  √  √  √\n√  √  √  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 2 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 2
+            }
+          ],
+          "params": [
+            10,
+            2,
+            10,
+            2
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 620,
+      "kind": 6,
+      "name": "传送门",
+      "level": 2,
+      "branch": 0,
+      "prereq": 610,
+      "price": 65,
+      "hp": 173,
+      "atk": 0,
+      "defense": 1,
+      "atkSpeed": 0,
+      "crit": 0,
+      "range": 2,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3080,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_620",
+      "tag": "增援扩容",
+      "desc": "每轮可投放更多兵牌。用完名额后开始冷却。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3080,
+          "name": "敌后增援",
+          "detail": "可在敌方空地建造，工期 10 秒。可在自身范围内投兵，用完名额后冷却。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 19,
+              "end": 23,
+              "body": "√  √  √  √  √\n√  √  √  √  √      自身为中心\n√  √  ★  √  √      向四周延伸 2 格\n√  √  √  √  √\n√  √  √  √  √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 2 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 2
+            }
+          ],
+          "params": [
+            10,
+            3,
+            9,
+            2
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 630,
+      "kind": 6,
+      "name": "传送门",
+      "level": 3,
+      "branch": 0,
+      "prereq": 620,
+      "price": 125,
+      "hp": 205,
+      "atk": 0,
+      "defense": 2,
+      "atkSpeed": 0,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3080,
+      "skills": [
+        0,
+        0
+      ],
+      "sprite": "tower_630",
+      "tag": "远距增援",
+      "desc": "传送范围扩大。冷却结束时恢复全部名额。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3080,
+          "name": "敌后增援",
+          "detail": "可在敌方空地建造，工期 10 秒。可在自身范围内投兵，用完名额后冷却。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 19,
+              "end": 23,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
+          "params": [
+            10,
+            3,
+            8,
+            3
+          ],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 641,
+      "kind": 6,
+      "name": "次元之门",
+      "level": 4,
+      "branch": 1,
+      "prereq": 630,
+      "price": 200,
+      "hp": 250,
+      "atk": 0,
+      "defense": 2,
+      "atkSpeed": 0,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3080,
+      "skills": [
+        3081,
+        0
+      ],
+      "sprite": "tower_641",
+      "tag": "集体传送",
+      "desc": "从指令菜单选取多张兵牌。再次点击传送，所选士兵同时随机落在门周围。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3080,
+          "name": "敌后增援",
+          "detail": "可在敌方空地建造，工期 10 秒。可在自身范围内投兵，用完名额后冷却。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 19,
+              "end": 23,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
+          "params": [
+            10,
+            4,
+            7,
+            3
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3081,
+          "name": "集体传送",
+          "detail": "点击传送，选择兵牌后再点传送。所选士兵同时随机出现在传送门的范围内，按牌扣费。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 30,
+              "end": 32,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
+          "params": [],
+          "buffParams": [],
+          "scope": 0
+        }
+      ]
+    },
+    {
+      "id": 642,
+      "kind": 6,
+      "name": "空间信标",
+      "level": 4,
+      "branch": 2,
+      "prereq": 630,
+      "price": 200,
+      "hp": 250,
+      "atk": 0,
+      "defense": 2,
+      "atkSpeed": 0,
+      "crit": 0,
+      "range": 3,
+      "damageTypes": [
+        102
+      ],
+      "target": 2,
+      "splash": 0,
+      "seek": 24,
+      "trait": 3080,
+      "skills": [
+        3082,
+        0
+      ],
+      "sprite": "tower_642",
+      "tag": "传送防御塔",
+      "desc": "选择一座己方防御塔。将它移至信标范围内的敌方空地。",
+      "race": 0,
+      "abilities": [
+        {
+          "id": 3080,
+          "name": "敌后增援",
+          "detail": "可在敌方空地建造，工期 10 秒。可在自身范围内投兵，用完名额后冷却。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "自身范围",
+              "start": 19,
+              "end": 23,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
+          "params": [
+            10,
+            4,
+            7,
+            3
+          ],
+          "buffParams": [],
+          "scope": 0
+        },
+        {
+          "id": 3082,
+          "name": "传送防御塔",
+          "detail": "选择己方已建成的常驻防御塔，移至范围内的敌方空地。每座占 2 个名额。",
+          "links": [
+            {
+              "kind": "range",
+              "title": "范围",
+              "start": 16,
+              "end": 18,
+              "body": "√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √      自身为中心\n√ √ √ ★ √ √ √      向四周延伸 3 格\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n√ √ √ √ √ √ √\n包含斜角格，地图外的格子不计入。",
+              "diagramBody": "向四周延伸 3 格\n包含斜角格，地图外的格子不计入。",
+              "center": "自身",
+              "shape": "方形",
+              "radius": 3
+            }
+          ],
+          "params": [
+            2
+          ],
+          "buffParams": [],
           "scope": 0
         }
       ]
@@ -10808,5 +14568,28 @@
       5,
       70
     ]
+  },
+  "targetRadius": 0.5,
+  "skillRadii": {
+    "1017": 0.5,
+    "1026": 1,
+    "1036": 1,
+    "1039": 1,
+    "1043": 1,
+    "1048": 1,
+    "1053": 1,
+    "1055": 1,
+    "1056": 3,
+    "1067": 1,
+    "1068": 1,
+    "1069": 1,
+    "1071": 1,
+    "3035": 1,
+    "3043": 1,
+    "3053": 1,
+    "3054": 1,
+    "3056": 1,
+    "3086": 2,
+    "1056_hit": 1
   }
 }

@@ -4,6 +4,8 @@
 #include "InputCoreTypes.h"
 #include "ZMatchWorld.h"
 #include "ZAIEditor.h"
+#include "ZBattleMusic.h"
+#include "ZUIAudio.h"
 #include "ZBattleHUD.generated.h"
 
 class AZTable;
@@ -107,6 +109,9 @@ enum class EZAction : uint8
     Dismiss,
     ZoomIn,
     ZoomOut,
+    CommandMenu,
+    ToggleCommand,
+    PortalCommand,
     ViewMode,
     ToggleCardForm,
     EditAI,
@@ -225,6 +230,7 @@ class AZBattleHUD : public AHUD
     // One batch per roster slot, then maps, loadout and shared controls.
     int32 LobbyBatches() const { return EditingDeck().Num() + 3; }
     bool LoadingLobby() const { return Pane == TitlePane && LobbyBatch < LobbyBatches(); }
+    bool StartingBattle() const;
     float LobbyProgress() const { return float(LobbyBatch) / LobbyBatches(); }
     static constexpr int32 BattleLobby = 4, EquipmentPane = 7;
     static constexpr int32 DualFilter = 3, SetFilter = 4;
@@ -254,6 +260,8 @@ class AZBattleHUD : public AHUD
     }
     FBox2D HandDragBounds() const;
     int32 ActiveToken() const;
+    void PortalCommand(int32 Cell);
+    void PortalTarget(const FZHit& Target);
     int32 HandDropCell() const;
     bool ReplayLibrary = false, ReplayHeld = false;
     TArray<ZGame::FReplayEntry> Recordings;
@@ -323,6 +331,7 @@ class AZBattleHUD : public AHUD
     TArray<int32> CandidateCards() const;
     TArray<int32> ProposedDeck() const { return ProposedDeck(Slot, Inspect); }
     bool Mobile = false, InBattle = false, Paused = false;
+    bool CommandMenuOpen = false;
     bool AutoPlacementView = false;
     EZAction BattlePopup = EZAction::None;
     bool Overview = false, Loaded = false, TowerNotice = false;
@@ -342,6 +351,15 @@ class AZBattleHUD : public AHUD
     TArray<FString> DetailBackgrounds;
     TArray<int32> Decks[3];
     friend class UZLandscapeUI;
+    ZGame::FUIAudio UIAudio;
+    ZGame::FBattleMusic BattleMusic;
+    int32 ActivateDepth = 0;
+    bool SuppressUIAudio = false;
+    bool PlayUISound(ZGame::EUISound Cue);
+    bool ShouldDeferBattleEntry(bool bSoundStarted) const;
+    void QueueBattleEntry(const FString& ReplayPath = FString());
+    void ExecutePlayStart();
+    void AdvancePendingBattleEntry();
     bool IgnoreClick = false;
     void CancelPointer();
     void Pinch(FVector2D From, FVector2D To, FVector2D Other);
@@ -431,6 +449,7 @@ class AZBattleHUD : public AHUD
     void CheckDeathKnightFX();
     void CheckNecromancerFX();
     void CheckGhostFX();
+    void CheckGhostTamerFX();
     void CheckReapedSoul();
     void CheckGargoyleFX();
 #endif

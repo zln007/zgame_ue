@@ -1,0 +1,90 @@
+{
+  "add_card": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "battle_start": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "breakthrough": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "build": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "button_click": {
+    "sound": "click",
+    "volume": 100
+  },
+  "cancel": {
+    "sound": "cancel",
+    "volume": 100
+  },
+  "card_click": {
+    "sound": "",
+    "volume": 0
+  },
+  "card_drag": {
+    "sound": "",
+    "volume": 0
+  },
+  "card_form": {
+    "sound": "card",
+    "volume": 100
+  },
+  "card_merge": {
+    "sound": "card_merge_v3",
+    "volume": 100
+  },
+  "cast": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "choose_chest": {
+    "sound": "card",
+    "volume": 100
+  },
+  "confirm": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "enter_game": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "equip": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "recruit": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "remove_card": {
+    "sound": "cancel",
+    "volume": 100
+  },
+  "sell_tower": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "set_deck": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "star_up": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "swap_card": {
+    "sound": "confirm",
+    "volume": 100
+  },
+  "upgrade": {
+    "sound": "confirm",
+    "volume": 100
+  }
+}

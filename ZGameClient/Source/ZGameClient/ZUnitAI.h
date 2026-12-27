@@ -4,20 +4,23 @@
 
 namespace ZGame
 {
-// In wire order, as in AiCatalog.ts. Parameters in ZAIR v2 distinguish zero from an empty socket.
+// In wire order. Parameters distinguish zero from an empty socket.
 enum class EAIBlock : uint8 { Trigger, Modifier, Condition, Target, Action };
 struct FAIRef
 {
     int32 Id = 0, A = INDEX_NONE, B = INDEX_NONE;
     static constexpr int32 And = 10001, Or = 10002;
+    static constexpr int32 Command = 5; // Player-named trigger modifier, outside the numeric ZAIR parameters.
     // ai_condition, ai_target and ai_action have separate ID spaces.
     static constexpr int32 CorpsesAtLeast = 30, CorpsesBelow = 31;
     static constexpr int32 TargetIsTower = 32, TargetIsNotTower = 33;
     static constexpr int32 NearestEnemyUnit = 21, NearestEnemyMine = 22, NearestEnemyTower = 23,
-                           NearestInvader = 24, EnemyCastle = 25, NearestInRadius = 26;
-    static constexpr int32 Reclaim = 21, FocusAttack = 22;
+                           NearestInvader = 24, EnemyCastle = 25, NearestInRadius = 26,
+                           NearestInRadiusWithCastle = 27, NearestUnitInRadius = 28, RallyEnemy = 29;
+    static constexpr int32 Reclaim = 21, FocusAttack = 22, ReturnToRally = 23;
     bool operator==(const FAIRef&) const = default;
     bool Join() const { return Id == And || Id == Or; }
+    bool RadiusTarget() const { return Id == NearestInRadius || Id == NearestInRadiusWithCastle || Id == NearestUnitInRadius || Id == RallyEnemy; }
 };
 struct FAIRule
 {
@@ -27,11 +30,16 @@ struct FAIRule
     FAIRef Target;
     TArray<FAIRef> Actions;
     bool Complete = true;
+    FString CommandName;
+    static constexpr int32 MaxCommandLength = 8;
+    static bool ValidCommandName(const FString& Name);
 };
 struct FAIProgram
 {
     int32 TemplateId = 0;
     TArray<FAIRule> Rules;
+    void AppendCommands(TArray<FString>& Out) const;
+    bool RemoveCommand(const FString& Name, bool DeleteRules);
 };
 struct FAIParam
 {
@@ -82,12 +90,13 @@ struct FAIOrder
     EAIIntent Kind = EAIIntent::Default;
     FAITarget Target;
     int32 Slot = 0;
-    int32 Step = INDEX_NONE; // First step planned by the reachability check.
+    int32 Step = INDEX_NONE; // First step. On a reserved edge, the source cell means turn back.
     bool Wait = false;
     bool Focused = false; // Do not switch to an automatic attack on a passing enemy.
 };
 struct FAIState
 {
+    int32 RallyCell = INDEX_NONE; // First independent decision after deployment or leaving a camp.
     int32 Born = INDEX_NONE, Decisions = 0, LastRule = 0, Current = INDEX_NONE, SelectedCell = INDEX_NONE;
     EAIIntent Last = EAIIntent::Default;
     FAITarget Selected;
@@ -145,7 +154,9 @@ struct FUnitBrain
     FAIOrder AttackObjective(const FAIRef& Selector, bool Focused);
     FAIOrder Reclaim();
     FAITarget Pick(const FAIRef& Ref, const FAIAbility* Skill = nullptr, bool Attack = false);
-    FAIOrder Resolve(const FAIRule& Rule, const FAIRef& Action);
+    bool MatchesCast(const FAIAbility& Skill, int32 Want, int32 RuleIndex) const;
+    FAIOrder Resolve(int32 RuleIndex, const FAIRef& Action);
+    TOptional<FAIOrder> TryRules(bool Commands, int32 Start = 0, int32 From = 0);
     FAIOrder Fallback();
     FAIOrder Record(int32 Index, const FAIOrder& Order, int32 Action = INDEX_NONE);
 };

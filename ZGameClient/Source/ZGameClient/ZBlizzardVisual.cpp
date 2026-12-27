@@ -250,10 +250,11 @@ void FBlizzardPaint::Draw(const FBattle& G, const TArray<FVector>& Centers, int3
                 }
             }
         }
-        const auto& Rim = G.Tiles[B.Cell].Adjacent;
-        for (int32 I = 0; I <= Rim.Num(); ++I)
+        const int32 Rings = G.RevisedSkillAreas() ? G.SkillRadius(TEXT("3035")).Ceil() : 1;
+        int32 Index = 0;
+        G.VisitSkillCells(B.Cell, Rings, [&](int32 Cell)
         {
-            const int32 Cell = I ? Rim[I - 1] : B.Cell;
+            const int32 I = Index++;
             const FVector Ground = Centers[Cell] + Z * 3;
             const uint32 Seed = uint32(B.Source) * 747796405u ^ uint32(B.Release) * 2891336453u ^ uint32(Cell) * 277803737u;
             if (Alpha > 0)
@@ -286,7 +287,7 @@ void FBlizzardPaint::Draw(const FBattle& G, const TArray<FVector>& Centers, int3
                         Shatter(P, (Age - Hit) * .001f, K, Major && Full, R);
                 }
             }
-        }
+        });
     }
 }
 }

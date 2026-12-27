@@ -1,4 +1,5 @@
 #include "ZCombatVisual.h"
+#include "ZBoardSurface.h"
 
 namespace ZGame
 {
@@ -80,9 +81,10 @@ FGraveVisual FGraveVisual::Sample(const FFallenUnit& Fallen, int32 NowMs)
     const int32 Age = NowMs - Fallen.ContactMs;
     if (Fallen.ContactMs == INDEX_NONE || Age >= DurationMs)
         return {};
-    // A projectile in flight still needs the original foot, even if its shatter was culled.
+    // A projectile in flight still needs the original foot, even if its death burst was culled.
     const int32 Left = DurationMs - FMath::Max(0, Age);
-    return {float(Left) / DurationMs, FMath::SmoothStep(85.f, 320.f, float(Age)) * FMath::Min(1.f, Left / 1000.f)};
+    return {float(Left) / DurationMs, FMath::SmoothStep(float(FDeathBurst::StartMs), 320.f, float(Age)) *
+                                     FMath::Min(1.f, Left / 1000.f)};
 }
 
 float FHitVisual::Flash() const
@@ -105,31 +107,136 @@ float FHitVisual::BuildingShake() const
     return AgeMs >= 180 ? 0.f : FMath::Sin(AgeMs * .105f) * 5 * FMath::Square(1 - AgeMs / 180.f);
 }
 
-bool FDeathShard::Sample(int32 Serial, int32 Index, FIntPoint Pixels, bool Mirrored, int32 AgeMs)
+FDeathMotion FDeathMotion::Sample(const FUnitDeath& Death, int32 NowMs, bool Mirrored)
 {
-    // Cocos BattleView.playUnitDeath: six non-overlapping pieces, staggered seams and takeoff.
-    const int32 Row = Index / 3, Col = Index % 3;
-    const int32 TimeMs = AgeMs - 85 - Col * 14;
-    const int32 LifeMs = 450 + (Index % 2) * 45;
-    if (TimeMs < 0 || TimeMs >= LifeMs)
-        return false;
-    static constexpr double Cuts[2][4] = {{0, .30, .67, 1}, {0, .36, .69, 1}};
-    const int32 X0 = FMath::RoundToInt(Cuts[Row][Col] * Pixels.X);
-    const int32 X1 = FMath::RoundToInt(Cuts[Row][Col + 1] * Pixels.X);
-    const int32 Seam = FMath::RoundToInt(Pixels.Y * .46);
-    Crop = FIntRect(Mirrored ? Pixels.X - X1 : X0, Row ? Seam : 0,
-                    Mirrored ? Pixels.X - X0 : X1, Row ? Pixels.Y : Seam);
-    uint32 Hash = uint32(Serial) * 23u + Index * 17u;
-    for (int32 I = 0; I < 2; ++I)
-        Hash = (Hash ^ (Hash >> 16)) * 0x45d9f3bu;
-    const double Side = Col == 1 ? (Row ? -.55 : .55) : Col - 1;
-    const double Speed = 130 + 30 * ((Hash ^ (Hash >> 16)) / 4294967296.);
-    const float T = float(TimeMs) / LifeMs, Seconds = TimeMs * .001f;
-    const float Distance = Seconds * (1 - .27f * T);
-    Travel = {Side * Speed * Distance, (65 + (1 - Row) * 28 + Index * 4) * Distance - 105 * Seconds * Seconds};
-    Radians = FMath::DegreesToRadians((Index % 2 ? 1 : -1) * (160 + Index * 33) * Seconds);
-    Brightness = 1 - (115.f / 255.f) * T;
-    Opacity = FMath::Min(1.f, (1 - T) / .44f);
-    return true;
+    FDeathMotion Pose;
+    const auto& U = Death.Unit;
+    const int32 Tick = Death.RecordedTick;
+    if (Tick == INDEX_NONE || Death.Absorbed || U.Oni.Clone() || U.Frost.Frozen(Tick) || U.Petrified(Tick))
+        return Pose;
+    if (Death.ContactMs > Tick * BattleTime::Ms)
+        Pose.ActionMs = Death.PendingMs(NowMs);
+
+    const int32 Age = NowMs - Death.ContactMs;
+    if (Age <= 0 || Death.ConvertedSerial >= 0)
+        return Pose;
+    // Recoil first, then fall back into the burst even when the last frame was idle.
+    // Clamp the whole arc so a late draw emits particles from the same chest position.
+    const float T = FMath::Min(1.f, float(Age) / FDeathBurst::StartMs);
+    const float Ease = T * (2.f - T);
+    const float Back = Mirrored ? Ease : -Ease;
+    Pose.Kick = FVector2D(15.f * Back, 20.f * T * (1.f - T) - 12.f * T * T);
+    Pose.Tilt = -.92f * Back;
+    return Pose;
+}
+
+FVector2D FDeathMotion::CropOffset(FVector2D Offset, float BodyHeight, float Size) const
+{
+    // Rotate around the torso, not the centre of a frame that might include a long spear.
+    if (!Tilt)
+        return Offset;
+    const FVector2D Chest(0, BodyHeight);
+    return Chest + Kick * Size + (Offset - Chest).GetRotated(FMath::RadiansToDegrees(Tilt));
+}
+
+FDeathBurst FDeathBurst::ForRace(int32 RaceId)
+{
+    if (RaceId == 2) // Undead, including raised soldiers.
+        return {{.40f, .10f, .82f, .92f}, {.008f, .002f, .018f}, {.32f, .038f, .69f},
+                {.062f, .008f, .12f}, {.76f, .48f, 1.f}};
+
+    const FLinearColor Jade(.15f, .85f, .64f);
+    return {{1.f, .96f, .85f, .92f}, {.014f, .115f, .146f}, Jade, Jade, {1.f, .95f, .76f}};
+}
+
+void FDeathBurst::Draw(FSurface& Ink, FSurface& Glow, FVector Center, FVector X, FVector Y,
+                       int32 Serial, int32 AgeMs, bool Reduced) const
+{
+    if (AgeMs < StartMs || AgeMs >= FUnitDeath::DurationMs)
+        return;
+
+    const float Ms = float(AgeMs - StartMs);
+    FRandomStream Stream(Serial ^ 0x4eb1);
+    const float Phase = Stream.FRand() * 2 * PI;
+    auto Spark = [&](FVector P, float R, float Alpha)
+    {
+        const FVector H = X * R, V = Y * (1.24f * R);
+        const auto Light = Pearl.CopyWithNewOpacity(Alpha);
+        Ink.Quad(P - H, P + V * .18, P + H, P - V * .18, Light, Light);
+        Ink.Quad(P - H * .22, P + V, P + H * .22, P - V, Light, Light);
+    };
+
+    // A single bright pop opens into a hollow, scalloped puff. Clear the middle
+    // early so the grave and any soldiers moving through it stay readable.
+    if (Ms < 260)
+    {
+        const float Spread = 1 - FMath::Cube(1 - Ms / 260.f);
+        const float Fade = 1 - FMath::SmoothStep(65.f, 260.f, Ms);
+        const float Radius = 32 + 18 * Spread;
+        Glow.Disc(Center, X * Radius, Y * Radius, Fill.CopyWithNewOpacity(.84f * Fade), FLinearColor::Transparent);
+        struct FPuff { float U, V, Size; };
+        static constexpr FPuff Puffs[] = {
+            {-16, 6, 19}, {6, 23, 16}, {18, 0, 17}, {-4, -9, 20}, {-14, 26, 12}, {26, 15, 10}
+        };
+        const float Side = Serial % 2 ? 1.f : -1.f;
+        for (int32 I = 0; I < (Reduced ? 4 : UE_ARRAY_COUNT(Puffs)); ++I)
+        {
+            const auto& Puff = Puffs[I];
+            const FVector P = Center + (X * (Side * Puff.U) + Y * Puff.V) * (.28f + .72f * Spread);
+            const float R = Puff.Size * (1 - .34f * Spread);
+            Ink.Disc(P, X * R, Y * R, Mist.CopyWithNewOpacity(.98f * Fade),
+                     Rim.CopyWithNewOpacity(.66f * Fade * (1 - Spread)), Reduced ? 8 : 12);
+        }
+    }
+
+    // Sample from contact time alone. Consume the same draws even after a drop
+    // expires so scrubbing a replay or skipping a frame cannot move its neighbours.
+    for (int32 I = 0; I < (Reduced ? 9 : 18); ++I)
+    {
+        const bool Large = I % 2 == 0;
+        const float Angle = Phase + I * 2.39996f + Stream.FRandRange(-.16f, .16f);
+        const float Reach = Stream.FRandRange(29.f, 83.f);
+        const float Life = Stream.FRandRange(405.f, 545.f) * (Large ? 1.f : .72f);
+        const float Size = Stream.FRandRange(3.1f, 6.3f) * (Large ? 1.f : .52f);
+        const float Age = Ms - (I % 3) * 10;
+        if (Age < 0 || Age >= Life)
+            continue;
+        float S, C;
+        FMath::SinCos(&S, &C, Angle);
+        const float T = Age / Life, Seconds = Age * .001f;
+        const float Distance = 9 + Reach * Age / (Age + 110);
+        const FVector Direction = X * C + Y * (S < 0 ? S * .48f : S);
+        const FVector P = Center + Direction * Distance + Y * (Seconds * (65 - 225 * Seconds));
+        const float Alpha = 1 - FMath::SmoothStep(.64f, 1.f, T);
+        const float R = Size * (1 - .78f * T * T);
+        if (I % 4 == 1)
+        {
+            Spark(P, 2.3f * R * FMath::Sin(PI * T), Alpha);
+            continue;
+        }
+        const auto Edge = (Large ? Rim : Fill).CopyWithNewOpacity(Alpha);
+        if (Large && Age < 135)
+        {
+            const FVector Tail = Direction * (Distance * (1 - FMath::SmoothStep(28.f, 135.f, Age)));
+            const FVector Width = (Y * C - X * S) * (.92f * R);
+            Ink.Quad(P - Tail, P + Width, P, P - Width, Fill.CopyWithNewOpacity(.82f), Edge);
+        }
+        Ink.Disc(P, X * R, Y * R, (Large ? Fill : Pearl).CopyWithNewOpacity(Alpha), Edge, Large ? 11 : 6);
+        if (Large)
+        {
+            const FVector Glint = P + (Y - X) * (.28f * R);
+            const auto Light = Pearl.CopyWithNewOpacity(.92f * Alpha);
+            Ink.Disc(Glint, X * (.35f * R), Y * (.24f * R), Light, Light, 6);
+        }
+    }
+
+    // Cover the roots of the streaks until the drops separate.
+    if (Ms < 135)
+    {
+        const float Flash = 1 - FMath::SmoothStep(20.f, 135.f, Ms);
+        const float R = 18 * Flash;
+        Ink.Disc(Center, X * R, Y * R, Pearl.CopyWithNewOpacity(Flash), Fill.CopyWithNewOpacity(.8f * Flash));
+        Spark(Center, 1.65f * R, Flash);
+    }
 }
 }

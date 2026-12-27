@@ -10,7 +10,17 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreMisc.h"
 #include "Rendering/SlateRenderer.h"
+#include "Containers/Ticker.h"
+#include "Editor.h"
 #include "ZCourtyard.h"
+#include "ZUIAudio.h"
+#endif
+
+#if WITH_EDITOR
+namespace
+{
+FTSTicker::FDelegateHandle GUIAudioWatchHandle;
+} // namespace
 #endif
 
 class FZGameClientModule final : public FDefaultGameModuleImpl
@@ -50,10 +60,27 @@ class FZGameClientModule final : public FDefaultGameModuleImpl
         {
             FlushViewportDraws();
         });
+
+        if (GIsEditor && !IsRunningCommandlet() && !IsRunningGame())
+        {
+            GUIAudioWatchHandle = FTSTicker::GetCoreTicker().AddTicker(
+                FTickerDelegate::CreateLambda([](float)
+                {
+                    if (!GEditor || !GEditor->IsPlaySessionInProgress())
+                        ZGame::ReimportStaleUIAudio(true);
+                    return true;
+                }),
+                1.0f);
+        }
     }
 
     void ShutdownModule() override
     {
+        if (GUIAudioWatchHandle.IsValid())
+        {
+            FTSTicker::GetCoreTicker().RemoveTicker(GUIAudioWatchHandle);
+            GUIAudioWatchHandle.Reset();
+        }
         FWorldDelegates::OnPIEEnded.Remove(PIEEndedHandle);
         if (WindowDestroyHandle.IsValid() && FSlateApplication::IsInitialized())
             FSlateApplication::Get().OnWindowBeingDestroyed().Remove(WindowDestroyHandle);

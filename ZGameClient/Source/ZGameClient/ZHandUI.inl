@@ -55,22 +55,21 @@ void FPaint::HandArrival(const FHandCard& Item, float X, float Y, float Width, f
     }
 }
 
-void FPaint::HandFace(const FHandCard& Item, float X, float Y, float Width, float Height, bool Floating)
+void FPaint::HandFace(const FHandCard& Item, float X, float Y, float Width, float Height, bool Floating, int32 MergeGroup)
 {
     const int32 Side = H.MySide(), Token = Item.Token;
     const auto& Hand = G.Hands[Side];
     const auto* Source = Hand.Find(H.ActiveToken());
-    const bool Selected = H.ActiveToken() == Token;
+    const bool Selected = H.ActiveToken() == Token || (H.Match && H.Match->PortalPick.Cards.Contains(Token));
     const auto* Rule = Source && Source->IsSpecial() ? &G.HandConfig.Specials[Source->Special] : nullptr;
     const bool Target = Rule && Rule->SelectsTroop() && G.CanTargetTroop(*Rule, Item);
     const bool CampTarget = Target && Rule->Effect == ESpecialEffect::Camp;
     constexpr float BadgeHeight = 21;
-    auto DrawBadge = [&](const FString& Label, float PriceSpace = 0, bool Refund = false)
+    auto DrawBadge = [&](const FString& Label, float PriceSpace = 0, L Tint = Green, bool FullWidth = false)
     {
-        const float BadgeW = Refund ? Width - 4 : FMath::Min(Width - 4, Label.Len() > 2 ? 60.f : 36.f);
+        const float BadgeW = FullWidth ? Width - 4 : FMath::Min(Width - 4, Label.Len() > 2 ? 60.f : 36.f);
         const float BadgeX = X + Width - BadgeW - 2;
         const float BadgeY = PriceSpace > 0 && Width < PriceSpace + BadgeW + 8 ? Y + 26 : Y + 2;
-        const L Tint = Refund ? Gold : Green;
         Frame(BadgeX, BadgeY, BadgeW, BadgeHeight, Deep, Tint);
         Text(Label, BadgeX + BadgeW / 2, BadgeY + 10, 14, Tint, BadgeW - 4);
     };
@@ -178,13 +177,14 @@ void FPaint::HandFace(const FHandCard& Item, float X, float Y, float Width, floa
     Art(TEXT("card_hd/icons/coin"), X + 4, PriceY + 3, Coin, Coin);
     Text(FString::FromInt(Cost), X + Coin + 2 + PriceWidth / 2, PriceY + 3 + Coin / 2, Mobile ? 14 : 16,
          Paid ? Gold : Red, PriceWidth);
-    if (!Floating && Item.IsTroop() && !Item.Advanced() && Rule && Rule->Effect == ESpecialEffect::InvertStars)
+    const bool InvertBadge = !Floating && Item.IsTroop() && !Item.Advanced() && Rule && Rule->Effect == ESpecialEffect::InvertStars;
+    if (InvertBadge)
         DrawBadge(FString::Printf(TEXT("%d星"), 4 - Item.Level), Coin + PriceWidth);
     if (Merge || Target)
     {
         const bool Wild = Target && Rule->Effect == ESpecialEffect::Wild;
-        const int32 Sum = Merge ? FHandConfig::MergeSum(Source->Level, Item.Level) :
-            Wild ? FHandConfig::MergeSum(Item.Level, Rule->Params[0]) : Item.Level + 1;
+        const int32 Sum = Merge ? G.HandConfig.MergeSum(Source->Level, Item.Level, G.LegacyMergeOverflow()) :
+            Wild ? G.HandConfig.MergeSum(Item.Level, Rule->Params[0], G.LegacyMergeOverflow()) : Item.Level + 1;
         const int32 Refund = (Merge || Wild) ? G.HandConfig.MergeRefund(Sum) : 0;
         FString Label;
         if (Target && Rule->Effect == ESpecialEffect::Swap)
@@ -201,7 +201,12 @@ void FPaint::HandFace(const FHandCard& Item, float X, float Y, float Width, floa
         else if (Sum >= G.HandConfig.MergeThreshold) Label = TEXT("突破");
         else if (Merge || Wild) Label = FString::Printf(TEXT("合成%d星"), Sum);
         else Label = FString::Printf(TEXT("%d星"), Sum);
-        DrawBadge(Label, Coin + PriceWidth, Refund != 0);
+        DrawBadge(Label, Coin + PriceWidth, Refund != 0 ? Gold : Green, Refund != 0);
+    }
+    else if (!Floating && !InvertBadge && MergeGroup != INDEX_NONE)
+    {
+        const float BadgePriceSpace = (Garrison && Mobile) ? 0.f : Coin + PriceWidth;
+        DrawBadge(TEXT("可合成"), BadgePriceSpace, FHandMergeGroups::Color(MergeGroup));
     }
     if (!Floating && !H.Watching()) Hit(X, Y, Width, Height, A::HandCard, Token);
 }
@@ -353,15 +358,15 @@ constexpr float SpecialRowTop(bool Compact)
 
 FPaint::FSpecialRow FPaint::SpecialRow() const
 {
-    // Keep the five cards centered above the deck. Leave the camera shortcuts accessible.
+    // The same rectangle drives cards, drop targets, tooltips and the gap before the command switches.
     const float Label = Mobile ? 82 : 98;
-    const bool BesidePanel = Mobile && (H.ReportOpen || 110 + SelectedHeight() > 573);
-    const float Right = Mobile ? (BesidePanel ? MobilePanelX - 216 : W - 224) : DesktopCastleX - 8;
-    const float Left = Mobile ? 12 : 640;
+    const float Reserve = G.Commands[H.MySide()].Num() >= CommandColumns ? 348 : 262;
+    const float Right = Mobile ? (CommandsBesidePanel() ? MobilePanelX - Reserve : W - 360) : DesktopCommandX - 10;
+    const float Left = Mobile ? 224 : 500;
     const int32 Count = G.HandConfig.SpecialCapacity;
     const float Step = FMath::Min(Mobile ? 57.f : 66.f, (Right - Left - Label - 4) / Count);
     const float Width = Label + Count * Step + 4;
-    const float X = FMath::Clamp(W * .5f - Width * .5f, Left, FMath::Max(Left, Right - Width));
+    const float X = FMath::Clamp(W * .5f - (Mobile ? 70.f : 110.f) - Width * .5f, Left, FMath::Max(Left, Right - Width));
     return {X, SpecialRowTop(Mobile), Label, Step, SpecialRowHeight(Mobile)};
 }
 
@@ -474,6 +479,7 @@ void FPaint::HandBar(float Y)
         Text(NextMine, MineX + CardW / 2, Top + Height * .45f, Mobile ? 13 : 16, Dim, CardW - 4);
         Text(TEXT("金矿"), MineX + CardW / 2, Top + Height * .9f, Mobile ? 15 : 18, Dim, CardW - 4);
     }
+    const FHandMergeGroups MergeGroups = HandMergeGroups(Hand, Rules, G.Tick);
     FHandSlotRect Slots[HandRules::MaxCards];
     for (int32 I = 0; I < Rules.TotalCapacity(); ++I)
     {
@@ -485,7 +491,7 @@ void FPaint::HandBar(float Y)
                          : FHandSlotRect{RowX + Index * Step, Top, CardW, Height};
         const auto& Slot = Hand.Slots[I];
         if (Slot.Token > 0 && Slot.Revealed(G.Tick))
-            HandFace(Slot, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height);
+            HandFace(Slot, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, false, MergeGroups.GroupBySlot[I]);
         else
         {
             Frame(Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Special ? RGB(0x2c2044) : Deep,
@@ -743,7 +749,7 @@ const TCHAR* SpecialUsage(const FSpecialCard& Card)
            Card.Effect == E::MoveSite ? TEXT("先点可搬迁的己方建筑，再点高亮空地") :
            Card.Effect == E::Mobilize || Card.Effect == E::RefreshBuildings ?
                TEXT("投到战场使用，仅对兵营卡建成的兵营生效") :
-           Card.Effect == E::SummonNeutral ? TEXT("点选或拖到本土或已占领的无建筑地块") :
+           Card.Effect == E::SummonNeutral ? TEXT("点选或拖到己方半场的无建筑地块") :
            Card.Effect == E::Decoy ? TEXT("点击或拖到无人空地上放置木偶") :
            Card.TargetsCell() ? TEXT("点选目标格，或拖到目标格上") :
            Card.Effect == E::Chest ? TEXT("投到战场开箱，再点一张牌领取") :
@@ -808,7 +814,13 @@ void FPaint::HandDetail(float X, float Y, float Width)
             Explain.Detail = FString::Printf(TEXT("同种 %d/%d 座    总计 %d/%d 座    每 %g 秒补 1"),
                 Status.KindCount, Status.KindLimit, Status.TotalCount, Status.TotalLimit,
                 G.HandConfig.TowerQuota.Interval * BattleTime::Step);
-            Usage = G.HandConfig.CapturedTowerKinds.Contains(Kind) ? TEXT("建在本土或占领地的无人空地") : TEXT("建在本土的无人空地");
+            Usage = !G.RTS() && G.HandConfig.CapturedTowerKinds.Contains(Kind) ? TEXT("建在本土或占领地的无人空地") : TEXT("建在本土的无人空地");
+            if (const auto& Stats = G.TowerStats[G.TowerRoot(Kind)]; Stats.Portal())
+            {
+                Explain.Effect = FString::Printf(TEXT("范围 %d格    名额 %d    冷却 %g秒"),
+                    Stats.PortalRadius(), Stats.PortalCapacity(), double(Stats.Trait.Param[2]));
+                Usage = FString::Printf(TEXT("可建在敌方空地，%g秒后可投兵"), double(Stats.Trait.Param[0]));
+            }
         }
         else
         {
@@ -1384,6 +1396,10 @@ void FPaint::HandProbabilities(float Y)
     }
     const int32 Rate = G.HandConfig.OverflowGoldPerStar;
     const FString Refund = Rate ? FString::Printf(TEXT("每溢出 1 星返 %d 金"), Rate) : FString(TEXT("溢出不返金"));
-    Text(FString::Printf(TEXT("同兵种星数相加，0 星作材料加 1 星，满 %d 星突破，%s。"),
-                         G.HandConfig.MergeThreshold, *Refund), X + 333, Top + Height - (Mobile ? 22 : 32), 15, Dim, 640);
+    const FString RuleText = G.LegacyMergeOverflow()
+        ? FString::Printf(TEXT("同兵种星数相加，0 星作材料加 1 星，满 %d 星突破，%s。"),
+                          G.HandConfig.MergeThreshold, *Refund)
+        : FString::Printf(TEXT("同兵种星数相加，0 星加 1 星，满 %d 星突破；%d 星再合副牌每星计溢出，%s。"),
+                          G.HandConfig.MergeThreshold, G.HandConfig.MergeThreshold - 1, *Refund);
+    Text(RuleText, X + 333, Top + Height - (Mobile ? 22 : 32), 15, Dim, 640);
 }

@@ -178,9 +178,11 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
                     if (F.Side == U.Side && F.ReservedBy < 0 && Cards[F.Card].Id == 1004)
                         F.ReservedBy = U.Serial;
             bool Reserved = false;
+            const bool Mass = RevisedSkillAreas() && S.Slot == FAngelSpell::Mass && Distance(U.Cell, Cell) <= S.Range;
+            const FFixed Radius = Mass ? SkillRadius(TEXT("1036")) : FFixed(0);
             if (HasSet(U.Side, Equipment::SoulFerry))
                 for (auto& T : Army)
-                    if (T.Side == U.Side && T.Cell == Cell && T.HP > 0 && T.Gear.CarryingSoul(Tick) &&
+                    if (T.Side == U.Side && (Mass ? InArea(T, Cell, Radius) : T.Cell == Cell) && T.HP > 0 && T.Gear.CarryingSoul(Tick) &&
                         T.Gear.Soul.ReservedBy < 0)
                     {
                         T.Gear.Soul.ReservedBy = U.Serial;
@@ -189,7 +191,7 @@ bool FBattle::TryAngelCast(FSoldier& U, const FAIOrder& Order)
                     }
             if ((!Reserved || S.Slot == FAngelSpell::Mass) && Distance(U.Cell, Cell) <= S.Range)
                 for (auto& F : Fallen)
-                    if (F.Side == U.Side && F.Cell == Cell && F.ReservedBy < 0)
+                    if (F.Side == U.Side && (Mass ? CellInCircle(F.Cell, Cell, Radius) : F.Cell == Cell) && F.ReservedBy < 0)
                     {
                         F.ReservedBy = U.Serial;
                         if (S.Slot == FAngelSpell::Revive) break;
@@ -228,7 +230,7 @@ void FBattle::ReleaseAngelCast(FSoldier& U)
     else if (S->Slot == FAngelSpell::Light)
     {
         HolyFields.RemoveAll([&](const FHaloField& F) { return F.Cell == Cast.Cell; });
-        HolyFields.Add({{U.Serial, U.Side, U.Card, U.Cell, U.Form}, Cast.Cell, Tick, Tick + S->Duration});
+        HolyFields.Add({{U.Serial, U.Side, U.Card, U.Cell, U.Form, AttackKind(U)}, Cast.Cell, Tick, Tick + S->Duration});
     }
     else
         PendingRevives.Add(U.Serial);
@@ -251,7 +253,7 @@ void FBattle::ResolveAngels()
             continue;
         const auto& Rules = Cards[U.Card].Spec(U.Form).Angel;
         const int32 Age = Tick - Cast.Start;
-        if (U.HP <= 0 || (Age == Rules.ReleaseTicks && U.Frost.Frozen(Tick)))
+        if (U.HP <= 0 || (Age == Rules.ReleaseTicks && U.Frost.Disabled(Tick)))
         {
             ReleaseSoulReservations(U.Serial);
             for (auto& F : Fallen)
@@ -284,11 +286,12 @@ void FBattle::ReviveAllies(int32 Serial)
         Soldier.PossessedAt = F.PossessedAt;
         Soldier.HP = MaxHP(Soldier);
         OnRevived(Soldier);
-        if (LegacyEquipment())
-            FUnitGear::Grant(Soldier.Gear.Feather, Passive(F.Side, Equipment::EEffect::FeatherRobe), Tick, Tick + 3 * BattleTime::Hz);
-        else
-            FUnitGear::Grant(Soldier.Gear.Feather, Passive(F.Side, Equipment::EEffect::DawnBell), Tick,
-                             Tick + BattleTime::FromSeconds(Passive(F.Side, Equipment::EEffect::DawnBell, 1)));
+        const bool Granted = LegacyEquipment()
+            ? FUnitGear::Grant(Soldier.Gear.Feather, Passive(F.Side, Equipment::EEffect::FeatherRobe), Tick, Tick + 3 * BattleTime::Hz)
+            : FUnitGear::Grant(Soldier.Gear.Feather, Passive(F.Side, Equipment::EEffect::DawnBell), Tick,
+                               Tick + BattleTime::FromSeconds(Passive(F.Side, Equipment::EEffect::DawnBell, 1)));
+        if (Granted)
+            Soldier.WardEffectAt = Tick;
         if (!Revivals.ContainsByPredicate([&](const FReviveLight& L) { return L.Cell == At && L.Tick == Tick && L.Side == F.Side; }))
             Revivals.Add({At, Tick, F.Side});
         Soldier.RevealHealth(Tick);
@@ -378,8 +381,11 @@ void FBattle::TickHolyFields()
             continue;
         const auto& Owner = Field.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Angel;
-        StrikeSkillBuilding(Owner, FAngelSpell::Light, Field.Cell, Rules.Damage, EDamageKind::NonPhysical, EMageHit::HolyLight);
-        for (int32 I : Tiles[Field.Cell].Occupants)
+        const EDamageKind Resolved = Owner.Kind != EDamageKind::Untyped ? Owner.Kind : Cards[Owner.Card].Spec(Owner.Form).AttackType;
+        const EDamageKind Kind = TypedSkillDamage() ? Resolved : EDamageKind::NonPhysical;
+        const FFixed DefenseScale = TypedSkillDamage() ? DefenseScaleFor(Kind) : FFixed(0);
+        StrikeSkillBuilding(Owner, FAngelSpell::Light, Field.Cell, Rules.Damage, Kind, EMageHit::HolyLight);
+        for (int32 I : SkillTargets(Field.Cell, TEXT("3043")))
         {
             auto& T = Army[I];
             if (T.HP <= 0)
@@ -387,7 +393,7 @@ void FBattle::TickHolyFields()
             if (T.Side == Owner.Side)
                 Heal(T, Rules.Heal + Passive(Owner.Side, Equipment::EEffect::GraceHarp));
             else if (Race(T) == 2)
-                Strike(I, Rules.Damage, 0, nullptr, false, Owner.Cell, false, &Owner, EMageHit::HolyLight);
+                Strike(I, Rules.Damage, DefenseScale, nullptr, false, Owner.Cell, false, &Owner, EMageHit::HolyLight, Kind);
         }
     }
     HolyFields.RemoveAll([&](const FHaloField& F) { return Tick >= F.End; });

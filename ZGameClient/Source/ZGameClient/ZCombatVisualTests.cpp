@@ -5,6 +5,7 @@
 #include "UnrealClient.h"
 #include "ZBattleHUD.h"
 #include "ZSpearSweep.h"
+#include "ZGhostTamerVisual.h"
 #include "ZTable.h"
 
 using namespace ZGame;
@@ -36,33 +37,29 @@ bool FZCombatVisualTest::RunTest(const FString&)
     Volley.Observe(Crit, 370);
     TestTrue(TEXT("Next strike restarts with a stronger kick"), Volley.AgeMs == 0 && Volley.Recoil() == 5);
 
-    FDeathShard S;
-    TestTrue(TEXT("Stagger and expiration"), !S.Sample(17, 0, {76, 76}, false, 84) &&
-             S.Sample(17, 0, {76, 76}, false, 85) && !S.Sample(17, 2, {76, 76}, true, 112) &&
-             !S.Sample(17, 5, {76, 76}, true, 608));
-    for (bool Flip : {false, true})
-        for (const auto Pixels : {FIntPoint(76, 76), FIntPoint(129, 83), FIntPoint(228, 228)})
-        {
-            TBitArray<> Used(false, Pixels.X * Pixels.Y);
-            for (int32 I = 0; I < 6; ++I)
-            {
-                if (!S.Sample(17, I, Pixels, Flip, 205))
-                    return false;
-                const auto& R = S.Crop;
-                for (int32 Y = R.Min.Y; Y < R.Max.Y; ++Y)
-                    for (int32 X = R.Min.X; X < R.Max.X; ++X)
-                    {
-                        const int32 Idx = Y * Pixels.X + X;
-                        if (!Used.IsValidIndex(Idx) || Used[Idx])
-                            return false;
-                        Used[Idx] = true;
-                    }
-                TestTrue(TEXT("Each piece darkens and fades on its own arc"),
-                         S.Opacity == 1 && S.Travel.Y > 0 && S.Sample(17, I, Pixels, Flip, 500) &&
-                         S.Opacity < 1 && S.Brightness < .8f);
-            }
-            TestFalse(TEXT("Six real UV regions cover the full last pose"), Used.Contains(false));
-        }
+    auto Burst = [](int32 Serial, int32 Age, bool Reduced = false, int32 RaceId = 1)
+    {
+        FSurface Ink, Glow;
+        FDeathBurst::ForRace(RaceId).Draw(Ink, Glow, {0, 0, 80}, FVector::ForwardVector, FVector::UpVector,
+                                           Serial, Age, Reduced);
+        return Ink;
+    };
+    constexpr int32 BurstStart = FDeathBurst::StartMs;
+    TestTrue(TEXT("The last pose gives way to particles exactly on the death cue"),
+             Burst(17, BurstStart - 1).P.IsEmpty() && !Burst(17, BurstStart).P.IsEmpty() &&
+             Burst(17, FUnitDeath::DurationMs).P.IsEmpty());
+    const auto Full = Burst(17, BurstStart + 160);
+    const auto Compact = Burst(17, BurstStart + 160, true);
+    TestTrue(TEXT("Reduced effects still show a burst with fewer triangles"),
+             !Compact.Indices.IsEmpty() && Compact.Indices.Num() < Full.Indices.Num());
+    TestTrue(TEXT("Replay seeks reproduce the same burst, simultaneous deaths vary"),
+             Full.P == Burst(17, BurstStart + 160).P && Full.P != Burst(18, BurstStart + 160).P);
+    const auto Late = Burst(17, BurstStart + 380);
+    TestTrue(TEXT("Particles spread above and to both sides of the airborne origin, then thin out"),
+             Full.P.ContainsByPredicate([](FVector P) { return P.X < -20; }) &&
+             Full.P.ContainsByPredicate([](FVector P) { return P.X > 20; }) &&
+             Full.P.ContainsByPredicate([](FVector P) { return P.Z > 100; }) &&
+             !Late.P.IsEmpty() && Late.P.Num() < Full.P.Num());
 
     FBattle G;
     if (!G.Load())
@@ -77,16 +74,31 @@ bool FZCombatVisualTest::RunTest(const FString&)
         const int32 B = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2001; });
         G.Army.Add_GetRef(FSoldier{0, A, Cell, -1, 100}).Serial = 91;
         G.Army.Add_GetRef(FSoldier{1, B, Cell, -1, 1}).Serial = 92;
+        // Start the close-range duel in contact, not at two spread-out GM spawn points.
+        G.Army[0].FeetCell = G.Army[1].FeetCell = Cell;
+        G.Army[0].Feet = G.CenterXY(Cell);
+        G.Army[1].Feet = G.Army[0].Feet + FIntPoint(G.BodyRadius(G.Army[0]) + G.BodyRadius(G.Army[1]), 0);
     };
     Duel(1001);
     G.Programs[0].Add(1001); // Sample the opening sword contact, without a preceding cast.
     G.Step();
     if (G.Impacts.Num() != 1 || G.Deaths.Num() != 1)
         return false;
-    TestTrue(TEXT("Lethal hit removes the victim now, but shatters on the contact frame"),
+    TestTrue(TEXT("Lethal hit removes the victim now, but the death flash waits for contact"),
              !G.Soldier(92) && G.Deaths[0].Unit.Serial == 92 && G.Impacts[0].Source == 91 &&
              G.Impacts[0].DelayMs == 80 && G.Deaths[0].ContactMs == 380);
-    TestTrue(TEXT("Undead shatter without leaving a grave"), G.Fallen.IsEmpty());
+    TestTrue(TEXT("Undead burst without leaving a grave"), G.Fallen.IsEmpty());
+    const int32 Undead = G.Race(G.Deaths[0].Unit);
+    for (bool Reduced : {false, true})
+    {
+        const auto Dark = Burst(17, BurstStart + 160, Reduced, Undead);
+        const auto& Normal = Reduced ? Compact : Full;
+        TestTrue(TEXT("Undead keep the same trajectories with purple droplets and near-black rims"),
+                 Dark.P == Normal.P &&
+                 Dark.Colors.ContainsByPredicate([](FLinearColor C) { return C.B > .5f && C.G < .1f && C.R > .2f; }) &&
+                 Dark.Colors.ContainsByPredicate([](FLinearColor C) { return C.A > .8f && C.R < C.B && C.G < C.B && C.B < .03f; }) &&
+                 Normal.Colors.ContainsByPredicate([](FLinearColor C) { return C.G > .8f && C.R < .2f; }));
+    }
     for (int32 I = 0; I < BattleTime::FromTenths(8); ++I)
         G.Step();
     TestTrue(TEXT("Death expires independently of the damage number"), G.Deaths.IsEmpty() && !G.Impacts.IsEmpty());
@@ -96,9 +108,75 @@ bool FZCombatVisualTest::RunTest(const FString&)
     if (!TestTrue(TEXT("The grave waits for the lethal arrow"), G.Fallen.Num() == 1 && G.Fallen[0].Serial == 92 &&
                   G.Fallen[0].ContactMs == 700 && FGraveVisual::Sample(G.Fallen[0], 699).Opacity == 0))
         return false;
+    if (!TestEqual(TEXT("One infantry casualty"), G.Deaths.Num(), 1))
+        return false;
+    {
+        auto Death = G.Deaths[0];
+        auto Sample = [&](int32 Ms, bool Mirror = false) { return FDeathMotion::Sample(Death, Ms, Mirror); };
+        const auto Early = Sample(450), Contact = Sample(700), Kick = Sample(735), Reverse = Sample(735, true);
+        const auto End = Sample(700 + BurstStart);
+        TestTrue(TEXT("Infantry keeps animating in flight without anticipating the hit"),
+            Early.ActionMs == 150 && Early.Kick.IsZero() && Contact.ActionMs == 400 && Contact.Tilt == 0);
+        TestTrue(TEXT("The lethal pose leans back on either facing without advancing past contact"),
+            Kick.ActionMs == Contact.ActionMs && Kick.Tilt > 0 && Kick.Tilt == -Reverse.Tilt &&
+            Kick.Kick.X < 0 && Kick.Kick.X == -Reverse.Kick.X && Kick.Kick.Y > 0);
+        TestTrue(TEXT("A standing casualty tips and drops before the particles replace it"),
+            Kick.Tilt > .5f && Sample(770).Kick.Y < 0 && End.Tilt > .85f && End.Kick.Y < -10);
+        const FVector2D Chest(0, 51);
+        TestTrue(TEXT("The chest follows the kick, including when a draw skips straight to particles"),
+            Kick.CropOffset(Chest, 51.f, 1.5f).Equals(Chest + Kick.Kick * 1.5f) &&
+            Sample(990).Kick == End.Kick && End.ActionMs == Contact.ActionMs);
+        const auto Left = Kick.CropOffset({-18, 70}, 51.f, 1.5f);
+        const auto Right = Reverse.CropOffset({18, 70}, 51.f, 1.5f);
+        TestTrue(TEXT("Asymmetric weapon crops tilt around the same torso"), Left.Equals({-Right.X, Right.Y}));
+        // An arrow kills on the decision tick but lands 400 ms later. The old 150 ms
+        // timeout used to switch a running victim to idle at a stationary foot.
+        const TArray<FVector> Centers{{0, 0, 0}, {0, 112, 4}};
+        FMarchPose Stride;
+        Stride.From = Stride.Slot = Stride.Destination = 0;
+        Stride.To = 1;
+        Stride.Begin = .2f;
+        Stride.End = .25f;
+        Stride.Cycles = .13f;
+        FVector Foot;
+        float Phase = 0;
+        auto Follow = [&](int32 Ms)
+        {
+            return Stride.FinishStride(Centers, Death.Unit, false, Sample(Ms).ActionMs, Foot, Phase);
+        };
+        TestTrue(TEXT("Delayed death starts at the previous stride boundary"),
+            Follow(300) && Foot.Equals(Stride.Foot(Centers, Death.Unit, 1.f, false)) && Phase == Stride.RunPhase(1));
+        const auto Start = Foot;
+        TestTrue(TEXT("Keep the same speed and gait after 150 ms"),
+            Follow(550) && FMath::IsNearlyEqual(Foot.Y - Start.Y, 28., .001) && Phase == Stride.RunPhase(6));
+        TestTrue(TEXT("A skipped contact and a paused draw end at the same foot"),
+            Follow(790) && FMath::IsNearlyEqual(Foot.Y - Start.Y, 44.8, .001) && Phase == Stride.RunPhase(9));
+        const auto Landed = Foot;
+        TestTrue(TEXT("No slide into the burst"), Follow(700) && Foot.Equals(Landed));
+        Stride.Begin = .9f;
+        Stride.End = .95f;
+        TestTrue(TEXT("Long flights never take the victim past its reserved destination"),
+            !Follow(700) && Foot.Equals(Centers[1] + FMarchPose::StandingOffset(Death.Unit.Side, 0), .001));
+        Stride.Begin = .1f;
+        Stride.End = .05f;
+        TestTrue(TEXT("A retreat stops at the departure slot"),
+            !Follow(700) && Foot.Equals(Centers[0] + FMarchPose::StandingOffset(Death.Unit.Side, 0), .001));
+        Stride = FMarchPose{};
+        Stride.From = Stride.Slot = 0;
+        Stride.Melee.MoveTo({0, 28, 0}, 0, 80, 112);
+        const auto Base = Centers[0] + FMarchPose::StandingOffset(Death.Unit.Side, 0);
+        TestTrue(TEXT("A pending casualty finishes closing on a wall without starting a run cycle"),
+            !Follow(350) && Foot.Y > Base.Y && Foot.Y < Base.Y + 28 &&
+            !Follow(700) && Foot.Equals(Base + FVector(0, 28, 0)));
+        Death.Unit.Frost.Until = Death.RecordedTick + 1;
+        TestTrue(TEXT("Frozen bodies hold their last frame"), Sample(450).ActionMs == INDEX_NONE && !Sample(735).Tilt);
+        Death.Unit.Frost.Until = INDEX_NONE;
+        Death.Absorbed = true;
+        TestTrue(TEXT("Gate absorption keeps its own path"), Sample(450).ActionMs == INDEX_NONE && Sample(735).Kick.IsZero());
+    }
     while (G.Tick * BattleTime::Ms < 1400 && G.Winner == -2)
         G.Step();
-    if (!TestTrue(TEXT("The grave survives fragment cleanup"), G.Deaths.IsEmpty() && G.Fallen.Num() == 1))
+    if (!TestTrue(TEXT("The grave survives particle cleanup"), G.Deaths.IsEmpty() && G.Fallen.Num() == 1))
         return false;
     const auto& Grave = G.Fallen[0];
     TestTrue(TEXT("The marker counts down for 20 battle seconds and fades over the last second"),
@@ -189,7 +267,9 @@ bool FZCombatVisualTest::RunTest(const FString&)
         for (auto& Ready : Angel.Angel.ReadyAt)
             Ready = 100;
         G.Cards[Angel.Card].Crit = Critical ? 1.f : 0.f;
-        auto& Site = G.Tiles[G.Tiles[Angel.Cell].Adjacent[0]];
+        // Stand at a shared side. The first square neighbour is diagonal.
+        auto& Site = G.Tiles[Angel.Cell + 1];
+        Angel.Feet = G.CenterXY(Angel.Cell) + FIntPoint(G.GridScale / 2 - G.BodyRadius(Angel), 0);
         Site.Site = ESite::Mine;
         Site.Side = 1;
         Site.HP = 100;
@@ -229,7 +309,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
         for (auto& Ready : G.Army[0].Monk.ReadyAt)
             Ready = 100;
         G.Army.Pop();
-        auto& Site = G.Tiles[G.Tiles[G.Army[0].Cell].Adjacent[0]];
+        auto& Site = G.Tiles[G.Army[0].Cell + 1];
         Site.Site = ESite::Mine;
         Site.Side = 1;
         Site.HP = 100;
@@ -285,7 +365,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
     TestTrue(TEXT("Self destruction uses only its authored clip"),
              G.TerminalAttacks.Num() == 1 && G.Deaths.Num() == 1 && G.Deaths[0].Unit.Serial == 92 &&
              G.Deaths[0].ContactMs == G.Tick * BattleTime::Ms);
-    TestTrue(TEXT("The bomber leaves a grave without a shatter"),
+    TestTrue(TEXT("The bomber leaves a grave without an extra burst"),
              G.Fallen.Num() == 1 && G.Fallen[0].Serial == 91 && G.Fallen[0].ContactMs == G.Tick * BattleTime::Ms);
     Duel(1001);
     TestTrue(TEXT("Rematch clears death cues"), G.Deaths.IsEmpty() && G.TerminalAttacks.IsEmpty() && G.Fallen.IsEmpty());
@@ -315,7 +395,7 @@ bool FZCombatVisualTest::RunTest(const FString&)
         G.Tiles[U.Cell].Terrain = 103;
     }
     G.Step();
-    TestTrue(TEXT("Mass casualties retain every grave even when the oldest shatter is culled"),
+    TestTrue(TEXT("Mass casualties retain every grave even when the oldest burst is culled"),
              G.Deaths.Num() == FUnitDeath::Limit && G.Fallen.Num() == FUnitDeath::Limit + 1 &&
              G.Fallen[0].Serial == 0 && G.Fallen[0].ContactMs == 1000 && G.Fallen[1].Slot != G.Fallen[0].Slot);
     return true;
@@ -493,10 +573,19 @@ void AZBattleHUD::CheckCombatFX()
         if (N == 17 || N == 55)
         {
             const auto& M = Table->March;
-            const double Advance = M[0].Melee.Goal.Y;
-            const double Duel = 90 + M[2].Melee.Goal.Y - M[1].Melee.Goal.Y;
-            UE_LOG(LogTemp, Display, TEXT("Melee preview frame %d: tower advance %.1f, duel spacing %.1f"), N, Advance, Duel);
-            if (Advance < 57 || Advance > 73 || Duel < 35 || Duel > 58)
+            // Validate the actual planted feet and the blade in the current atlas.
+            // A longer weapon reaches the same wall with a shorter approach.
+            auto FootY = [&](int32 I) { return M[I].Foot(Table->Centers, Game.Army[I], 1.f, false).Y; };
+            const auto& Attacker = Game.Army[0];
+            const auto& Body = Game.Cards[Attacker.Card].Spec(Attacker.Form);
+            const auto Frame = Body.Sample(Attacker, false, 0, Attacker.MotionMs(M[0].Melee.StrikeTick, Body.ImpactMs), Body.ImpactMs);
+            const auto* Blade = Table->BattleFrame(Body.FrameKey(Frame.Track, Frame.Index));
+            const double BladeReach = Blade ? FMath::Min(58., Blade->Offset.Get(Body.Origin(Frame.Track)).X +
+                Blade->Size.X * .5 / Blade->Density) * M[0].Size() * Table->UnitPercent / 100. : 0.;
+            const double WallGap = Table->Centers[Cell - 1].Y + M[0].Melee.Wall.X - FootY(0) - BladeReach;
+            const double Duel = FootY(2) - FootY(1);
+            UE_LOG(LogTemp, Display, TEXT("Melee preview frame %d: blade gap %.1f, duel spacing %.1f"), N, WallGap, Duel);
+            if (!Blade || M[0].Melee.Cell != Cell - 1 || FMath::Abs(WallGap) > 6 || Duel < 35 || Duel > 58)
                 UE_LOG(LogTemp, Error, TEXT("Melee preview missed contact"));
         }
         if ((N == 0 || N == 5 || N == 10 || N == 12 || N == 17 || N == 30 || N == 50 || N == 55) &&
@@ -654,7 +743,7 @@ void AZBattleHUD::CheckCombatFX()
         TestStep = INDEX_NONE;
         return;
     }
-    if (N >= 0 && (!Graves || N == 38 || N == 50 || N >= 71) && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
+    if (N >= 0 && (!Graves || N >= 32) && FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%s-%03d.png"),
             Graves ? TEXT("Graves") :
             Soul ? (PlayScale ? TEXT("SoulBoltHUD") : TEXT("SoulBolt")) :
@@ -662,5 +751,261 @@ void AZBattleHUD::CheckCombatFX()
                 PlayScale ? TEXT("Pierce2HUD") : Pierce ? TEXT("Pierce2") : Arrows ? TEXT("Arrows") : TEXT("Combat"),
             Mobile ? TEXT("Mobile") : TEXT("Desktop"), Frame), true, false);
     ++TestStep;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGhostTamerTest, "ZGame.Landscape.GhostTamer.Attack",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZGhostTamerTest::RunTest(const FString&)
+{
+    FBattle G;
+    if (!TestTrue(TEXT("Battle loads with ghost tamer"), G.Load()))
+        return false;
+    const int32 Idx = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2013; });
+    if (!TestTrue(TEXT("Unit 2013 exists in player cards"), Idx != INDEX_NONE))
+        return false;
+    const auto& Card = G.Cards[Idx];
+    TestEqual(TEXT("Base dir"), Card.Dir, FString(TEXT("ghost_tamer")));
+    TestEqual(TEXT("Advanced dir"), Card.AdvancedSpec.Dir, FString(TEXT("ghost_tamer_v2")));
+    TestEqual(TEXT("Base idle frames"), Card.Frames[0].Num(), 18);
+    TestEqual(TEXT("Base run frames"), Card.Frames[1].Num(), 8);
+    TestEqual(TEXT("Base attack frames"), Card.Frames[2].Num(), 14);
+    TestEqual(TEXT("Base impact ms"), Card.ImpactMs, 180);
+    TestEqual(TEXT("Adv idle frames"), Card.AdvancedSpec.Frames[0].Num(), 18);
+    TestEqual(TEXT("Adv run frames"), Card.AdvancedSpec.Frames[1].Num(), 8);
+    TestEqual(TEXT("Adv attack frames"), Card.AdvancedSpec.Frames[2].Num(), 14);
+    TestEqual(TEXT("Adv impact ms"), Card.AdvancedSpec.ImpactMs, 180);
+    TestEqual(TEXT("Recovery ticks"), Card.RecoveryTicks(EUnitForm::Base), BattleTime::FromTenths(7));
+    TestEqual(TEXT("Adv recovery ticks"), Card.RecoveryTicks(EUnitForm::Advanced), BattleTime::FromTenths(7));
+
+    for (bool Advanced : {false, true})
+    {
+        for (bool Mobile : {false, true})
+        {
+            FSurface Ink, Glow;
+            const FGhostTamerPaint Dagger{Ink, Glow, FVector::ForwardVector, FVector::UpVector, Mobile, Advanced};
+            Dagger.Thrust(FVector::ZeroVector, 120, 180);
+            Dagger.Thrust(FVector::ZeroVector, 180 + FGhostTamerPaint::ThrustDurationMs, 180);
+            TestTrue(TEXT("Basic attack has no windup flash or lingering effects"), Ink.P.IsEmpty() && Glow.P.IsEmpty());
+
+            auto BrightPoint = [](FLinearColor C) { return C.A > .5f && C.G > .5f && C.B > .5f; };
+            Dagger.Thrust(FVector::ZeroVector, 160, 180);
+            TestTrue(TEXT("Red stroke extends before the contact point lights up"),
+                     !Glow.P.IsEmpty() && !Glow.Colors.ContainsByPredicate(BrightPoint));
+            TestTrue(TEXT("The glow is thicker than the stroke before the contact halo appears"),
+                     FBox(Ink.P).GetSize().Z > 4 && FBox(Glow.P).GetSize().Z > 6);
+
+            Ink = {};
+            Glow = {};
+            Dagger.Thrust(FVector::ZeroVector, 180, 180);
+            const FBox Bounds(Ink.P);
+            const FBox LightBounds(Glow.P);
+            const FVector Contact(38.3, 0, Advanced ? 24. : 23.5);
+            TestTrue(TEXT("Crimson stroke with a single contact flare"),
+                     !Ink.Indices.IsEmpty() && !Glow.Indices.IsEmpty() &&
+                     Bounds.GetSize().X > 25 && Bounds.GetSize().X < 40 && LightBounds.GetSize().Z < 28 &&
+                     !Ink.Colors.ContainsByPredicate([](FLinearColor C) { return C.R < .1f || C.G > .05f || C.B > .05f; }));
+            TestTrue(TEXT("The main glint crosses the contact from lower left to upper right"),
+                     Glow.P.ContainsByPredicate([&](FVector P) { return P.X < Contact.X - 8 && P.Z < Contact.Z - 8; }) &&
+                     Glow.P.ContainsByPredicate([&](FVector P) { return P.X > Contact.X + 8 && P.Z > Contact.Z + 8; }));
+            const auto HasContact = [&]()
+            {
+                const int32 Point = Glow.Colors.IndexOfByPredicate(BrightPoint);
+                return Glow.Colors.FilterByPredicate(BrightPoint).Num() == 1 && Glow.P[Point].Equals(Contact, .1);
+            };
+            TestTrue(TEXT("One bright point at the dagger contact"), HasContact());
+            Ink = {};
+            Glow = {};
+            Dagger.Thrust(FVector::ZeroVector, 220, 180);
+            const FBox Through(Ink.P);
+            TestTrue(TEXT("The tip passes through while the bright point stays put"),
+                     Through.Max.X > Bounds.Max.X + 18 && Through.GetSize().X > 50 && HasContact());
+            Ink = {};
+            Glow = {};
+            Dagger.Thrust(FVector::ZeroVector, 290, 180);
+            TestTrue(TEXT("The tail clears forward without the tip retracting through the target"),
+                     FBox(Ink.P).Min.X > Through.Min.X && FBox(Ink.P).Max.X >= Through.Max.X - .1 &&
+                     !Glow.Colors.ContainsByPredicate(BrightPoint));
+        }
+    }
+
+    auto SampleBlinkThrust = [](int32 AgeMs, bool Mobile, bool Advanced)
+    {
+        FSurface Ink, Glow;
+        FGhostTamerPaint{Ink, Glow, FVector::ForwardVector, FVector::UpVector, Mobile, Advanced}
+            .BlinkThrust({0, 0, 80}, AgeMs, 180, 7);
+        return Ink.Indices.Num() + Glow.Indices.Num();
+    };
+    TestEqual(TEXT("Blink thrust silent before windup"), SampleBlinkThrust(FGhostTamerPaint::BlinkWindupStartMs - 1, false, false), 0);
+    TestTrue(TEXT("Blink thrust emits windup geometry"), SampleBlinkThrust(120, false, false) > 0);
+    const int32 BasePeak = SampleBlinkThrust(210, false, false);
+    const int32 AdvPeak = SampleBlinkThrust(210, false, true);
+    const int32 MobilePeak = SampleBlinkThrust(210, true, false);
+    TestTrue(TEXT("Blink thrust emits flash geometry on contact"), BasePeak > 0);
+    TestTrue(TEXT("Advanced blink thrust adds extra detail"), AdvPeak > BasePeak);
+    TestTrue(TEXT("Mobile blink thrust reduces triangles"), MobilePeak > 0 && MobilePeak < BasePeak);
+    TestEqual(TEXT("Blink thrust expires cleanly"), SampleBlinkThrust(180 + FGhostTamerPaint::BlinkThrustDurationMs, false, false), 0);
+
+    auto SampleBurst = [](int32 AgeMs, bool Mobile, bool Advanced)
+    {
+        FSurface Ink, Glow;
+        FGhostTamerPaint{Ink, Glow, FVector::ForwardVector, FVector::UpVector, Mobile, Advanced}
+            .Burst({0, 0, 80}, AgeMs, 11);
+        return Ink;
+    };
+    TestTrue(TEXT("Burst silent before contact"), SampleBurst(-1, false, false).Indices.IsEmpty());
+    const auto BurstBase = SampleBurst(40, false, false);
+    const auto BurstRepeat = SampleBurst(40, false, false);
+    const auto BurstMobile = SampleBurst(40, true, false);
+    TestTrue(TEXT("Burst deterministic crimson+obsidian geometry"),
+             !BurstBase.Indices.IsEmpty() && BurstBase.P == BurstRepeat.P &&
+             BurstBase.Colors.ContainsByPredicate([](FLinearColor C) { return C.R > .5f && C.G < .15f; }) &&
+             BurstBase.Colors.ContainsByPredicate([](FLinearColor C) { return C.R < .05f && C.G < .05f && C.B < .05f; }));
+    TestTrue(TEXT("Mobile burst reduces triangles"),
+             !BurstMobile.Indices.IsEmpty() && BurstMobile.Indices.Num() < BurstBase.Indices.Num());
+    TestTrue(TEXT("Burst expires cleanly"), SampleBurst(FGhostTamerPaint::BurstDurationMs, false, false).Indices.IsEmpty());
+
+    G.Start(G.MapFor(false), 312);
+    G.Tick = BattleTime::FromTenths(3) - 1;
+    const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+    G.Tiles[Cell].Terrain = 0;
+    const int32 Target = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
+    G.Army.Add_GetRef(FSoldier{0, Idx, Cell, -1, 300}).Serial = 101;
+    G.Army.Add_GetRef(FSoldier{1, Target, Cell, -1, 300}).Serial = 102;
+    // Start in contact and isolate the basic strike from the opening blink.
+    G.Army[0].FeetCell = G.Army[1].FeetCell = Cell;
+    G.Army[0].Feet = G.CenterXY(Cell);
+    G.Army[1].Feet = G.Army[0].Feet + FIntPoint(G.BodyRadius(G.Army[0]) + G.BodyRadius(G.Army[1]), 0);
+    G.Programs[0].Add(2013);
+    G.Step();
+    const bool HasImpact = G.Impacts.ContainsByPredicate([&](const FImpact& E)
+    {
+        return E.Source == 101 && E.SourceCard == Idx && E.Melee && E.DelayMs == 180;
+    });
+    TestTrue(TEXT("Duel produces melee impact at 180 ms from unit 2013"), HasImpact);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZGhostTamerCorpseFXTest, "ZGame.Landscape.GhostTamer.CorpseFX",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZGhostTamerCorpseFXTest::RunTest(const FString&)
+{
+    auto SampleAbsorb = [](int32 AgeMs, bool Mobile, bool Advanced)
+    {
+        FSurface Ink, Glow;
+        FGhostTamerPaint{Ink, Glow, FVector::ForwardVector, FVector::UpVector, Mobile, Advanced}
+            .AbsorbSoul({0, 0, 40}, {50, 0, 60}, AgeMs, 4);
+        return Ink.Indices.Num() + Glow.Indices.Num();
+    };
+    TestEqual(TEXT("AbsorbSoul silent before start"), SampleAbsorb(-1, false, false), 0);
+    TestTrue(TEXT("AbsorbSoul emits rupture phase"), SampleAbsorb(80, false, false) > 0);
+    const int32 FlightDesktop = SampleAbsorb(300, false, false);
+    const int32 FlightMobile = SampleAbsorb(300, true, false);
+    TestTrue(TEXT("AbsorbSoul emits flight ribbon"), FlightDesktop > 0);
+    TestTrue(TEXT("AbsorbSoul reduces mobile flight triangles"), FlightMobile > 0 && FlightMobile < FlightDesktop);
+    TestTrue(TEXT("AbsorbSoul emits arrival pulse"), SampleAbsorb(520, false, true) > 0);
+    TestEqual(TEXT("AbsorbSoul expires cleanly"), SampleAbsorb(FGhostTamerPaint::AbsorbDurationMs, false, false), 0);
+
+    auto SampleAura = [](int32 Souls, bool Mobile, bool Advanced, bool Empowered = false, const int32* RankCounts = nullptr)
+    {
+        FSurface Ink, Glow;
+        FGhostTamerPaint{Ink, Glow, FVector::ForwardVector, FVector::UpVector, Mobile, Advanced}
+            .SoulAura({0, 0, 40}, {0, 0, 64}, Souls, 1200, 7, Empowered, RankCounts);
+        return TPair<FSurface, FSurface>(MoveTemp(Ink), MoveTemp(Glow));
+    };
+    TestEqual(TEXT("SoulAura empty with zero souls"), SampleAura(0, false, false).Key.Indices.Num() + SampleAura(0, false, false).Value.Indices.Num(), 0);
+    const auto One = SampleAura(1, false, false);
+    const auto Four = SampleAura(4, false, false);
+    const auto FourAdv = SampleAura(4, false, true);
+    const auto FourMob = SampleAura(4, true, false);
+    const int32 OneN = One.Key.Indices.Num() + One.Value.Indices.Num();
+    const int32 FourN = Four.Key.Indices.Num() + Four.Value.Indices.Num();
+    const int32 FourAdvN = FourAdv.Key.Indices.Num() + FourAdv.Value.Indices.Num();
+    const int32 FourMobN = FourMob.Key.Indices.Num() + FourMob.Value.Indices.Num();
+    TestTrue(TEXT("SoulAura grows with held souls"), OneN > 0 && FourN > OneN);
+    TestTrue(TEXT("SoulAura mobile reduces triangles"), FourMobN > 0 && FourMobN < FourN);
+    TestTrue(TEXT("SoulAura advanced emits geometry"), FourAdvN > 0);
+
+    // 4-star enlarged flames & rank colors + multi-color ground halo
+    const int32 AllFourRanks[6] = {0, 1, 1, 1, 1, 0};
+    const auto UnempoweredAll = SampleAura(4, false, false, false, AllFourRanks);
+    const auto EmpoweredAll = SampleAura(4, false, false, true, AllFourRanks);
+    const auto EmpoweredMob = SampleAura(4, true, false, true, AllFourRanks);
+    auto SpanXZ = [](const FSurface& S) -> FVector2D
+    {
+        double MinX = 1e9, MaxX = -1e9, MinZ = 1e9, MaxZ = -1e9;
+        for (const FVector& P : S.P)
+        {
+            MinX = FMath::Min(MinX, P.X);
+            MaxX = FMath::Max(MaxX, P.X);
+            MinZ = FMath::Min(MinZ, P.Z);
+            MaxZ = FMath::Max(MaxZ, P.Z);
+        }
+        return FVector2D(MaxX - MinX, MaxZ - MinZ);
+    };
+    const FVector2D SmallSpan = SpanXZ(UnempoweredAll.Key);
+    const FVector2D LargeSpan = SpanXZ(EmpoweredAll.Key);
+    TestTrue(TEXT("4-star SoulAura visibly enlarges horizontal and vertical extent"),
+             LargeSpan.X > SmallSpan.X && LargeSpan.Y > SmallSpan.Y);
+
+    auto HasColor = [](const TPair<FSurface, FSurface>& Pair, auto Pred)
+    {
+        return Pair.Key.Colors.ContainsByPredicate(Pred) || Pair.Value.Colors.ContainsByPredicate(Pred);
+    };
+    auto IsGreen = [](FLinearColor C) { return C.G > .5f && C.R < .3f && C.B < .3f; };
+    auto IsBlue = [](FLinearColor C) { return C.B > .7f && C.R < .25f; };
+    auto IsPurple = [](FLinearColor C) { return C.R > .3f && C.B > .7f && C.G < .25f; };
+    auto IsGold = [](FLinearColor C) { return C.R > .75f && C.G > .35f && C.B < .2f; };
+    TestTrue(TEXT("4-star SoulAura emits Green/Blue/Purple/Gold rank colors"),
+             HasColor(EmpoweredAll, IsGreen) && HasColor(EmpoweredAll, IsBlue) &&
+             HasColor(EmpoweredAll, IsPurple) && HasColor(EmpoweredAll, IsGold));
+
+    const int32 ThreeRanks[6] = {0, 1, 0, 1, 1, 0};
+    const auto HaloLowStar = SampleAura(3, false, false, false, ThreeRanks);
+    TestTrue(TEXT("Below 4 stars SoulAura stays crimson without rank colors"),
+             !HasColor(HaloLowStar, IsGreen) && !HasColor(HaloLowStar, IsBlue) &&
+             !HasColor(HaloLowStar, IsPurple) && !HasColor(HaloLowStar, IsGold) &&
+             HasColor(HaloLowStar, [](FLinearColor C) { return C.R > .5f && C.G < .15f; }));
+    const int32 EmpDeskN = EmpoweredAll.Key.Indices.Num() + EmpoweredAll.Value.Indices.Num();
+    const int32 EmpMobN = EmpoweredMob.Key.Indices.Num() + EmpoweredMob.Value.Indices.Num();
+    TestTrue(TEXT("4-star SoulAura mobile reduces triangles"), EmpMobN > 0 && EmpMobN < EmpDeskN);
+    TestTrue(TEXT("GhostWisp feathers outer edges to zero alpha"),
+             EmpoweredAll.Key.Colors.ContainsByPredicate([](FLinearColor C) { return C.A <= .05f; }));
+    TestTrue(TEXT("GhostWisp includes sinister dark hollow core vertices"),
+             EmpoweredAll.Key.Colors.ContainsByPredicate([](FLinearColor C)
+             { return C.R < .05f && C.G < .05f && C.B < .05f && C.A > .2f; }));
+
+    // Live FBattle::AbsorbGhostCorpses tracks RankCounts by absorbed card rank.
+    FBattle G;
+    if (!TestTrue(TEXT("Battle loads for rank tracking"), G.Load()))
+        return false;
+    const int32 TamerIdx = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2013; });
+    const int32 Rank1Idx = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Rank == 1 && C.LeavesCorpse; });
+    const int32 HighRankIdx = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Rank >= 3 && C.Rank <= 5 && C.LeavesCorpse; });
+    if (TestTrue(TEXT("Fixture cards exist for rank tracking"),
+                 TamerIdx != INDEX_NONE && Rank1Idx != INDEX_NONE && HighRankIdx != INDEX_NONE))
+    {
+        G.Start(G.MapFor(false), 2013);
+        G.Tick = 0;
+        G.RedAuto = G.Auto = false;
+        const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+        G.Tiles[Cell].Terrain = 0;
+        TestTrue(TEXT("Spawn GhostTamer"), G.GMSpawn(0, Cell, TamerIdx, false).IsEmpty());
+        for (int32 CardIdx : {Rank1Idx, HighRankIdx})
+        {
+            FFallenUnit F;
+            F.Side = 1;
+            F.Card = CardIdx;
+            F.Cell = Cell;
+            F.Home = INDEX_NONE;
+            F.Serial = 9500 + G.Fallen.Num();
+            G.Fallen.Add(F);
+        }
+        G.Step();
+        const auto& GT = G.Army[0].GhostTamer;
+        TestEqual(TEXT("Live absorb counts souls"), GT.Souls, 2);
+        TestEqual(TEXT("Live absorb tracks rank 1"), GT.RankCounts[1], 1);
+        TestEqual(TEXT("Live absorb tracks high rank"), GT.RankCounts[G.Cards[HighRankIdx].Rank], 1);
+    }
+    return true;
 }
 #endif

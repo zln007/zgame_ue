@@ -87,57 +87,88 @@ FUnitFrame FUnitSpec::Sample(const FSoldier& U, bool Moving, float Phase, int32 
     return {Track, Index, Skill ? Skill->Finish || Id == 2004 : Track >= 2};
 }
 
-bool FBodyMotion::Load(const FString& UnitDir, const FString& Skin)
+bool FBattleFrames::Load(const FString& Unit)
 {
-    const FString Root = FPaths::ProjectContentDir() / TEXT("B");
-    const FString Dir = FString(TEXT("battleunits")) / UnitDir / Skin;
-    FString Json;
-    FRow Info;
-    if (!FFileHelper::LoadFileToString(Json, *(Root / Dir / TEXT("animation.json"))) ||
-        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Info) ||
-        Info->GetIntegerField(TEXT("version")) != 1 || Info->GetStringField(TEXT("unit")) != UnitDir)
+    Dir = Folder(Unit);
+    FString Json, Name;
+    FRow Set;
+    int32 Size = 0;
+    const FRow* Tracks = nullptr;
+    const TArray<TSharedPtr<FJsonValue>>* Pivot = nullptr;
+    if (!FFileHelper::LoadFileToString(Json, *(FPaths::ProjectContentDir() / TEXT("B") / Dir / TEXT("animation.json"))) ||
+        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Set) || !Set ||
+        !Set->TryGetStringField(TEXT("unit"), Name) || Name != Unit ||
+        !Set->TryGetNumberField(TEXT("size"), Size) || Size != 137 ||
+        !Set->TryGetNumberField(TEXT("density"), Density) || !(Density > 0 && Density <= 4) ||
+        !Set->TryGetNumberField(TEXT("effectScale"), EffectScale) || !(EffectScale > 0) ||
+        !Set->TryGetObjectField(TEXT("actions"), Tracks) || !*Tracks ||
+        !Set->TryGetArrayField(TEXT("pivot"), Pivot) || Pivot->Num() != 2)
         return false;
-    const auto& Actions = Info->GetObjectField(TEXT("actions"));
-    const int32 Size = Info->GetIntegerField(TEXT("size"));
-    const TCHAR* Names[] = {TEXT("idle"), TEXT("run"), TEXT("attack")};
-    for (int32 K = 0; K < 3; ++K)
+    Actions = *Tracks;
+    Foot = FVector2D((*Pivot)[0]->AsNumber(), (*Pivot)[1]->AsNumber());
+    return true;
+}
+
+bool FBattleFrames::Read(const FString& Action, TArray<FMotionFrame>& Poses, TArray<int32>& Ends, int32* Impact) const
+{
+    const FRow* Clip = nullptr;
+    const TArray<TSharedPtr<FJsonValue>> *Boxes = nullptr, *Times = nullptr, *Origin = nullptr;
+    if (!Actions || !Actions->TryGetObjectField(Action, Clip) || !*Clip ||
+        !(*Clip)->TryGetArrayField(TEXT("frameCropBoxes"), Boxes) ||
+        !(*Clip)->TryGetArrayField(TEXT("durationMs"), Times) || Times->IsEmpty() || Times->Num() != Boxes->Num())
+        return false;
+
+    // A charge trail can shift the registration window without moving the feet.
+    FVector2D Pivot = Foot;
+    if ((*Clip)->TryGetArrayField(TEXT("canvasOrigin"), Origin))
     {
-        const FRow* Clip = nullptr;
-        if (!Actions || !Actions->TryGetObjectField(Names[K], Clip))
+        if (Origin->Num() != 2)
             return false;
-        const auto& Frames = (*Clip)->GetArrayField(TEXT("frames"));
-        const auto& Durations = (*Clip)->GetArrayField(TEXT("durationMs"));
-        const float Density = (*Clip)->GetNumberField(TEXT("density"));
-        if (Frames.IsEmpty() || Frames.Num() != Durations.Num() || Density <= 0 ||
-            (*Clip)->GetBoolField(TEXT("loop")) != (K != 2))
+        Pivot -= FVector2D((*Origin)[0]->AsNumber(), (*Origin)[1]->AsNumber());
+    }
+    float Scale = Density;
+    if ((*Clip)->HasField(TEXT("density")) && !(*Clip)->TryGetNumberField(TEXT("density"), Scale))
+        return false;
+    if (!(Scale > 0 && Scale <= 4))
+        return false;
+    const int32 Size = FMath::RoundToInt(137.f * Scale);
+    const FString Path = Dir / Action;
+    const FString Root = FPaths::ProjectContentDir() / TEXT("B");
+    Poses.Reset(Times->Num());
+    Ends.Reset(Times->Num());
+    int32 End = 0;
+    for (int32 I = 0; I < Times->Num(); ++I)
+    {
+        const TArray<TSharedPtr<FJsonValue>>* Box = nullptr;
+        const int32 Duration = (*Times)[I]->AsNumber();
+        if (Duration <= 0 || !(*Boxes)[I]->TryGetArray(Box) || Box->Num() != 4)
             return false;
-        int32 End = 0;
-        for (int32 I = 0; I < Frames.Num(); ++I)
-        {
-            const auto& Frame = Frames[I]->AsObject();
-            const auto& Bounds = Frame->GetArrayField(TEXT("box"));
-            const auto& Pivot = Frame->GetArrayField(TEXT("pivot"));
-            const int32 Duration = Durations[I]->AsNumber();
-            if (Bounds.Num() != 4 || Pivot.Num() != 2 || Duration <= 0)
-                return false;
-            const FIntRect Box(Bounds[0]->AsNumber(), Bounds[1]->AsNumber(), Bounds[2]->AsNumber(), Bounds[3]->AsNumber());
-            const FString Key = Dir / Names[K] / FString::FromInt(I + 1);
-            if (Box.Min.X < 0 || Box.Min.Y < 0 || Box.Max.X > Size || Box.Max.Y > Size ||
-                Box.Width() <= 0 || Box.Height() <= 0 || !FPaths::FileExists(Root / (Key + TEXT(".png"))))
-                return false;
-            Poses[K].Add({Key, Box, {Pivot[0]->AsNumber(), Pivot[1]->AsNumber()}, Density});
-            End += Duration;
-            Ends[K].Add(End);
-        }
-        if (K == 2)
-        {
-            const int32 Hit = (*Clip)->GetIntegerField(TEXT("hitFrame")) - 1;
-            ImpactMs = (*Clip)->GetIntegerField(TEXT("hitTimeMs"));
-            if (!Frames.IsValidIndex(Hit) || ImpactMs != (Hit ? Ends[K][Hit - 1] : 0))
-                return false;
-        }
+        const FIntRect Bounds((*Box)[0]->AsNumber(), (*Box)[1]->AsNumber(), (*Box)[2]->AsNumber(), (*Box)[3]->AsNumber());
+        const FString File = Path / FString::FromInt(I + 1);
+        if (Bounds.Min.X < 0 || Bounds.Min.Y < 0 || Bounds.Max.X > Size || Bounds.Max.Y > Size ||
+            Bounds.Width() <= 0 || Bounds.Height() <= 0 || !FPaths::FileExists(Root / (File + TEXT(".png"))))
+            return false;
+        // The PNG is already cropped. Translate the common pivot into local pixel coordinates.
+        Poses.Add({File, FIntRect(0, 0, Bounds.Width(), Bounds.Height()),
+                   Pivot * Scale - FVector2D(Bounds.Min), Scale, EffectScale});
+        End += Duration;
+        Ends.Add(End);
+    }
+    if (Impact)
+    {
+        int32 Hit = 0;
+        if (!(*Clip)->TryGetNumberField(TEXT("hitFrame"), Hit) || !Ends.IsValidIndex(Hit - 1) ||
+            !(*Clip)->TryGetNumberField(TEXT("hitTimeMs"), *Impact) || *Impact != (Hit > 1 ? Ends[Hit - 2] : 0))
+            return false;
     }
     return true;
+}
+
+bool FBodyMotion::Load(const FString& UnitDir, const FString& Skin)
+{
+    FBattleFrames Set;
+    return Set.Load(UnitDir / Skin) && Set.Read(TEXT("idle"), Poses[0], Ends[0]) &&
+           Set.Read(TEXT("run"), Poses[1], Ends[1]) && Set.Read(TEXT("attack"), Poses[2], Ends[2], &ImpactMs);
 }
 
 bool FBodyMotion::Attacking(int32 AgeMs) const

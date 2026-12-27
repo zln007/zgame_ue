@@ -38,6 +38,14 @@ bool FZHumanPassivesTest::RunTest(const FString&)
                           float(Spec.Crit + Level->GetNumberField(TEXT("critBonus"))), .001f);
                 TestFixedEqual(*this, TEXT("Attack reach includes range skill"), Spec.AttackRange(Stars),
                           float(Spec.Range + Level->GetNumberField(TEXT("rangeBonus"))), .001f);
+                TestFixedEqual(*this, TEXT("Cavalry mitigation matches export"), Spec.Multipliers(Stars).CavalryTaken,
+                          float(Level->GetNumberField(TEXT("cavalryTaken"))), .001f);
+                if (Id == 1002)
+                {
+                    TestFixedEqual(*this, TEXT("Pikeman no longer has 1001 HP boost"), Spec.MaxHP(Stars), Spec.HP, .001f);
+                    TestFixedEqual(*this, TEXT("3073 unlocks at three stars"), Spec.Multipliers(Stars).CavalryTaken,
+                                   Stars >= 3 ? FFixed::Percent(60) : FFixed(1), .001f);
+                }
             }
         }
     }
@@ -62,6 +70,81 @@ bool FZHumanPassivesTest::RunTest(const FString&)
         const FFixed Taken = G.Cards[Target].AdvancedSpec.Multipliers(4).PhysicalTaken;
         G.Step();
         TestFixedEqual(*this, TEXT("Physical mitigation applies after armor"), Before - G.Army[1].HP, FMath::Max(FFixed(1), Raw * Taken), .001f);
+    }
+
+    // 3073 reduces all damage from cavalry (job 3: 1006, 2007) at 3*+ and stacks multiplicatively with 1030.
+    // 1030 (advanced pikeman only) blocks both cavalry charge and 1054 even via EffectiveAttack directly.
+    const int32 Pike = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1002; });
+    const int32 Rider = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1006; });
+    const int32 Knight = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2007; });
+    if (Pike < 0 || Rider < 0 || Knight < 0) return false;
+    G.Cards[Rider].Stars = 4;
+    G.Cards[Rider].Crit = G.Cards[Rider].AdvancedSpec.Crit = 0;
+    G.Cards[Knight].Crit = G.Cards[Knight].AdvancedSpec.Crit = 0;
+    const int32 Cell = G.Rows / 2 * G.Cols + G.Cols / 2;
+    auto SetupDuel = [&](int32 AttackerCard, int32 PikeStars, bool AdvancedPike)
+    {
+        G.Start(G.MapFor(false), 312);
+        G.Tick = 0;
+        G.Auto = G.RedAuto = false;
+        G.Programs[0].Add(G.Cards[AttackerCard].Id, FAIProgram{});
+        G.Programs[1].Add(1002, FAIProgram{});
+        for (auto& Tile : G.Tiles) Tile.Terrain = 0;
+        G.Tiles[G.Castle[0]].Cooldown = G.Tiles[G.Castle[1]].Cooldown = 100;
+        G.Cards[Pike].Stars = PikeStars;
+        if (!G.GMSpawn(0, Cell, AttackerCard, false).IsEmpty() || !G.GMSpawn(1, Cell, Pike, AdvancedPike).IsEmpty())
+            return false;
+        G.Army[1].HandStars = PikeStars;
+        G.Army[1].Cooldown = 30;
+        return true;
+    };
+    for (int32 AttackerCard : {Rider, Knight})
+    {
+        for (int32 PikeStars : {2, 3})
+            for (bool AdvancedPike : {false, true})
+            {
+                if (!SetupDuel(AttackerCard, PikeStars, AdvancedPike)) return false;
+                const auto& Spec = G.Cards[Pike].Spec(AdvancedPike ? EUnitForm::Advanced : EUnitForm::Base);
+                const auto Mul = Spec.Multipliers(PikeStars);
+                const FFixed ExpectedAttack = G.EffectiveAttack(G.Army[0], false, &G.Army[1]);
+                if (AttackerCard == Rider)
+                {
+                    const FFixed BasePower = G.Cards[Rider].AttackPower(4);
+                    TestFixedEqual(*this, TEXT("EffectiveAttack blocks 1054 and charge only against 1030"),
+                                   ExpectedAttack, BasePower * (AdvancedPike ? FFixed(1) : G.Cards[Rider].Cavalry.InfantryStrikeMul), .001f);
+                    TestFixedEqual(*this, TEXT("EffectiveAttack blocks charge bonus only against 1030"),
+                                   G.EffectiveAttack(G.Army[0], true, &G.Army[1]),
+                                   BasePower * (AdvancedPike ? FFixed(1) : G.Cards[Rider].Cavalry.ChargeAttackMul * G.Cards[Rider].Cavalry.InfantryStrikeMul), .001f);
+                }
+                const FFixed Before = G.Army[1].HP;
+                const FFixed AfterArmor = ExpectedAttack - G.Armor(G.Army[1]);
+                const FFixed Expected = FMath::Max(FFixed(1), AfterArmor * Mul.PhysicalTaken * Mul.CavalryTaken);
+                G.Step();
+                TestFixedEqual(*this, TEXT("3073 stacks multiplicatively with 1030 against job-3 attackers"),
+                               Before - G.Army[1].HP, Expected, .001f);
+            }
+    }
+    // Non-cavalry attacker (1001, job 1) must not trigger 3073.
+    if (!SetupDuel(Guard, 3, false)) return false;
+    {
+        const FFixed Before = G.Army[1].HP;
+        const FFixed Expected = FMath::Max(FFixed(1), G.EffectiveAttack(G.Army[0], false, &G.Army[1]) - G.Armor(G.Army[1]));
+        G.Step();
+        TestFixedEqual(*this, TEXT("3073 does not reduce damage from non-cavalry"), Before - G.Army[1].HP, Expected, .001f);
+    }
+    // Damage floor of 1 holds when 3073 reduces damage below 1.
+    const FFixed SavedDef = G.Cards[Pike].Defense;
+    G.Cards[Pike].Defense = 100;
+    if (!SetupDuel(Rider, 3, false))
+    {
+        G.Cards[Pike].Defense = SavedDef;
+        return false;
+    }
+    {
+        const FFixed Before = G.Army[1].HP;
+        G.Step();
+        G.Cards[Pike].Defense = SavedDef;
+        TestFixedEqual(*this, TEXT("Damage floor holds with 3073"), Before - G.Army[1].HP, FFixed(1), .001f);
     }
     return true;
 }
@@ -228,25 +311,32 @@ bool FZCavalryTest::RunTest(const FString&)
         G.Army[0].ChargeTicks = Ticks;
         G.Step();
         const FFixed Armor = G.Cards[Pike].Armor(4);
-        TestTrue(TEXT("Warrior bonus and charge stack once, with the finisher's contact time"),
+        const FFixed PikeTaken = G.Cards[Pike].Multipliers(4).CavalryTaken;
+        TestTrue(TEXT("Warrior bonus and charge stack once, reduced by 3073, with the finisher's contact time"),
                  G.Army[0].ChargeTicks == INDEX_NONE && G.Army[0].ChargeFinish &&
-                 Near(1000 - G.Army[1].HP, Power * Damage * 1.3f - Armor) &&
+                 Near(1000 - G.Army[1].HP, (Power * Damage * 1.3f - Armor) * PikeTaken) &&
                  G.Impacts.Num() == 1 && G.Impacts[0].DelayMs == 190);
         const FFixed HP = G.Army[1].HP;
         for (int32 I = 0; I < BattleTime::FromTenths(15) && G.Army[1].HP == HP; ++I)
             G.Step();
-        TestTrue(TEXT("Follow-up is an ordinary strike, keeping the job bonus"),
-                 Near(HP - G.Army[1].HP, Power * 1.3f - Armor) && !G.Impacts.IsEmpty() && G.Impacts.Last().DelayMs == C.ImpactMs);
+        TestTrue(TEXT("Follow-up is an ordinary strike, keeping the job bonus and 3073"),
+                 Near(HP - G.Army[1].HP, (Power * 1.3f - Armor) * PikeTaken) && !G.Impacts.IsEmpty() && G.Impacts.Last().DelayMs == C.ImpactMs);
 
         Reset(4);
         if (!Duel(Royal, Pike, true))
             return false;
         G.Army[0].ChargeTicks = Ticks;
         G.Step();
-        TestTrue(TEXT("1030 spends the charge without a finisher or either bonus"),
+        const auto AdvMul = G.Cards[Pike].AdvancedSpec.Multipliers(4);
+        const FFixed AdvExpected = (Power - G.Cards[Pike].AdvancedSpec.Armor(4)) * AdvMul.PhysicalTaken * AdvMul.CavalryTaken;
+        TestTrue(TEXT("1030 spends the charge without a finisher or either bonus, stacking with 3073"),
                  G.Army[0].ChargeTicks == INDEX_NONE && !G.Army[0].ChargeFinish &&
-                 Near(1000 - G.Army[1].HP, (Power - G.Cards[Pike].AdvancedSpec.Armor(4)) *
-                      G.Cards[Pike].AdvancedSpec.Multipliers(4).PhysicalTaken));
+                 Near(1000 - G.Army[1].HP, AdvExpected));
+        const FFixed AdvHP = G.Army[1].HP;
+        for (int32 I = 0; I < BattleTime::FromTenths(15) && G.Army[1].HP == AdvHP; ++I)
+            G.Step();
+        TestTrue(TEXT("1030 also blocks 1054 on ordinary follow-up attacks, stacking with 3073"),
+                 Near(AdvHP - G.Army[1].HP, AdvExpected) && !G.Impacts.IsEmpty() && G.Impacts.Last().DelayMs == C.ImpactMs);
 
         Reset(4);
         if (!G.GMBuild(1, Cell + 1, ESite::Mine).IsEmpty() || !G.GMSpawn(0, Cell, Rider, Royal).IsEmpty())

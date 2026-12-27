@@ -85,6 +85,9 @@ void AZBattleHUD::CheckMageFX()
             return;
         }
         Speed = 0;
+        // Keep other spells out of the impact close-up once the first volley is in flight.
+        if (Advanced && !Pull && !Orb)
+            Game.Army[0].BlizzardReady = Game.Army[0].Fireball.ReadyAt = 10 * BattleTime::Hz;
         Table->March.Reset();
         Table->Scenic = !FParse::Param(FCommandLine::Get(), TEXT("ZMageHUD"));
         Table->Zoom = Table->Scenic ? (Orb ? 2.45f : 1.95f) : 1.f;
@@ -127,9 +130,9 @@ bool FZSkillBuildingTest::RunTest(const FString&)
     TestTrue(TEXT("1056 is enabled only after promotion, other attack spells are unmarked"),
         Body.CanDamageBuildings(FMageRules::Meteor) && !G.Cards[Mage].CanDamageBuildings(FMageRules::Meteor) &&
         !Body.CanDamageBuildings(FFireballRules::Slot) && !Body.CanDamageBuildings(Body.Blizzard.Slot));
-    auto Start = [&]()
+    auto Start = [&](EReplayRules Version = EReplayRules::Current)
     {
-        G.Start(G.MapFor(false), 312);
+        G.Start(G.MapFor(false), 312, false, Version);
         G.Tick = 0;
         G.Auto = G.RedAuto = false;
         G.Programs[0].Reset();
@@ -167,6 +170,44 @@ bool FZSkillBuildingTest::RunTest(const FString&)
             G.Reports[0][Mage].Damage == Lost && G.Impacts.ContainsByPredicate([&](const FImpact& E)
             { return E.Source == Serial && E.To == Target && E.Amount == Lost && E.MageHit == EMageHit::Meteor; }));
     }
+    // A closer mine must not pull the guaranteed hit away from a soldier or tower.
+    for (const int32 Selector : {0, 9, 17, FAIRef::NearestEnemyMine})
+    {
+        const int32 Origin = Start(), Mine = Origin + 1, Target = Origin + 3;
+        if (!G.GMBuild(1, Mine, ESite::Mine).IsEmpty() || !G.GMSpawn(0, Origin, Mage, true).IsEmpty() ||
+            !(Selector == 9 ? G.GMSpawn(1, Target, Guard, false) : G.GMBuild(1, Target, ESite::Tower)).IsEmpty())
+            return false;
+        G.Programs[0].Add(1007).Rules.Add({1, {2}, {}, {{28, 6, 2}}, {Selector}, {{1, 6}}});
+        G.Step();
+        TestTrue(TEXT("Count both targets, prefer combatants, respect an explicit mine order"),
+            G.Army[0].Mage.Slot == FMageRules::Meteor &&
+            G.Army[0].Mage.Cell == (Selector == FAIRef::NearestEnemyMine ? Mine : Target));
+    }
+    for (const auto Version : {EReplayRules::Current, EReplayRules::Hand137Building74})
+    {
+        const int32 Center = Start(Version), Troops = Center + 1, Tower = Center - 1;
+        if (!G.GMBuild(1, Center, ESite::Mine).IsEmpty() || !G.GMBuild(1, Tower, ESite::Tower).IsEmpty() ||
+            !G.GMBuild(1, Center + G.Cols, ESite::Camp, Guard).IsEmpty() ||
+            !G.GMSpawn(1, Troops, Guard, false).IsEmpty() || !G.GMSpawn(1, Troops, Guard, false).IsEmpty())
+            return false;
+        const FMageSource Caster{42, 0, Mage, Center - 2, EUnitForm::Advanced};
+        // Sample the same board before any impacts can change the candidate cells.
+        for (int32 I = 0; I < 16; ++I)
+            G.Volleys.Add({Caster, Center, 1, Rules.Guaranteed});
+        G.Step();
+        if (!TestEqual(TEXT("One shot per volley"), G.Meteors.Num(), 16)) return false;
+        if (Version == EReplayRules::Current)
+        {
+            FRandomStream Expected(312 ^ 1056);
+            for (const auto& Shot : G.Meteors)
+                TestEqual(TEXT("One chance per occupied cell, no mine or camp"),
+                    Shot.Cell, BattleRandom::Index(Expected, 2) ? Tower : Troops);
+        }
+        else
+            TestTrue(TEXT("Older recordings still sample mines and camps alongside troops"),
+                G.Meteors.ContainsByPredicate([&](const FMeteorShot& M)
+                { return M.Cell == Center || M.Cell == Center + G.Cols; }));
+    }
     const int32 Cell = Start();
     const int32 Castle = G.Castle[1], Friendly = Cell - 1, Enemy = Cell + 1;
     if (!G.GMBuild(0, Friendly, ESite::Mine).IsEmpty() || !G.GMBuild(1, Enemy, ESite::Mine).IsEmpty())
@@ -179,21 +220,22 @@ bool FZSkillBuildingTest::RunTest(const FString&)
     G.Fireballs.Add({Owner, Enemy, 0, 1});
     G.Volleys.Add({Owner, Cell, 1, Rules.Guaranteed});
     G.Step();
-    TestTrue(TEXT("Unmarked fireball, friendly mine, castle and empty tile take no damage"),
-        G.Impacts.IsEmpty() && G.Tiles[Castle].HP == KeepHP && G.Tiles[Friendly].HP == MineHP &&
-        G.Tiles[Enemy].HP == MineHP && G.Reports[0][Mage].Damage == 0);
+    const FFixed Splash = FMath::Min(MineHP, Rules.Damage);
+    TestTrue(TEXT("An empty landing damages the adjacent enemy mine once but spares allies and castles"),
+        G.Tiles[Castle].HP == KeepHP && G.Tiles[Friendly].HP == MineHP &&
+        G.Tiles[Enemy].HP == MineHP - Splash && G.Reports[0][Mage].Damage == Splash);
     TestTrue(TEXT("After guaranteed hits, a neighboring enemy building is a valid landing"),
         G.Meteors.Last().Cell == Enemy);
     Body.BuildingDamageMask = 0;
     G.Meteors.Add({Owner, Enemy, 1, 2});
     G.Step();
-    TestFixedEqual(*this, TEXT("Disabled meteor skips even a direct hit"), G.Tiles[Enemy].HP, MineHP);
+    TestFixedEqual(*this, TEXT("Disabled meteor skips even a direct hit"), G.Tiles[Enemy].HP, MineHP - Splash);
     Body.BuildingDamageMask = 1 << (FFireballRules::Slot - 1);
     G.Tiles[Enemy].HP = 1;
     G.Fireballs.Add({Owner, Enemy, 2, 3});
     G.Step();
     TestTrue(TEXT("Enabling another spell uses the same destruction and overkill rules"),
-        G.Tiles[Enemy].Site == ESite::Empty && G.Reports[0][Mage].Damage == 1);
+        G.Tiles[Enemy].Site == ESite::Empty && G.Reports[0][Mage].Damage == Splash + 1);
     return true;
 }
 
@@ -226,7 +268,7 @@ bool FZMageTest::RunTest(const FString&)
     const int32 Center = MageCenter(G);
     TestTrue(TEXT("Both forms have the right skill set"), C.SkillClips[0].Slots.Contains(6) &&
         C.SkillClips[0].Slots.Contains(3) && G.Cards[Mage].SkillClips[0].Slots.Contains(3) &&
-        !G.Cards[Mage].Mage.Count && Rules.Count == 8 && Rules.Guaranteed == 1 && Rules.Range == 5 &&
+        !G.Cards[Mage].Mage.Count && Rules.Count == 8 && Rules.Guaranteed == 1 && Rules.Range == 6 &&
         Rules.Damage == 5 * C.Knowledge && Rules.MeteorCD == 20 * BattleTime::Hz && Rules.TeleportCD == 10 * BattleTime::Hz);
     const int32 Serial = G.Army[0].Serial;
     Until(First - 1);
@@ -243,7 +285,9 @@ bool FZMageTest::RunTest(const FString&)
     // Lock the cell. The first target leaves, two others enter, the caster dies.
     G.Army[0].HP = 0;
     G.Army[1].Cell = Center - 2;
-    G.Army[2].Cell = G.Army[3].Cell = Center;
+    G.Army[2].Cell = Center;
+    G.Army[3].Cell = G.Army[3].FeetCell = Center + 1;
+    G.Army[3].Feet = G.Army[3].PreviousFeet = G.CenterXY(Center+1);
     G.Army[3].Ward = {60,60,100};
     Until(First + Rules.Fall);
     if (!TestTrue(TEXT("Each occupant is hit once, bypassing defence but respecting ward"),
@@ -260,7 +304,7 @@ bool FZMageTest::RunTest(const FString&)
             if (Shot.Launch != G.Tick)
                 continue;
             TestTrue(TEXT("Each shot locks a valid tile and keeps authored spacing"),
-                Shot.Launch == First + Count * Rules.Spacing && G.Distance(Center, Shot.Cell) <= 1);
+                Shot.Launch == First + Count * Rules.Spacing && G.CellInCircle(Shot.Cell, Center, 3));
             ++Count;
         }
     }
@@ -312,8 +356,8 @@ bool FZMageTest::RunTest(const FString&)
         if (!G.GMSpawn(0,At,Guard,false).IsEmpty())
             return false;
     G.Step();
-    TestTrue(TEXT("Full caster tile falls back to adjacent valid tile"), G.Teleports.Num() == 1 &&
-        G.Distance(G.Army[1].Cell, At) == 1 && G.Tiles[At].Count[0] == 5);
+    TestTrue(TEXT("RTS teleport keeps the caster tile when five allies still fit"), G.Teleports.Num() == 1 &&
+        G.Army[1].Cell == At && G.Tiles[At].Count[0] == 6);
     if (!Start(true,true))
         return false;
     Until(First-1);

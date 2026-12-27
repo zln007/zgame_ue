@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TestAudio 试听与规范入库工具 · ZGameClient</title>
+<style>
+  :root {
+    --bg: #0f1218;
+    --panel: #161b24;
+    --panel-2: #1c222e;
+    --border: #283142;
+    --text: #e6ebf2;
+    --muted: #8b97aa;
+    --accent: #38bdf8;
+    --accent-2: #f59e0b;
+    --ok: #22c55e;
+    --danger: #ef4444;
+    --row-hover: #1e2636;
+    --row-active: #1a2d44;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  .main { display: flex; flex: 1; min-height: 0; }
+
+  /* Sidebar */
+  .sidebar { width: 250px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+  .brand { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .brand .sub { margin-top: 4px; color: var(--muted); font-size: 11px; }
+  .guard-card { margin: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); font-size: 12px; }
+  .guard-card.ok { border-color: rgba(34,197,94,.4); background: rgba(34,197,94,.08); }
+  .guard-card.bad { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.1); }
+  .guard-title { font-weight: 700; display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .guard-card.ok .guard-title { color: #86efac; }
+  .guard-card.bad .guard-title { color: #fca5a5; }
+  .guard-desc { color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .nav-scroll { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+  .nav-group-label { padding: 10px 10px 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .nav-item { width: 100%; background: transparent; border: none; border-radius: 6px; padding: 7px 10px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; text-align: left; color: var(--text); }
+  .nav-item:hover { background: var(--row-hover); }
+  .nav-item.active { background: var(--row-active); color: #7dd3fc; font-weight: 600; }
+  .nav-item .cnt { font-size: 11px; color: var(--muted); background: rgba(255,255,255,.06); padding: 1px 6px; border-radius: 99px; }
+  .nav-item.active .cnt { background: rgba(56,189,248,.2); color: #bae6fd; }
+  .sidebar-footer { padding: 10px 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+
+  /* Content */
+  .content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .toolbar { padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .search-wrap { position: relative; flex: 1; min-width: 220px; }
+  .search-wrap input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none; }
+  .search-wrap input:focus { border-color: var(--accent); }
+  .btn { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .btn:hover:not(:disabled) { border-color: #475569; background: #232b3a; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: #0369a1; }
+  .btn.active { border-color: var(--accent); color: #7dd3fc; background: rgba(56,189,248,.12); }
+  .btn.sm { padding: 4px 8px; font-size: 12px; }
+  select, input[type="text"], input[type="number"] { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; outline: none; }
+  select:focus, input[type="text"]:focus, input[type="number"]:focus { border-color: var(--accent); }
+  .status-bar { padding: 6px 14px; background: #12161f; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-2); color: #cbd5e1; font-family: Consolas, monospace; font-size: 10px; }
+
+  /* Table */
+  .table-wrap { flex: 1; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead th { position: sticky; top: 0; background: #141923; border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); z-index: 2; }
+  tbody tr { border-bottom: 1px solid rgba(40,49,66,.55); cursor: pointer; }
+  tbody tr:hover { background: var(--row-hover); }
+  tbody tr.selected { background: var(--row-active); }
+  tbody td { padding: 7px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .star-btn { background: transparent; border: none; cursor: pointer; font-size: 15px; padding: 0 4px; color: #475569; }
+  .star-btn.on { color: #f59e0b; }
+  .play-btn { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+  .play-btn.playing { background: var(--accent); border-color: var(--accent); color: #082f49; font-weight: 700; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; background: rgba(148,163,184,.14); color: #cbd5e1; }
+  .badge.adopted { background: rgba(34,197,94,.16); color: #86efac; border: 1px solid rgba(34,197,94,.3); }
+  .mono { font-family: Consolas, "SF Mono", monospace; }
+  .empty { padding: 60px 20px; text-align: center; color: var(--muted); }
+
+  /* Bottom Player */
+  .player { height: 110px; background: var(--panel); border-top: 1px solid var(--border); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+  .wave-row { display: flex; align-items: center; gap: 10px; }
+  .wave-box { flex: 1; height: 44px; background: #0b0e14; border: 1px solid var(--border); border-radius: 6px; position: relative; cursor: pointer; overflow: hidden; }
+  .wave-box canvas { width: 100%; height: 100%; display: block; }
+  .time-lbl { width: 92px; text-align: right; font-family: Consolas, monospace; font-size: 12px; color: #cbd5e1; }
+  .player-controls { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+  .now-playing { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+  .now-playing .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now-playing .meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .vol-slider { width: 90px; accent-color: var(--accent); }
+
+  /* Modal */
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.68); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .backdrop.show { display: flex; }
+  .modal { width: 640px; max-width: 100%; max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.55); }
+  .modal-hdr { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .modal-hdr h2 { margin: 0; font-size: 15px; }
+  .modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .modal-ftr { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .tab { padding: 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; text-align: center; }
+  .tab.active { border-color: var(--accent); background: rgba(56,189,248,.16); color: #7dd3fc; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; color: var(--muted); }
+  .checks { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 4px; }
+  .checks label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .preview-box { background: #0d1118; border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; font-size: 12px; line-height: 1.65; }
+  .preview-box .k { color: var(--muted); display: inline-block; width: 108px; }
+  .alert { padding: 9px 12px; border-radius: 6px; font-size: 12px; line-height: 1.5; }
+  .alert.warn { background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.4); color: #fde68a; }
+  .alert.ok { background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.4); color: #86efac; }
+  .alert.err { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.45); color: #fca5a5; white-space: pre-wrap; }
+  .toast { position: fixed; top: 14px; right: 16px; background: #0f172a; border: 1px solid var(--accent); color: #e2e8f0; padding: 8px 14px; border-radius: 6px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 99; }
+  .toast.show { opacity: 1; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="main">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>TestAudio 试听库</h1>
+        <div class="sub">仅试听 · 不打入游戏包 · 采纳导入 Content/B</div>
+      </div>
+      <div id="guardCard" class="guard-card">
+        <div class="guard-title"><span>打包隔离检查</span><span id="guardState">检测中...</span></div>
+        <div id="guardDesc" class="guard-desc">正在校验 DefaultGame.ini 与工程引用...</div>
+      </div>
+      <div class="nav-scroll" id="navScroll"></div>
+      <div class="sidebar-footer">
+        <button class="btn sm" style="flex:1;justify-content:center" id="rescanBtn">重新扫描</button>
+      </div>
+    </aside>
+
+    <section class="content">
+      <div class="toolbar">
+        <div class="search-wrap">
+          <input id="searchInput" type="text" placeholder="搜索文件名或路径（空格分隔多关键词，按 / 聚焦）" />
+        </div>
+        <select id="durFilter" title="时长筛选">
+          <option value="all">全部时长</option>
+          <option value="short">短音 &le; 1s</option>
+          <option value="mid">中等 1~5s</option>
+          <option value="long">长音 / 环境 &gt; 5s</option>
+        </select>
+        <select id="sortSelect" title="排序">
+          <option value="name">名称 A-Z</option>
+          <option value="category">分类 + 名称</option>
+          <option value="dur_asc">时长 短→长</option>
+          <option value="dur_desc">时长 长→短</option>
+        </select>
+        <button class="btn" id="loopBtn" title="循环播放 (L)">循环: 关</button>
+        <select id="speedSelect" title="播放倍速">
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2.0x</option>
+        </select>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);cursor:pointer;">
+          <input type="checkbox" id="autoPlayChk" checked /> 切歌自动播
+        </label>
+      </div>
+      <div class="status-bar">
+        <div id="countLbl">正在加载目录...</div>
+        <div>
+          快捷键：<span class="kbd">Space</span> 播/停 · <span class="kbd">↑</span>/<span class="kbd">↓</span> 上/下一条 · <span class="kbd">F</span> 收藏 · <span class="kbd">L</span> 循环 · <span class="kbd">C</span> 入库 · <span class="kbd">/</span> 搜索
+        </div>
+      </div>
+      <div class="table-wrap" id="tableWrap">
+        <table>
+          <colgroup>
+            <col style="width:44px" />
+            <col style="width:36px" />
+            <col style="width:32%" />
+            <col style="width:140px" />
+            <col style="width:74px" />
+            <col style="width:128px" />
+            <col style="width:18%" />
+            <col style="width:130px" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>播放</th>
+              <th>收藏</th>
+              <th>音频名称</th>
+              <th>分类</th>
+              <th>时长</th>
+              <th>源格式</th>
+              <th>已入库路径</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="trackBody"></tbody>
+        </table>
+        <div id="emptyState" class="empty" style="display:none">没有匹配的音频</div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="player">
+    <div class="wave-row">
+      <div class="wave-box" id="waveBox" title="点击波形跳转播放位置">
+        <canvas id="waveCanvas"></canvas>
+      </div>
+      <div class="time-lbl" id="timeLbl">0.00 / 0.00s</div>
+    </div>
+    <div class="player-controls">
+      <div class="now-playing">
+        <div class="title" id="nowTitle">未选择音频</div>
+        <div class="meta" id="nowMeta">点击列表中任意条目开始试听（直接读取 Content/TestAudio 内嵌 PCM WAV，不修改源资产）</div>
+      </div>
+      <div class="ctrl-group">
+        <button class="btn sm" id="prevBtn">上一条</button>
+        <button class="btn primary sm" id="playPauseBtn">播放</button>
+        <button class="btn sm" id="nextBtn">下一条</button>
+        <span style="color:var(--muted);font-size:11px;margin-left:8px">音量</span>
+        <input class="vol-slider" id="volSlider" type="range" min="0" max="1" step="0.02" value="0.85" />
+        <button class="btn sm" id="copyPathBtn" disabled>复制源路径</button>
+        <button class="btn primary sm" id="openAdoptBtn" disabled>复制到 Content/B 规范目录</button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<!-- 入库弹窗 -->
+<div class="backdrop" id="adoptBackdrop">
+  <div class="modal">
+    <div class="modal-hdr">
+      <h2>复制到 Content/B 规范目录（后台 UE 导入）</h2>
+      <button class="btn sm" id="closeModalBtn">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>源音频（来自 Content/TestAudio）</label>
+        <div id="adoptSourceLbl" class="mono" style="padding:6px 8px;background:#0d1118;border:1px solid var(--border);border-radius:6px;word-break:break-all;"></div>
+      </div>
+      <div class="field">
+        <label>目标规范分类</label>
+        <div class="tabs" id="catTabs">
+          <button class="tab active" data-cat="battle_sfx">通用战斗音效<br/><span style="font-size:10px;color:var(--muted)">battle_sfx</span></button>
+          <button class="tab" data-cat="building_sfx">通用建筑音效<br/><span style="font-size:10px;color:var(--muted)">CommonWav</span></button>
+          <button class="tab" data-cat="ui_sfx">界面音效<br/><span style="font-size:10px;color:var(--muted)">ui/sfx</span></button>
+          <button class="tab" data-cat="battleunit">兵种动作音效<br/><span style="font-size:10px;color:var(--muted)">battleunits/*/sfx</span></button>
+          <button class="tab" data-cat="music">背景音乐<br/><span style="font-size:10px;color:var(--muted)">music</span></button>
+        </div>
+      </div>
+
+      <div id="unitRow" class="grid2" style="display:none">
+        <div class="field">
+          <label>兵种形态目录（Content/B/battleunits/）</label>
+          <select id="unitSelect"></select>
+        </div>
+        <div class="field">
+          <label>动作路径（可选择或手动修改）</label>
+          <select id="actionPreset">
+            <option value="attack">attack（普攻）</option>
+            <option value="attack2">attack2（第二普攻）</option>
+            <option value="run">run（跑步）</option>
+            <option value="idle">idle（待机）</option>
+            <option value="skill/skill1">skill/skill1</option>
+            <option value="skill/skill2">skill/skill2</option>
+            <option value="skill/skill3">skill/skill3</option>
+            <option value="skill/skill4">skill/skill4</option>
+            <option value="skill/skill5">skill/skill5（特性）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="field">
+          <label id="nameLabel">目标资产名（仅字母/数字/下划线）</label>
+          <input id="targetNameInput" type="text" placeholder="例如 sword_clash" />
+        </div>
+        <div class="field">
+          <label>采样率（Hz）</label>
+          <select id="sampleRateSelect">
+            <option value="24000">24000 Hz（通用/移动/待机/技能）</option>
+            <option value="32000">32000 Hz（普攻/UI 高频）</option>
+            <option value="44100">44100 Hz（保留源采样率）</option>
+            <option value="48000">48000 Hz（背景音乐 Bink）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="checks">
+        <label><input type="checkbox" id="monoChk" checked /> 转为单声道（Mono）</label>
+        <label><input type="checkbox" id="loopChk" /> 循环播放（Loop）</label>
+        <label><input type="checkbox" id="inlineChk" /> ForceInline PCM（短促瞬态）</label>
+        <label><input type="checkbox" id="binkChk" /> Bink 音乐压缩（Q=80）</label>
+        <label><input type="checkbox" id="overwriteChk" /> 覆盖已有资产</label>
+      </div>
+
+      <div class="preview-box mono" id="previewBox"></div>
+      <div id="adoptAlert" style="display:none"></div>
+    </div>
+    <div class="modal-ftr">
+      <button class="btn" id="cancelAdoptBtn">取消</button>
+      <button class="btn primary" id="confirmAdoptBtn">后台导入到 Content/B</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const state = {
+    catalog: [],
+    categories: [],
+    battleUnits: [],
+    guard: null,
+    existingTargets: new Set(),
+    cookDirs: new Set(),
+    filterNav: '__all__', // __all__, __fav__, __adopted__, or category name
+    search: '',
+    durFilter: 'all',
+    sort: 'name',
+    filtered: [],
+    selectedRel: null,
+    playingRel: null,
+    loop: false,
+    speed: 1,
+    volume: 0.85,
+    adoptCat: 'battle_sfx',
+    adopting: false,
+    waveBuffer: null,
+    wavePeaks: null,
+    audioCtx: null,
+    sourceNode: null,
+    gainNode: null,
+    playOffset: 0,
+    playStartedAt: 0,
+    isPlaying: false,
+    rafId: 0,
+    renderLimit: 400,
+    reqSeq: 0,
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function toast(msg, ms = 2400) {
+    const t = el('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  function fmtDur(sec) {
+    if (sec === null || sec === undefined || Number.isNaN(sec)) return '-';
+    return sec < 10 ? sec.toFixed(2) + 's' : sec.toFixed(1) + 's';
+  }
+
+  function fmtRate(item) {
+    if (!item.sampleRate) return item.ext.toUpperCase();
+    const khz = (item.sampleRate / 1000).toFixed(item.sampleRate % 1000 === 0 ? 0 : 1);
+    return khz + 'kHz ' + (item.channels === 1 ? '单声道' : '立体声');
+  }
+
+  function sanitizeName(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .toLowerCase();
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  async function loadCatalog(rescan = false) {
+    try {
+      const url = rescan ? '/api/rescan' : '/api/catalog';
+      const res = await fetch(url, { method: rescan ? 'POST' : 'GET' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '加载失败');
+      state.catalog = data.items || [];
+      state.categories = data.categories || [];
+      state.battleUnits = data.battleUnits || [];
+      state.guard = data.guard;
+      state.cookDirs = new Set((data.cookDirs || []).map((x) => x.toLowerCase()));
+      state.existingTargets = new Set((data.existingTargets || []).map((x) => x.toLowerCase()));
+      renderGuard();
+      renderSidebar();
+      populateUnits();
+      applyFilters();
+      if (rescan) toast('已重新扫描，共 ' + state.catalog.length + ' 条可试听音频（' + data.scanMs + 'ms）');
+    } catch (err) {
+      el('countLbl').textContent = '加载失败：' + err.message;
+      toast('错误：' + err.message, 3500);
+    }
+  }
+
+  function renderGuard() {
+    const card = el('guardCard');
+    const g = state.guard;
+    if (!g) return;
+    card.className = 'guard-card ' + (g.ok ? 'ok' : 'bad');
+    el('guardState').textContent = g.ok ? '正常' : '需处理';
+    if (g.ok) {
+      el('guardDesc').innerHTML = '已配置 <span class="mono">NeverCook /Game/TestAudio</span>，工程零直接引用（' + state.catalog.length + ' 条可试听）。';
+    } else {
+      el('guardDesc').textContent = g.issues.join('；');
+    }
+  }
+
+  function renderSidebar() {
+    const favCount = state.catalog.filter((x) => x.favorite).length;
+    const adoptedCount = state.catalog.filter((x) => x.adopted && x.adopted.length > 0).length;
+    const items = [
+      { id: '__all__', label: '全部音频', count: state.catalog.length },
+      { id: '__fav__', label: '我的收藏', count: favCount },
+      { id: '__adopted__', label: '已入库 Content/B', count: adoptedCount },
+    ];
+    let html = '<div class="nav-group-label">快捷筛选</div>';
+    for (const n of items) {
+      html += '<button class="nav-item ' + (state.filterNav === n.id ? 'active' : '') + '" data-nav="' + escapeHtml(n.id) + '">' +
+        '<span>' + escapeHtml(n.label) + '</span><span class="cnt">' + n.count + '</span></button>';
+    }
+    html += '<div class="nav-group-label">音效分类</div>';
+    for (const c of state.categories) {
+      html += '<button class="nav-item ' + (state.filterNav === c.name ? 'active' : '') + '" data-nav="' + escapeHtml(c.name) + '">' +
+        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(c.name) + '</span><span class="cnt">' + c.count + '</span></button>';
+    }
+    const nav = el('navScroll');
+    nav.innerHTML = html;
+    nav.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.filterNav = btn.dataset.nav;
+        state.renderLimit = 400;
+        renderSidebar();
+        applyFilters();
+        el('tableWrap').scrollTop = 0;
+      });
+    });
+  }
+
+  function populateUnits() {
+    const sel = el('unitSelect');
+    const prev = sel.value;
+    sel.innerHTML = state.battleUnits.map((u) => '<option value="' + escapeHtml(u) + '">' + escapeHtml(u) + '</option>').join('');
+    if (prev && state.battleUnits.includes(prev)) sel.value = prev;
+  }
+
+  function applyFilters() {
+    const tokens = state.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let list = state.catalog.filter((item) => {
+      if (state.filterNav === '__fav__' && !item.favorite) return false;
+      if (state.filterNav === '__adopted__' && !(item.adopted && item.adopted.length)) return false;
+      if (!['__all__', '__fav__', '__adopted__'].includes(state.filterNav) && item.category !== state.filterNav) return false;
+      if (state.durFilter === 'short' && !(item.durationSec !== null && item.durationSec <= 1)) return false;
+      if (state.durFilter === 'mid' && !(item.durationSec !== null && item.durationSec > 1 && item.durationSec <= 5)) return false;
+      if (state.durFilter === 'long' && !(item.durationSec !== null && item.durationSec > 5)) return false;
+      if (tokens.length) {
+        const hay = (item.name + ' ' + item.category + ' ' + item.rel).toLowerCase();
+        if (!tokens.every((t) => hay.includes(t))) return false;
+      }
+      return true;
+    });
+
+    if (state.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
+    else if (state.sort === 'category') list.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    else if (state.sort === 'dur_asc') list.sort((a, b) => (a.durationSec ?? 0) - (b.durationSec ?? 0));
+    else if (state.sort === 'dur_desc') list.sort((a, b) => (b.durationSec ?? 0) - (a.durationSec ?? 0));
+
+    state.filtered = list;
+    el('countLbl').textContent = '当前显示 ' + list.length + ' / 共 ' + state.catalog.length + ' 条可试听音频';
+    renderTable();
+  }
+
+  function renderTable() {
+    const tbody = el('trackBody');
+    const empty = el('emptyState');
+    if (state.filtered.length === 0) {
+      tbody.innerHTML = '';
+      empty.style.display = 'block';
+      return;
+    }
+    empty.style.display = 'none';
+    const slice = state.filtered.slice(0, state.renderLimit);
+    let html = '';
+    for (const item of slice) {
+      const selected = item.rel === state.selectedRel;
+      const playing = item.rel === state.playingRel && state.isPlaying;
+      const adoptedTxt = item.adopted && item.adopted.length
+        ? '<span class="badge adopted" title="' + escapeHtml(item.adopted.map((a) => a.uePath).join('\n')) + '">' +
+          escapeHtml(item.adopted[0].category + ': ' + item.adopted[0].targetName) +
+          (item.adopted.length > 1 ? ' +' + (item.adopted.length - 1) : '') + '</span>'
+        : '<span style="color:#475569">-</span>';
+      html += '<tr class="' + (selected ? 'selected' : '') + '" data-rel="' + escapeHtml(item.rel) + '">' +
+        '<td><button class="play-btn ' + (playing ? 'playing' : '') + '" data-act="play" title="播放/暂停">' + (playing ? '■' : '▶') + '</button></td>' +
+        '<td><button class="star-btn ' + (item.favorite ? 'on' : '') + '" data-act="fav" title="收藏 (F)">' + (item.favorite ? '★' : '☆') + '</button></td>' +
+        '<td title="' + escapeHtml(item.rel) + '"><span style="font-weight:500">' + escapeHtml(item.name) + '</span></td>' +
+        '<td><span class="badge">' + escapeHtml(item.category) + '</span></td>' +
+        '<td class="mono">' + fmtDur(item.durationSec) + '</td>' +
+        '<td style="color:var(--muted);font-size:12px">' + escapeHtml(fmtRate(item)) + '</td>' +
+        '<td>' + adoptedTxt + '</td>' +
+        '<td><button class="btn sm" data-act="adopt">复制到 Content/B</button></td>' +
+      '</tr>';
+    }
+    if (state.filtered.length > state.renderLimit) {
+      html += '<tr><td colspan="8" style="text-align:center;padding:12px"><button class="btn sm" id="loadMoreBtn">加载更多（剩余 ' + (state.filtered.length - state.renderLimit) + ' 条）</button></td></tr>';
+    }
+    tbody.innerHTML = html;
+
+    tbody.querySelectorAll('tr[data-rel]').forEach((tr) => {
+      const rel = tr.dataset.rel;
+      tr.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'fav') { e.stopPropagation(); toggleFavorite(rel); return; }
+        if (act === 'adopt') { e.stopPropagation(); selectItem(rel, false); openAdoptModal(); return; }
+        if (act === 'play') { e.stopPropagation(); togglePlayRel(rel); return; }
+        selectItem(rel, true);
+      });
+    });
+    const more = el('loadMoreBtn');
+    if (more) {
+      more.addEventListener('click', () => {
+        state.renderLimit += 400;
+        renderTable();
+      });
+    }
+  }
+
+  function getItem(rel) {
+    return state.catalog.find((x) => x.rel === rel) || null;
+  }
+
+  async function toggleFavorite(rel) {
+    const item = getItem(rel);
+    if (!item) return;
+    const next = !item.favorite;
+    item.favorite = next;
+    try {
+      await fetch('/api/favorites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rel, favorite: next }),
+      });
+      renderSidebar();
+      if (state.filterNav === '__fav__') applyFilters();
+      else renderTable();
+    } catch (err) {
+      item.favorite = !next;
+      toast('收藏保存失败: ' + err.message);
+    }
+  }
+
+  function ensureAudioCtx() {
+    if (!state.audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      state.audioCtx = new Ctx();
+      state.gainNode = state.audioCtx.createGain();
+      state.gainNode.gain.value = state.volume;
+      state.gainNode.connect(state.audioCtx.destination);
+    }
+    if (state.audioCtx.state === 'suspended') {
+      state.audioCtx.resume().catch(() => {});
+    }
+    return state.audioCtx;
+  }
+
+  function stopSourceOnly() {
+    if (state.sourceNode) {
+      try { state.sourceNode.onended = null; state.sourceNode.stop(); } catch {}
+      try { state.sourceNode.disconnect(); } catch {}
+      state.sourceNode = null;
+    }
+    state.isPlaying = false;
+    cancelAnimationFrame(state.rafId);
+    updatePlayerButtons();
+    renderTable();
+  }
+
+  function startPlaybackAt(offsetSec = 0) {
+    if (!state.waveBuffer) return;
+    const ctx = ensureAudioCtx();
+    stopSourceOnly();
+    const src = ctx.createBufferSource();
+    src.buffer = state.waveBuffer;
+    src.loop = state.loop;
+    src.playbackRate.value = state.speed;
+    src.connect(state.gainNode);
+    const dur = state.waveBuffer.duration;
+    const safeOffset = Math.max(0, Math.min(offsetSec, Math.max(0, dur - 0.001)));
+    state.playOffset = safeOffset;
+    state.playStartedAt = ctx.currentTime;
+    state.isPlaying = true;
+    state.playingRel = state.selectedRel;
+    src.onended = () => {
+      if (state.sourceNode !== src) return;
+      if (!state.loop) {
+        state.isPlaying = false;
+        state.playOffset = 0;
+        state.sourceNode = null;
+        updatePlayerButtons();
+        drawWave(0);
+        el('timeLbl').textContent = '0.00 / ' + dur.toFixed(2) + 's';
+        renderTable();
+      }
+    };
+    src.start(0, safeOffset);
+    state.sourceNode = src;
+    updatePlayerButtons();
+    renderTable();
+    tickWave();
+  }
+
+  function getCurrentPlayPos() {
+    if (!state.waveBuffer) return 0;
+    const dur = state.waveBuffer.duration;
+    if (!state.isPlaying || !state.audioCtx) return state.playOffset;
+    const elapsed = (state.audioCtx.currentTime - state.playStartedAt) * state.speed;
+    const pos = state.playOffset + elapsed;
+    return state.loop ? (dur > 0 ? pos % dur : 0) : Math.min(pos, dur);
+  }
+
+  function tickWave() {
+    if (!state.isPlaying || !state.waveBuffer) return;
+    const pos = getCurrentPlayPos();
+    const dur = state.waveBuffer.duration;
+    drawWave(dur > 0 ? pos / dur : 0);
+    el('timeLbl').textContent = pos.toFixed(2) + ' / ' + dur.toFixed(2) + 's';
+    state.rafId = requestAnimationFrame(tickWave);
+  }
+
+  function computePeaks(buffer, bins = 360) {
+    const ch = buffer.getChannelData(0);
+    const step = Math.max(1, Math.floor(ch.length / bins));
+    const peaks = new Float32Array(bins);
+    for (let i = 0; i < bins; i++) {
+      let max = 0;
+      const start = i * step;
+      const end = Math.min(ch.length, start + step);
+      for (let j = start; j < end; j++) {
+        const a = Math.abs(ch[j]);
+        if (a > max) max = a;
+      }
+      peaks[i] = max;
+    }
+    return peaks;
+  }
+
+  function drawWave(progress = 0) {
+    const canvas = el('waveCanvas');
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(10, Math.floor(rect.width * dpr));
+    const h = Math.max(10, Math.floor(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const c = canvas.getContext('2d');
+    c.clearRect(0, 0, w, h);
+    if (!state.wavePeaks) {
+      c.fillStyle = '#334155';
+      c.fillRect(0, Math.floor(h / 2), w, 1);
+      return;
+    }
+    const n = state.wavePeaks.length;
+    const mid = h / 2;
+    const barW = w / n;
+    for (let i = 0; i < n; i++) {
+      const amp = Math.max(0.04, state.wavePeaks[i]) * (mid - 3 * dpr);
+      const frac = i / n;
+      c.fillStyle = frac <= progress ? '#38bdf8' : '#334155';
+      c.fillRect(i * barW, mid - amp, Math.max(1, barW - dpr * 0.6), amp * 2);
+    }
+    const px = progress * w;
+    c.fillStyle = '#f8fafc';
+    c.fillRect(px - dpr * 0.5, 0, dpr * 1.2, h);
+  }
+
+  function updatePlayerButtons() {
+    el('playPauseBtn').textContent = state.isPlaying ? '暂停' : '播放';
+    el('openAdoptBtn').disabled = !state.selectedRel;
+    el('copyPathBtn').disabled = !state.selectedRel;
+  }
+
+  async function selectItem(rel, shouldPlay) {
+    const item = getItem(rel);
+    if (!item) return;
+    state.selectedRel = rel;
+    el('nowTitle').textContent = item.name;
+    el('nowMeta').textContent = item.category + ' · ' + fmtRate(item) + ' · ' + item.rel;
+    updatePlayerButtons();
+    renderTable();
+
+    const seq = ++state.reqSeq;
+    try {
+      stopSourceOnly();
+      state.playOffset = 0;
+      const res = await fetch('/api/audio?rel=' + encodeURIComponent(rel));
+      if (!res.ok) throw new Error('读取音频失败');
+      const arr = await res.arrayBuffer();
+      const ctx = ensureAudioCtx();
+      const buf = await ctx.decodeAudioData(arr);
+      if (seq !== state.reqSeq) return;
+      state.waveBuffer = buf;
+      state.wavePeaks = computePeaks(buf, 360);
+      el('timeLbl').textContent = '0.00 / ' + buf.duration.toFixed(2) + 's';
+      drawWave(0);
+      if (shouldPlay) startPlaybackAt(0);
+    } catch (err) {
+      if (seq === state.reqSeq) toast('播放失败: ' + err.message, 3200);
+    }
+  }
+
+  function togglePlayRel(rel) {
+    if (rel === state.selectedRel && state.waveBuffer) {
+      if (state.isPlaying) {
+        state.playOffset = getCurrentPlayPos();
+        stopSourceOnly();
+      } else {
+        startPlaybackAt(state.playOffset >= state.waveBuffer.duration - 0.01 ? 0 : state.playOffset);
+      }
+      return;
+    }
+    selectItem(rel, true);
+  }
+
+  function moveSelection(delta) {
+    if (!state.filtered.length) return;
+    let idx = state.filtered.findIndex((x) => x.rel === state.selectedRel);
+    if (idx < 0) idx = delta > 0 ? 0 : state.filtered.length - 1;
+    else idx = Math.max(0, Math.min(state.filtered.length - 1, idx + delta));
+    const item = state.filtered[idx];
+    if (idx >= state.renderLimit) {
+      state.renderLimit = idx + 100;
+      renderTable();
+    }
+    selectItem(item.rel, el('autoPlayChk').checked);
+    const row = el('trackBody').querySelector('tr[data-rel="' + CSS.escape(item.rel) + '"]');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---- Adopt Modal ----
+  function applyCategoryDefaults(cat) {
+    state.adoptCat = cat;
+    el('catTabs').querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.cat === cat));
+    el('unitRow').style.display = cat === 'battleunit' ? 'grid' : 'none';
+    const item = getItem(state.selectedRel);
+    if (cat === 'battle_sfx' || cat === 'building_sfx') {
+      el('nameLabel').textContent = '目标资产名（仅字母/数字/下划线）';
+      el('targetNameInput').value = sanitizeName(item ? item.name : '');
+      el('monoChk').checked = true;
+      el('sampleRateSelect').value = '24000';
+      el('loopChk').checked = false;
+      el('inlineChk').checked = false;
+      el('binkChk').checked = false;
+    } else if (cat === 'ui_sfx') {
+      el('nameLabel').textContent = '目标资产名（仅字母/数字/下划线）';
+      el('targetNameInput').value = sanitizeName(item ? item.name : '');
+      el('monoChk').checked = true;
+      el('sampleRateSelect').value = '32000';
+      el('loopChk').checked = false;
+      el('inlineChk').checked = false;
+      el('binkChk').checked = false;
+    } else if (cat === 'battleunit') {
+      el('nameLabel').textContent = '动作路径（如 attack / run / skill/skill5）';
+      const action = el('actionPreset').value;
+      el('targetNameInput').value = action;
+      el('monoChk').checked = true;
+      el('sampleRateSelect').value = action.startsWith('attack') ? '32000' : '24000';
+      el('loopChk').checked = false;
+      el('inlineChk').checked = false;
+      el('binkChk').checked = false;
+    } else if (cat === 'music') {
+      el('nameLabel').textContent = '目标音乐名（仅字母/数字/下划线）';
+      el('targetNameInput').value = sanitizeName(item ? item.name : '');
+      el('monoChk').checked = false;
+      el('sampleRateSelect').value = '48000';
+      el('loopChk').checked = true;
+      el('inlineChk').checked = false;
+      el('binkChk').checked = true;
+    }
+    el('overwriteChk').checked = false;
+    el('adoptAlert').style.display = 'none';
+    updateAdoptPreview();
+  }
+
+  function computePreviewPaths() {
+    const cat = state.adoptCat;
+    const rawName = el('targetNameInput').value.trim();
+    if (cat === 'battleunit') {
+      const unit = el('unitSelect').value || '<unit>';
+      const action = rawName.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') || 'attack';
+      const segs = action.split('/');
+      const asset = segs[segs.length - 1];
+      const sub = segs.length === 2 ? '/' + segs[0] : '';
+      return {
+        uePath: '/Game/B/battleunits/' + unit + '/sfx' + sub + '/' + asset + '.' + asset,
+        uassetRel: 'Content/B/battleunits/' + unit + '/sfx/' + action + '.uasset',
+        wavRel: 'ArtSource/adopted_audio/battleunits/' + unit + '/sfx/' + action + '.wav',
+        cookDir: '/Game/B/battleunits/' + unit + '/sfx',
+      };
+    }
+    const name = sanitizeName(rawName) || 'new_sound';
+    if (cat === 'battle_sfx' || cat === 'building_sfx') {
+      const folder = cat === 'building_sfx' ? 'buildings/CommonWav' : 'battle_sfx';
+      const archive = cat === 'building_sfx' ? 'adopted_audio/building_sfx' : 'battle_sfx';
+      return {
+        uePath: '/Game/B/' + folder + '/' + name + '.' + name,
+        uassetRel: 'Content/B/' + folder + '/' + name + '.uasset',
+        wavRel: 'ArtSource/' + archive + '/' + name + '.wav',
+        cookDir: '/Game/B/' + folder,
+      };
+    }
+    if (cat === 'ui_sfx') {
+      return {
+        uePath: '/Game/B/ui/sfx/' + name + '.' + name,
+        uassetRel: 'Content/B/ui/sfx/' + name + '.uasset',
+        wavRel: 'ArtSource/adopted_audio/ui_sfx/' + name + '.wav',
+        cookDir: '/Game/B/ui/sfx',
+      };
+    }
+    return {
+      uePath: '/Game/B/music/' + name + '.' + name,
+      uassetRel: 'Content/B/music/' + name + '.uasset',
+      wavRel: 'ArtSource/adopted_audio/music/' + name + '.wav',
+      cookDir: '/Game/B/music',
+    };
+  }
+
+  function updateAdoptPreview() {
+    const p = computePreviewPaths();
+    const exists = state.existingTargets.has(p.uassetRel.toLowerCase());
+    const cookOk = state.cookDirs.has(p.cookDir.toLowerCase());
+    const sr = el('sampleRateSelect').value;
+    const ch = el('monoChk').checked ? '单声道' : '保持原声道';
+    const flags = [];
+    if (el('loopChk').checked) flags.push('Loop');
+    if (el('inlineChk').checked) flags.push('ForceInline PCM');
+    if (el('binkChk').checked) flags.push('Bink Q80');
+
+    el('previewBox').innerHTML =
+      '<div><span class="k">UE 资产路径</span>' + escapeHtml(p.uePath) + '</div>' +
+      '<div><span class="k">磁盘 uasset</span>' + escapeHtml(p.uassetRel) + (exists ? ' <span style="color:#f59e0b">[已存在]</span>' : ' <span style="color:#86efac">[新建]</span>') + '</div>' +
+      '<div><span class="k">归档源 WAV</span>' + escapeHtml(p.wavRel) + '</div>' +
+      '<div><span class="k">Cook 配置</span>' + escapeHtml(p.cookDir) + (cookOk ? ' <span style="color:#86efac">[已在 DefaultGame.ini]</span>' : ' <span style="color:#fde68a">[导入后自动加入]</span>') + '</div>' +
+      '<div><span class="k">输出格式</span>' + escapeHtml(sr + ' Hz · ' + ch + (flags.length ? ' · ' + flags.join(' / ') : '')) + '</div>';
+
+    const alertBox = el('adoptAlert');
+    if (!state.adopting) {
+      if (exists && !el('overwriteChk').checked) {
+        alertBox.style.display = 'block';
+        alertBox.className = 'alert warn';
+        alertBox.textContent = '目标路径已存在同名 .uasset。请更换名称，或明确勾选“覆盖已有资产”。';
+        el('confirmAdoptBtn').disabled = true;
+      } else {
+        alertBox.style.display = 'none';
+        el('confirmAdoptBtn').disabled = false;
+      }
+    }
+  }
+
+  function openAdoptModal() {
+    const item = getItem(state.selectedRel);
+    if (!item) return;
+    el('adoptSourceLbl').textContent = item.rel + '  (' + fmtDur(item.durationSec) + ', ' + fmtRate(item) + ')';
+    applyCategoryDefaults(state.adoptCat);
+    el('adoptBackdrop').classList.add('show');
+  }
+
+  function closeAdoptModal() {
+    if (state.adopting) return;
+    el('adoptBackdrop').classList.remove('show');
+  }
+
+  async function submitAdopt() {
+    const item = getItem(state.selectedRel);
+    if (!item || state.adopting) return;
+    state.adopting = true;
+    const btn = el('confirmAdoptBtn');
+    const alertBox = el('adoptAlert');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> 正在后台导入 UE...';
+    alertBox.style.display = 'block';
+    alertBox.className = 'alert warn';
+    alertBox.textContent = '正在转换 WAV 并调用后台 UnrealEditor-Cmd.exe 导入到 Content/B/，首次启动可能需要 10~30 秒，请稍候...';
+    try {
+      const payload = {
+        sourceRel: item.rel,
+        category: state.adoptCat,
+        unitDir: state.adoptCat === 'battleunit' ? el('unitSelect').value : undefined,
+        name: el('targetNameInput').value.trim(),
+        mono: el('monoChk').checked,
+        sampleRate: Number(el('sampleRateSelect').value),
+        looping: el('loopChk').checked,
+        forceInlinePcm: el('inlineChk').checked,
+        binkMusic: el('binkChk').checked,
+        overwrite: el('overwriteChk').checked,
+      };
+      const res = await fetch('/api/adopt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '导入失败');
+      alertBox.className = 'alert ok';
+      alertBox.innerHTML =
+        '<strong>导入成功！</strong><br/>' +
+        'UE 路径：<span class="mono">' + escapeHtml(data.entry.uePath) + '</span><br/>' +
+        '磁盘文件：<span class="mono">' + escapeHtml(data.entry.uassetRel) + '</span>（' + data.entry.uassetBytes + ' B）<br/>' +
+        '归档 WAV：<span class="mono">' + escapeHtml(data.entry.wavRel) + '</span>（' + data.entry.wavBytes + ' B）<br/>' +
+        (data.cookIniUpdated ? '已自动添加 Cook 配置：<span class="mono">' + escapeHtml(data.cookIniLine) + '</span><br/>' : '') +
+        '日志：<span class="mono">' + escapeHtml(data.logPath) + '</span><br/>' +
+        '<span style="color:#cbd5e1">' + escapeHtml(data.editorNote) + '</span>';
+      toast('已成功导入到 ' + data.entry.uassetRel, 3500);
+      await loadCatalog(false);
+    } catch (err) {
+      alertBox.className = 'alert err';
+      alertBox.textContent = '导入失败：\n' + err.message;
+    } finally {
+      state.adopting = false;
+      btn.textContent = '后台导入到 Content/B';
+      btn.disabled = false;
+    }
+  }
+
+  // ---- Wire events ----
+  el('rescanBtn').addEventListener('click', () => loadCatalog(true));
+  el('searchInput').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    state.renderLimit = 400;
+    applyFilters();
+  });
+  el('durFilter').addEventListener('change', (e) => {
+    state.durFilter = e.target.value;
+    applyFilters();
+  });
+  el('sortSelect').addEventListener('change', (e) => {
+    state.sort = e.target.value;
+    applyFilters();
+  });
+  el('loopBtn').addEventListener('click', () => {
+    state.loop = !state.loop;
+    el('loopBtn').textContent = '循环: ' + (state.loop ? '开' : '关');
+    el('loopBtn').classList.toggle('active', state.loop);
+    if (state.sourceNode) state.sourceNode.loop = state.loop;
+  });
+  el('speedSelect').addEventListener('change', (e) => {
+    const newSpeed = Number(e.target.value) || 1;
+    if (state.isPlaying && state.audioCtx) {
+      state.playOffset = getCurrentPlayPos();
+      state.playStartedAt = state.audioCtx.currentTime;
+    }
+    state.speed = newSpeed;
+    if (state.sourceNode) state.sourceNode.playbackRate.value = newSpeed;
+  });
+  el('volSlider').addEventListener('input', (e) => {
+    state.volume = Number(e.target.value);
+    if (state.gainNode) state.gainNode.gain.value = state.volume;
+  });
+  el('playPauseBtn').addEventListener('click', () => {
+    if (state.selectedRel) togglePlayRel(state.selectedRel);
+  });
+  el('prevBtn').addEventListener('click', () => moveSelection(-1));
+  el('nextBtn').addEventListener('click', () => moveSelection(1));
+  el('copyPathBtn').addEventListener('click', async () => {
+    if (!state.selectedRel) return;
+    try {
+      await navigator.clipboard.writeText('Content/TestAudio/' + state.selectedRel);
+      toast('已复制源路径');
+    } catch {
+      toast('Content/TestAudio/' + state.selectedRel);
+    }
+  });
+  el('openAdoptBtn').addEventListener('click', openAdoptModal);
+  el('closeModalBtn').addEventListener('click', closeAdoptModal);
+  el('cancelAdoptBtn').addEventListener('click', closeAdoptModal);
+  el('confirmAdoptBtn').addEventListener('click', submitAdopt);
+  el('adoptBackdrop').addEventListener('click', (e) => {
+    if (e.target === el('adoptBackdrop')) closeAdoptModal();
+  });
+
+  el('waveBox').addEventListener('click', (e) => {
+    if (!state.waveBuffer) return;
+    const rect = el('waveBox').getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const target = frac * state.waveBuffer.duration;
+    state.playOffset = target;
+    drawWave(frac);
+    el('timeLbl').textContent = target.toFixed(2) + ' / ' + state.waveBuffer.duration.toFixed(2) + 's';
+    if (state.isPlaying) startPlaybackAt(target);
+  });
+
+  el('catTabs').querySelectorAll('.tab').forEach((t) => {
+    t.addEventListener('click', () => applyCategoryDefaults(t.dataset.cat));
+  });
+  el('actionPreset').addEventListener('change', (e) => {
+    const val = e.target.value;
+    el('targetNameInput').value = val;
+    el('sampleRateSelect').value = val.startsWith('attack') ? '32000' : '24000';
+    updateAdoptPreview();
+  });
+  ['unitSelect', 'targetNameInput', 'sampleRateSelect', 'monoChk', 'loopChk', 'inlineChk', 'binkChk', 'overwriteChk'].forEach((id) => {
+    el(id).addEventListener('input', updateAdoptPreview);
+    el(id).addEventListener('change', updateAdoptPreview);
+  });
+
+  window.addEventListener('resize', () => {
+    const dur = state.waveBuffer ? state.waveBuffer.duration : 0;
+    drawWave(dur > 0 ? getCurrentPlayPos() / dur : 0);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+    const inInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+    if (e.key === 'Escape') {
+      if (el('adoptBackdrop').classList.contains('show')) closeAdoptModal();
+      else if (inInput) document.activeElement.blur();
+      return;
+    }
+    if (e.key === '/' && !inInput) {
+      e.preventDefault();
+      el('searchInput').focus();
+      return;
+    }
+    if (inInput || el('adoptBackdrop').classList.contains('show')) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      if (state.selectedRel) togglePlayRel(state.selectedRel);
+      else if (state.filtered.length) selectItem(state.filtered[0].rel, true);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault(); moveSelection(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault(); moveSelection(-1);
+    } else if (e.key === 'f' || e.key === 'F') {
+      if (state.selectedRel) toggleFavorite(state.selectedRel);
+    } else if (e.key === 'l' || e.key === 'L') {
+      el('loopBtn').click();
+    } else if (e.key === 'c' || e.key === 'C') {
+      if (state.selectedRel) openAdoptModal();
+    }
+  });
+
+  loadCatalog(false);
+})();
+</script>
+</body>
+</html>

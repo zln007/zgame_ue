@@ -66,10 +66,11 @@ void Outline(const FBattle& Game, int32 Cell, TConstArrayView<FVector> Centers, 
 {
     const auto C = Centers[Cell];
     Shape.Center = C;
+    const int32 Sides = Game.Tiles[Cell].Square ? 4 : 6;
     bool Land[6];
-    for (int32 K = 0; K < 6; ++K)
+    for (int32 K = 0; K < Sides; ++K)
     {
-        const FVector Across = C + V[K] + V[(K + 1) % 6];
+        const FVector Across = C + V[K] + V[(K + 1) % Sides];
         Land[K] = Game.Tiles[Cell].Adjacent.ContainsByPredicate([&](int32 N) {
             return Game.Tiles[N].Terrain != 102 && (Centers[N] - Across).SizeSquared2D() < 1;
         });
@@ -78,16 +79,19 @@ void Outline(const FBattle& Game, int32 Cell, TConstArrayView<FVector> Centers, 
     // At a corner with two water cells, inset along their common edge.
     // Both cells then have exactly the same endpoint, including at a notch.
     FVector Inset[6];
-    for (int32 K = 0; K < 6; ++K)
+    for (int32 K = 0; K < Sides; ++K)
     {
-        const int32 Prev = (K + 5) % 6, Next = (K + 1) % 6;
+        const int32 Prev = (K + Sides - 1) % Sides, Next = (K + 1) % Sides;
         const auto Direction = (Land[Prev] ? V[Prev] : FVector::ZeroVector) +
                                (Land[K] ? V[Next] : FVector::ZeroVector);
         Inset[K] = -Direction.GetSafeNormal() * 11.5;
+        if (Sides==4)
+            Inset[K] = -((Land[Prev] ? V[Prev]+V[K] : FVector::ZeroVector) +
+                         (Land[K] ? V[Next]+V[K] : FVector::ZeroVector)) * (11.5/112.);
     }
-    for (int32 K = 0; K < 6; ++K)
+    for (int32 K = 0; K < Sides; ++K)
     {
-        const int32 Next = (K + 1) % 6;
+        const int32 Next = (K + 1) % Sides;
         const FVector A = C + V[K], B = C + V[Next];
         const auto Normal = (V[K] + V[Next]).GetSafeNormal();
         const auto View = Normal.X > .2 ? FBankSegment::Far : Normal.X < -.2 ? FBankSegment::Near : FBankSegment::Side;
@@ -157,6 +161,7 @@ void ZGame::BuildWater(const FBattle& Game, TConstArrayView<FVector> Centers, TC
     TArray<FBankSegment> Local;
     for (const auto& Cell : Water)
     {
+        const int32 OutlineSize = (!Game.Tiles.IsEmpty() && Game.Tiles[0].Square) ? 4*Pieces : Perimeter;
         Local.Reset();
         for (const auto& S : Coast)
             if ((S.A - Cell.Center).SizeSquared2D() < 112. * 112.)
@@ -172,16 +177,16 @@ void ZGame::BuildWater(const FBattle& Game, TConstArrayView<FVector> Centers, TC
         for (double Radius : {.5, .76, .9, 1.})
         {
             const int32 Start = Pool.P.Num();
-            for (int32 I = 0; I < Perimeter; ++I)
+            for (int32 I = 0; I < OutlineSize; ++I)
             {
                 Vertex(FMath::Lerp(Cell.Center, Cell.Boundary[I], Radius));
-                const int32 A = Start + I, B = Start + (I + 1) % Perimeter;
+                const int32 A = Start + I, B = Start + (I + 1) % OutlineSize;
                 if (Start == Center + 1)
                     Pool.Face(Center, A, B);
                 else
                 {
-                    Pool.Face(A - Perimeter, A, B);
-                    Pool.Face(A - Perimeter, B, B - Perimeter);
+                    Pool.Face(A - OutlineSize, A, B);
+                    Pool.Face(A - OutlineSize, B, B - OutlineSize);
                 }
             }
         }

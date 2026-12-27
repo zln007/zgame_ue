@@ -116,7 +116,12 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     {
         TestTrue(TEXT("GM spawn on the requested tile"), G.GMSpawn(Side, At + Offset, Card, Advanced).IsEmpty() &&
                  G.Army.Last().Cell == At + Offset);
-        G.Army.Last().Cooldown = 30;
+        auto& Unit = G.Army.Last();
+        // Place the opposing pair in melee contact instead of relying on random spawn offsets.
+        if (Offset == 0 && G.Army.Num() == 1) Unit.PreviousFeet = Unit.Feet = G.CenterXY(Unit.Cell);
+        if (Offset == 0 && G.Army[0].Side != Side)
+            Unit.PreviousFeet = Unit.Feet = G.Army[0].Feet + FIntPoint(G.BodyRadius(Unit) + G.BodyRadius(G.Army[0]), 0);
+        Unit.Cooldown = 30;
         return G.Army.Last();
     };
     for (int32 Stars : {1, 2, 3})
@@ -152,7 +157,7 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     {
         Reset(3);
         Add(Bat, 0, 0, Advanced).SwarmReady = 100;
-        TestEqual(TEXT("Six neighbors at the center"), G.Tiles[At].Adjacent.Num(), 6);
+        TestEqual(TEXT("Eight neighbors at the center"), G.Tiles[At].Adjacent.Num(), 8);
         for (int32 Cell : G.Tiles[At].Adjacent)
         {
             const auto& Ally = Add(Guard, 0, Cell - At);
@@ -189,14 +194,15 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     Add(Bat, 0);
     auto& Walker = Add(Guard, 0, 1);
     G.Cards[Guard].Speed = 1;
-    Walker.Next = At + 2;
-    Walker.Progress = .99f;
+    Walker.PathGoal = At + 2;
     TestFixedEqual(*this, TEXT("Reservation does not remove aura early"), G.BloodAura(Walker), .15f, .001f);
-    G.Step();
+    Walker.Cell = At + 2;
+    G.ResetFoot(Walker);
+    G.IndexArmy();
     TestTrue(TEXT("Leaving the last aura removes it on arrival"), Walker.Cell == At + 2 && !G.BloodAura(Walker));
-    Walker.Next = At + 1;
-    Walker.Progress = .99f;
-    G.Step();
+    Walker.Cell = At + 1;
+    G.ResetFoot(Walker);
+    G.IndexArmy();
     TestTrue(TEXT("Re-entering restores aura on arrival"), Walker.Cell == At + 1 && G.BloodAura(Walker) > 0);
 
     for (bool Advanced : {false, true})
@@ -210,11 +216,12 @@ bool FZVampireSkillsTest::RunTest(const FString&)
         const auto& Source = G.Army[0];
         TestTrue(TEXT("Cast and cooldown"), Source.SkillSlot == 4 && Source.SwarmReady == 1 + 16 * BattleTime::Hz &&
                  Source.CastingUntil == 1 + BattleTime::FromTenths(8));
-        TestFixedEqual(*this, TEXT("Actual HP from two bites"), Source.HP, 109.6f, .001f);
+        const FFixed SwarmBite = FMath::Max(FFixed(1), FFixed(G.Cards[Bat].Knowledge) * G.Cards[Bat].Vampire.DamageMul - G.Armor(G.Army[1]));
+        TestFixedEqual(*this, TEXT("Actual HP from two bites"), Source.HP, 100.f + 2 * SwarmBite * .4f, .001f);
         TestFalse(TEXT("Invincible target excluded"), G.Army[3].Bats.Active(G.Tick));
         for (int32 I = 0; I < 8 * BattleTime::Hz; ++I)
             G.Step();
-        TestFixedEqual(*this, TEXT("Exactly eight bites"), G.Army[1].HP, 54.f, .001f);
+        TestFixedEqual(*this, TEXT("Exactly eight bites"), G.Army[1].HP, 150.f - 8 * SwarmBite, .001f);
         TestFalse(TEXT("Expired"), G.Army[1].Bats.Active(G.Tick));
     }
 
@@ -222,10 +229,11 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     Add(Bat, 0);
     Add(Bat, 0).SwarmReady = 5;
     Add(Guard, 1, 1).HP = 150;
+    const FFixed SwarmBite = FMath::Max(FFixed(1), FFixed(G.Cards[Bat].Knowledge) * G.Cards[Bat].Vampire.DamageMul - G.Armor(G.Army[2]));
     G.Step();
     for (int32 I = 0; I < 5; ++I)
         G.Step();
-    TestFixedEqual(*this, TEXT("Refresh preserves first bite clock"), G.Army[2].HP, 138.f, .001f);
+    TestFixedEqual(*this, TEXT("Refresh preserves first bite clock"), G.Army[2].HP, 150.f - SwarmBite, .001f);
     TestEqual(TEXT("Second caster owns refresh"), G.Army[2].Bats.Owner.Serial, G.Army[1].Serial);
     TestEqual(TEXT("Next bite remains on original clock"), G.Army[2].Bats.Next, 1 + BattleTime::Hz);
     Add(Find(1004), 1, 1);
@@ -244,6 +252,33 @@ bool FZVampireSkillsTest::RunTest(const FString&)
     G.Army[0].HP = 1;
     G.Cast(2, 1);
     TestTrue(TEXT("Second death during cooldown"), G.Army[0].HP <= 0 && G.Kills[1] == 1);
+
+    // Physical swarm skips ghost (2003), hits min-1 floor on high armor, and respects 3038 physical reduction.
+    const int32 Ghost = Find(2003);
+    if (Ghost < 0) return false;
+    Reset(4);
+    Add(Bat, 0);
+    Add(Ghost, 1, 1);
+    G.Step();
+    TestFalse(TEXT("Physical swarm skips physical-immune ghost alone"), G.Army[1].Bats.Active(G.Tick) || G.Army[0].SwarmReady > G.Tick);
+    Reset(4);
+    Add(Bat, 0);
+    Add(Ghost, 1, 1);
+    Add(Guard, 1, 1, true).HP = 150;
+    G.Step();
+    const FFixed HeavyBite = FMath::Max(FFixed(1), (FFixed(G.Cards[Bat].Knowledge) * G.Cards[Bat].Vampire.DamageMul - G.Armor(G.Army[2])) *
+                                                   G.Cards[Guard].AdvancedSpec.Multipliers(4).PhysicalTaken);
+    TestTrue(TEXT("Swarm hits heavy infantry with physical reduction and skips co-located ghost"),
+        !G.Army[1].Bats.Active(G.Tick) && G.Army[2].Bats.Active(G.Tick));
+    TestFixedEqual(*this, TEXT("Swarm respects heavy infantry armor and 3038 physical reduction"), 150.f - G.Army[2].HP, HeavyBite, .001f);
+    const auto SavedGuardDef = G.Cards[Guard].Defense;
+    G.Cards[Guard].Defense = 100;
+    Reset(4);
+    Add(Bat, 0);
+    Add(Guard, 1, 1).HP = 150;
+    G.Step();
+    TestFixedEqual(*this, TEXT("Swarm hits min-1 floor against high armor"), 150.f - G.Army[1].HP, 1.f, .001f);
+    G.Cards[Guard].Defense = SavedGuardDef;
     return true;
 }
 #endif

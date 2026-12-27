@@ -198,6 +198,7 @@ struct FHandConfig
     // Hand-mode prices count live mines only. The legacy building mode uses Landscape.json.
     int32 MineCosts[3] = {}, MineUpgradeCost = 0;
     int32 RecruitCost = 0, RecruitUnlock = 0, RecruitCooldown = 0;
+    int32 CampBuildTicks = 0;
     int32 MineCost(int32 Built) const
     {
         return MineCosts[FMath::Min(Built, int32(UE_ARRAY_COUNT(MineCosts)) - 1)];
@@ -224,9 +225,9 @@ struct FHandConfig
             if ((Roll -= StarOdds[Tier - 1][I]) <= 0) return I;
         return HandRules::Breakthrough;
     }
-    static int32 MergeSum(int32 A, int32 B)
+    int32 MergeSum(int32 A, int32 B, bool Legacy = false) const
     {
-        return A == 0 || B == 0 ? A + B + 1 : A + B;
+        return A == 0 || B == 0 || (!Legacy && FMath::Max(A, B) >= MergeThreshold - 1) ? A + B + 1 : A + B;
     }
     int32 MergeLevel(int32 Sum) const { return Sum >= MergeThreshold ? HandRules::Breakthrough : Sum; }
     int32 MergeRefund(int32 Sum) const { return FMath::Max(0, Sum - MergeThreshold) * OverflowGoldPerStar; }

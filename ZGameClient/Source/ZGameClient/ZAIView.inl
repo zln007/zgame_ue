@@ -128,13 +128,15 @@ void FPaint::Tactics()
         Btn(TEXT("单步"),1078,14,108,44,E::Next);
         Btn(TEXT("重来"),1198,14,112,44,E::Restart,0,true);
         Board(18*Kx,91*Kx,890*Kx,636*Kx);
-        const float Step = FMath::Min(820.f/(Sim.Cols+.5f), 560.f/(Sim.Rows*.78f));
-        const float Dy = Step*.78f;
+        const int32 CommandRows=FMath::DivideAndRoundUp(Sim.Commands[0].Num(),CommandColumns);
+        const float Aspect = Sim.RTS() ? 1.f : .78f;
+        const float Step = FMath::Min(820.f/(Sim.Cols+.5f), (560.f-44*CommandRows)/(Sim.Rows*Aspect));
+        const float Dy = Step*Aspect;
         auto Center = [&](int32 At)
         {
             const int32 R = At / Sim.Cols;
-            return FVector2D(463 + (At % Sim.Cols + (R & 1)*.5f - Sim.Cols*.5f + .25f)*Step,
-                             404 + (R - (Sim.Rows - 1)*.5f)*Dy);
+            return FVector2D(463 + (At % Sim.Cols + (Sim.RTS() ? .5f : (R & 1)*.5f+.25f) - Sim.Cols*.5f)*Step,
+                             404-22*CommandRows + (R - (Sim.Rows - 1)*.5f)*Dy);
         };
         for (int32 I = 0; I < Sim.Tiles.Num(); ++I)
         {
@@ -155,9 +157,17 @@ void FPaint::Tactics()
             if (V.Next >= 0)
                 Q = FMath::Lerp(Q,Center(V.Next),float(V.Progress));
             const bool Focused = V.Serial == UI.Focus;
-            const float Radius = Step * (Focused ? .205f : .166f);
-            Q.X += (V.Side ? 1 : -1)*Step*.21f;
-            Q.Y += (V.Slot%3-1)*Dy*.16f;
+            const float Radius = Step * (Sim.RTS() ? float(Sim.BodyRadius(V))/Sim.GridScale : (Focused ? .205f : .166f));
+            if (Sim.RTS())
+            {
+                const auto D = Sim.FeetXY(V)-Sim.CenterXY(V.Cell);
+                Q+=FVector2D(D.X*Step,D.Y*Dy)/Sim.GridScale;
+            }
+            else
+            {
+                Q.X += (V.Side ? 1 : -1)*Step*.21f;
+                Q.Y += (V.Slot%3-1)*Dy*.16f;
+            }
             const auto& Info = Sim.Cards[V.Card];
             const L Ink = Focused ? Gold : V.Side ? Red : Blue;
             Box((Q.X-Radius)*Kx,(Q.Y-Radius)*Kx,2*Radius*Kx,2*Radius*Kx,Ink,Radius*Kx);
@@ -165,7 +175,17 @@ void FPaint::Tactics()
             Box((Q.X-Radius)*Kx,(Q.Y+Radius+2)*Kx,Radius*2*Kx,3*Kx,Deep);
             Box((Q.X-Radius)*Kx,(Q.Y+Radius+2)*Kx,Radius*2*Kx*FMath::Clamp(float(V.HP/Sim.MaxHP(V)),0.f,1.f),3*Kx,Ink);
         }
-        Label(TEXT("我方     ·     金色为当前兵种     ·     敌方"),464,699,814,16,Dim);
+        if (!CommandRows)
+            Label(TEXT("我方     ·     金色为当前兵种     ·     敌方"),464,699,814,16,Dim);
+        else
+            for (int32 I=0; I<Sim.Commands[0].Num(); ++I)
+            {
+                const auto& Name=Sim.Commands[0][I];
+                const bool On=Sim.ActiveCommands[0].Contains(Name);
+                const int32 Row=I/CommandColumns;
+                const int32 Count=FMath::Min(CommandColumns,Sim.Commands[0].Num()-Row*CommandColumns);
+                Btn(Name+(On?TEXT("  开"):TEXT("  关")),464-86*Count+172*(I%CommandColumns),674-46*Row,164,42,E::ToggleCommand,I,On);
+            }
         Plate(922,91,394,636,Panel,Edge);
         Label(TEXT("对战预设"),1119,121,350,19,Gold);
         for (int32 I = 0; I < Cases.Num(); ++I)
@@ -269,20 +289,17 @@ void FPaint::Tactics()
     Label(TEXT("载入模板"),1267,35,81,16,Cream);
     Tap(1187,14,128,42,E::Library,0);
 
-    for (int J=0;J<2;++J)
     {
-        const float X = 19 + 103*J;
-        const bool On = J ? !UI.Redo.IsEmpty() : !UI.Undo.IsEmpty();
+        const bool On = !UI.Undo.IsEmpty();
         const L Color = On ? Paper : RGB(0x94a5b5);
-        Metal(X,692,90,40);
-        const float Dir = J ? -1 : 1, Ax = X + 20 - Dir*6;
-        Line(Ax,710,Ax+Dir*14,710,Color,2.2);
-        Line(Ax+Dir*14,710,Ax+Dir*14,718,Color,2.2);
-        Line(Ax,710,Ax+Dir*5,705,Color,2.2); Line(Ax,710,Ax+Dir*5,715,Color,2.2);
-        Label(J ? TEXT("重做") : TEXT("撤销"),X+58,712,45,16,Color);
-        if (On) Tap(X,692,90,40,J ? E::Redo : E::Undo,0);
+        Metal(19,692,90,40);
+        Line(33,710,47,710,Color,2.2);
+        Line(47,710,47,718,Color,2.2);
+        Line(33,710,38,705,Color,2.2); Line(33,710,38,715,Color,2.2);
+        Label(TEXT("撤销"),77,712,45,16,Color);
+        if (On) Tap(19,692,90,40,E::Undo,0);
     }
-    if (UI.Dirty) Label(TEXT("有未保存的修改"),287,712,150,14,Muted);
+    if (UI.Dirty) Label(TEXT("有未保存的修改"),184,712,150,14,Muted);
     Question(922,712,-1,24);
     for (E Op : {E::Save,E::Equip})
     {

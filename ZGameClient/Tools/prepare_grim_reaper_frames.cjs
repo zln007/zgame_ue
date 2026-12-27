@@ -3,7 +3,7 @@
 const prepare = require('./registered_gif.cjs');
 const takes = {
   idle: {size:[388,466], pages:36, delayMs:50, anchor:[232,428], ppu:8.2, loop:true,
-    ids:[0,6,12,18,24,30], times:Array(6).fill(300)},
+    ids:[0,3,6,9,12,15,18,21,24,27,30,33], times:Array(12).fill(150)},
   run: {size:[378,410], pages:36, delayMs:50, anchor:[225,396], ppu:8, loop:true,
     ids:[0,4,9,13,18,22,27,31], times:[200,250,200,250,200,250,200,250]},
   // Frame 9 is the first forward contact. Skip the clipped blade in 16

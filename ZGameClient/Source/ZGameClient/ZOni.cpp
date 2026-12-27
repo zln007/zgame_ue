@@ -143,10 +143,12 @@ void FBattle::SpawnClones(int32 Parent)
 FBattle::FOniTargets FBattle::MaskTargets(const FSoldier& U) const
 {
     FOniTargets Targets;
+    const bool Physical = TypedSkillDamage() && AttackKind(U) == EDamageKind::Physical;
     auto Visit = [&](int32 Cell)
     {
         for (int32 I : Tiles[Cell].Occupants)
-            if (&Army[I] != &U && Army[I].HP > 0 && !Army[I].Invincible(Tick))
+            if (&Army[I] != &U && Army[I].HP > 0 && !Army[I].Invincible(Tick) &&
+                !(Physical && Cards[Army[I].Card].Spec(Army[I].Form).Ghost.ImmunePhysical))
                 Targets.Add(I);
     };
     Visit(U.Cell);
@@ -238,11 +240,13 @@ bool FBattle::TryOniCast(FSoldier& U, const FAIOrder& Order)
     U.Oni.MaskReady = StartCooldown(U, R.Mask, R.MaskCD);
     U.Oni.MaskUntil = Tick + R.MaskDuration;
     const FFixed Attack = EffectiveAttack(U);
-    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
+    const EDamageKind Kind = TypedSkillDamage() ? AttackKind(U) : EDamageKind::Untyped;
+    const FFixed DefenseScale = TypedSkillDamage() ? DefenseScaleFor(Kind) : FFixed(0);
+    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form, Kind};
     for (int32 I : Targets)
     {
-        const FStrikeResult Result = Strike(I, MaxHP(Army[I]) * R.MaskDamage, 0, nullptr, false,
-                                    U.Cell, false, &Owner, EMageHit::Awakening, EDamageKind::Untyped);
+        const FStrikeResult Result = Strike(I, MaxHP(Army[I]) * R.MaskDamage, DefenseScale, nullptr, false,
+                                    U.Cell, false, &Owner, EMageHit::Awakening, Kind);
         OniHit(U, I, Result, Attack, true);
     }
     return true;
@@ -275,7 +279,7 @@ void FBattle::OniHit(FSoldier& U, int32 Target, FStrikeResult Hit, FFixed Attack
         return;
     auto& Fire = T.Yomi;
     const int32 Stacks = Fire.Active(Tick) ? Fire.Stacks + 1 : 1;
-    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
+    const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form, AttackKind(U)};
     if (Stacks >= R.MaxStacks)
     {
         // Keep the animation phase until the pending fifth strike reaches the victim.
@@ -299,8 +303,11 @@ void FBattle::TickYomi(FSoldier& U)
     {
         const auto Owner = Fire.Owner;
         Fire.Next += BattleTime::Hz;
-        const FStrikeResult Result = Strike(int32(&U - Army.GetData()), Fire.Stacks * Fire.Damage, 0, nullptr, false,
-                                    Owner.Cell, false, &Owner, EMageHit::Yomi, EDamageKind::Untyped);
+        const EDamageKind Resolved = Owner.Kind != EDamageKind::Untyped ? Owner.Kind : EDamageKind::Magic;
+        const EDamageKind Kind = TypedSkillDamage() ? Resolved : EDamageKind::Untyped;
+        const FFixed DefenseScale = TypedSkillDamage() ? DefenseScaleFor(Kind) : FFixed(0);
+        const FStrikeResult Result = Strike(int32(&U - Army.GetData()), Fire.Stacks * Fire.Damage, DefenseScale, nullptr, false,
+                                    Owner.Cell, false, &Owner, EMageHit::Yomi, Kind);
         if (Result.Amount > 0 && U.HP > 0 && Fire.CurseTicks)
             U.NoHealUntil = FMath::Max(U.NoHealUntil, Tick + Fire.CurseTicks);
     }

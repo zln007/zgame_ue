@@ -105,7 +105,7 @@ async function extract(unit,frame,clip,n,spec,folder) {
     if(process.argv.length>3&&!process.argv.slice(3).includes(unit))continue;
     // Their latest takes are already registered directly from the new videos.
     if(unit==='angel' || unit==='angel_v2')continue;
-    const video=path.join(raw,spec.file),folder=path.join(game,'Content/B/battleunits',unit);
+    const video=path.join(raw,spec.file),folder=path.join(game,'ArtSource/battleunits',unit);
     assert.equal(sha(fs.readFileSync(video)),spec.sha256,unit);
     const clip=read(path.join(folder,'animation.json')).actions.run;
     assert.equal(spec.indices.length,clip.frameCount);

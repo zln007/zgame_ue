@@ -10,19 +10,17 @@ const all = process.argv.includes('--all');
 const out = path.join(project, 'Saved/Review', all ? 'BattleActions' : 'BattleHD3');
 const titles = { idle: '待机', run: '跑动', attack: '普攻', 'skill/skill5_1':'冲锋收尾' };
 async function verify(unit, act, times) {
-  const root = path.join(B, 'battleunits', unit.dir);
+  const root = path.join(project, 'ArtSource/battleunits', unit.dir);
   const spec = path.join(root, 'animation.json');
   const a = act.startsWith('skill/') ? require(path.join(root,act,'animation.json')).clip
                                    : fs.existsSync(spec) && require(spec).actions[act];
-  const tier = ['hd3','hd',''].find(d=>times.every((_,i)=>fs.existsSync(path.join(root,d,act,(i+1)+'.png'))));
+  const tier = ['hd3',''].find(d=>times.every((_,i)=>fs.existsSync(path.join(root,d,act,(i+1)+'.png'))));
   assert.notEqual(tier,undefined,unit.dir+'/'+act);
-  const density = tier==='hd3'?3:tier==='hd'?2:1;
+  const density = tier==='hd3'?3:1;
   const dir = path.join(root, tier, act);
   const name = ((all ? unit.dir : unit.dir.split('/')[0]) + '-' + act).replaceAll('/','-');
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.png'));
-  // The legacy subpackage contains five surplus mounted idle files outside the UE manifest.
-  if(!tier && act==='idle' && ['knight','knight_v2'].includes(unit.dir))assert(files.length>=times.length,dir);
-  else assert.equal(files.length,times.length,dir);
+  assert.equal(files.length,times.length,dir);
   if(a)assert.deepEqual(a.durationMs,times,dir);
   const list = [];
   for (let i = 0; i < times.length; i++) {
@@ -98,12 +96,12 @@ async function verify(unit, act, times) {
   const variants = data.units.flatMap(u => u.advPortrait ? [u,{...u.advPortrait, name:u.advName}] : [u]);
   if(all) {
     const dir='zombie_v2/decay';
-    const motion = require(path.join(B,'battleunits',dir,'animation.json'));
+    const motion = require(path.join(project,'ArtSource/battleunits',dir,'animation.json'));
     variants.push({dir, name:'尸王（腐化外观）',clips:Object.fromEntries(Object.entries(motion.actions).map(([k,v])=>[k,v.durationMs]))});
   }
   for (const unit of variants) {
     const folder = 'hd3';
-    const root = path.join(B, 'battleunits', unit.dir, folder);
+    const root = path.join(project, 'ArtSource/battleunits', unit.dir, folder);
     if (!all && !Object.keys(unit.clips).some(a=>fs.existsSync(path.join(root,a)))) continue;
     units++;
     const entries = Object.entries(unit.clips);

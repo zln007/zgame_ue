@@ -33,6 +33,7 @@ struct FCampGate
         case 2004: return Advanced ? FArch{122, 29, 163, 185, 239} : FArch{117, 30, 158, 184, 239};
         case 2005: return {126, 19, 163, 184, 229};
         case 2006: return {116, 25, 157, 188, Advanced ? 226.f : 225.f, true};
+        case 2014: return Advanced ? FArch{128, 28, 164, 187, 223, true} : FArch{128, 29, 161, 184, 222, true};
         default: return {};
         }
     }
@@ -51,7 +52,9 @@ struct FCampGate
         return {A, Axis - Up * (A.Floor * Unit),
                 Axis - Up * (247 * Unit) - FVector::ForwardVector * (38 * Unit), Unit, Id};
     }
-    int32 ContactMs() const { return FCampMarch::ContactMs(Card); }
+    // The captain spawns in the adjacent cell. Only the rendering crosses the dock.
+    int32 ContactMs() const { return Card == 2014 ? 260 : FCampMarch::ContactMs(Card); }
+    float JoinMarch(float Ms) const { return FMath::SmoothStep(float(ContactMs()), float(CueMs), Ms); }
     float Open(float Ms) const
     {
         return FMath::SmoothStep(0.f, 144.f, Ms) *
@@ -77,13 +80,20 @@ struct FCampGate
     {
         const float Step = FMath::SmoothStep(78.f, float(ContactMs()), Ms);
         const FVector Front = FMath::Lerp(Sill + Up * (6 * Pixel), Threshold, Step);
-        return FMath::Lerp(Front, Destination, Progress);
+        FVector At = FMath::Lerp(Front, Destination, Progress);
+        // For a rear spawn, clear the steps laterally before turning behind the neighbouring hull.
+        if (Card == 2014 && Destination.X > Threshold.X)
+            At.X = FMath::Lerp(Front.X, Destination.X, Progress * Progress);
+        return At;
     }
 };
+
+inline constexpr int32 TamerArrivalMs = 800;
 
 // Building light and arrival ring lifetime only. Travel to the first cell can take longer.
 inline int32 CampArrivalDuration(int32 Id)
 {
+    if (Id == 2013) return TamerArrivalMs;
     if (Id == 2010) return FPagodaSummon::DurationMs;
     if (FGraveExit::Supports(Id)) return FGraveExit::CueMs;
     return FCampGate::Supports(Id) ? FCampGate::CueMs : FMarchPose::SpawnDurationMs;

@@ -14,24 +14,38 @@ const {units,neutralUnits=[]}=read(project+'/Content/B/config/Landscape.json');
 const check=process.argv.includes('--check'), selection=process.argv.slice(2).filter(a=>a!=='--check');
 const demo='SrcTexture/demo/', char='SrcTexture/character2/';
 const art={
-  '1002_v2':i=>demo+'人族重装枪兵/animation_source/idle/'+i+'.png',
-  '1006_v2':i=>demo+'人族皇家骑兵/animation_source_hd/idle/'+i+'.png',
+  2014:i=>char+'幽灵船长/animation_source_registered/portrait/'+i+'.png',
+  '2014_v2':i=>char+'幽冥提督/animation_source_registered/portrait/'+i+'.png',
+  '1002_v2':i=>demo+'人族重装枪兵/animation_source/idle_12/'+i+'.png',
+  '1006_v2':i=>demo+'人族皇家骑兵/animation_source_hd/idle_12/'+i+'.png',
   1001:i=>char+'人族盾兵/idle_'+String(i).padStart(4,'0')+'.png',
-  1002:i=>demo+'人族枪兵/approved_blade_sweep/idle/'+i+'.png',
-  1006:i=>demo+'人族重装骑兵/animation_source_hd/idle/'+i+'.png',
+  1002:i=>demo+'人族枪兵/approved_blade_sweep/idle_12/'+i+'.png',
+  1006:i=>char+'人族重装骑兵/animation_source_hd/idle_12/'+i+'.png',
 };
-const transparentIdle={2007:'死亡骑士','2007_v2':'黑暗统领',2010:'鬼武者','2010_v2':'黄泉将军',2011:'死神',2012:'天秤判官'};
+const transparentIdle={2007:'死亡骑士','2007_v2':'黑暗统领',2010:'鬼武者','2010_v2':'黄泉将军',2011:'死神',2012:'天秤判官',2013:'御鬼者','2013_v2':'半神御鬼者'};
 const cast={...transparentIdle,1008:'天使',2001:'骷髅兵',2002:'丧尸',2003:'鬼魂',2004:'石像鬼',2005:'吸血鬼',2006:'死灵法师','2006_v2':'死灵教主',
  '2001_v2':'骷髅勇士','2003_v2':'怨灵','2004_v2':'黑曜石石像鬼','2005_v2':'吸血鬼伯爵'};
 function take(id) {
-  if(id==='1008_v2')return [char+'炽天使/idle.mp4',[0,16,32,48,64,80]];
-  const base=char+cast[id]+'/';
+  const name = id === '1008_v2' ? '炽天使' : cast[id];
+  const base=char+name+'/';
   const clip=read(base+'animation_source_registered/source.json').actions.idle;
   if(clip.source)return [base+clip.source,clip.frames.map(f=>f.sourceFrame0)];
   return [clip.sourceVideo,clip.sourceFrames0];
 }
-function video(id) {
+async function video(id) {
   const [src,keys]=take(id);
+  if (src.toLowerCase().endsWith('.gif')) {
+    const gif=sharp(src,{animated:true});
+    const {width:w,pageHeight:h}=await gif.metadata();
+    const pixels=await gif.ensureAlpha().raw().toBuffer(),stride=w*h*4;
+    const out=[];
+    for(const [i,n] of keys.entries()){
+      const file=temp+'/'+id+'-'+(i+1)+'.png';
+      await sharp(pixels.subarray(n*stride,(n+1)*stride),{raw:{width:w,height:h,channels:4}}).png().toFile(file);
+      out.push(file);
+    }
+    return out;
+  }
   execFileSync(ffmpeg(),['-loglevel','error','-y','-i',src,'-vf',
     'select='+keys.map(i=>'eq(n\\,'+i+')').join('+'),'-fps_mode','passthrough',temp+'/'+id+'-%d.png']);
   return keys.map((_,i)=>temp+'/'+id+'-'+(i+1)+'.png');
@@ -156,7 +170,7 @@ function publish(file,bytes) {
 }
 async function render(unit) {
   const {id,clips}=unit, count=clips.idle.length;
-  const files=art[id]?clips.idle.map((_,i)=>art[id](i+1)):rigs[id]?await poses(id,count):video(id);
+  const files=art[id]?clips.idle.map((_,i)=>art[id](i+1)):rigs[id]?await poses(id,count):await video(id);
   assert.equal(files.length,count);
   const frames=[];
   for (const f of files) frames.push(await frame(f,id));

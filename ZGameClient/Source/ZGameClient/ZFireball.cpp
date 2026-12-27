@@ -71,7 +71,7 @@ void FBattle::ResolveFireballs()
     Fireballs.RemoveAll([this](const FFireballShot& Shot) { return (Tick - Shot.Contact) * BattleTime::Ms >= Shot.BurstMs; });
     for (auto& U : Army)
     {
-        if (U.Fireball.Cell == INDEX_NONE || U.HP <= 0 || U.Frost.Frozen(Tick))
+        if (U.Fireball.Cell == INDEX_NONE || U.HP <= 0 || U.Frost.Disabled(Tick))
             continue;
         const auto& Rules = Cards[U.Card].Spec(U.Form).Fireball;
         if (Tick == U.Fireball.Start + Rules.ReleaseTicks)
@@ -89,7 +89,7 @@ void FBattle::ResolveFireballs()
         const auto& Owner = Shot.Owner;
         const auto& Rules = Cards[Owner.Card].Spec(Owner.Form).Fireball;
         StrikeSkillBuilding(Owner, FFireballRules::Slot, Shot.TargetCell, Rules.Damage, EDamageKind::Magic, EMageHit::Fireball);
-        for (int32 I : Tiles[Shot.TargetCell].Occupants)
+        for (int32 I : InTarget(Shot.TargetCell, SkillRadius(TEXT("1017"), TargetRadius)))
         {
             auto& T = Army[I];
             if (T.Side == Owner.Side || T.HP <= 0 || T.Invincible(Tick))

@@ -74,6 +74,8 @@ bool FZMonkTest::RunTest(const FString&)
         Card.Stars = Stars;
         Card.Advanced = false;
         C = G.Rows / 2 * G.Cols + G.Cols / 2;
+        for (auto& Unit : G.Cards)
+            Unit.Speed = Unit.AdvancedSpec.Speed = 0;
         for (auto& Tile : G.Tiles)
             Tile.Terrain = 0;
     };
@@ -82,6 +84,7 @@ bool FZMonkTest::RunTest(const FString&)
         TestTrue(TEXT("Spawn"), G.GMSpawn(Side, C + D, Index(Id), Advanced).IsEmpty());
         auto& U = G.Army.Last();
         U.Cooldown = 30;
+        if (D || Id == 1004) U.PreviousFeet = U.Feet = G.CenterXY(U.Cell);
         return U;
     };
     auto Through = [&](int32 End)
@@ -109,6 +112,8 @@ bool FZMonkTest::RunTest(const FString&)
              G.Army[0].Next == INDEX_NONE && G.Army[2].HP == 50);
     G.Step();
     TestTrue(TEXT("Exactly one 28 HP heal"), G.Army[2].HP == 78 && G.Army[1].HP == 140 && G.Army[3].HP == 1);
+    TestEqual(TEXT("Monk heal records HealEffectAt"), G.Army[2].HealEffectAt, G.Tick);
+    TestEqual(TEXT("Monk heal records HealAudioAt"), G.Army[2].HealAudioAt, G.Tick);
     Reset(1);
     Add(1004, 0, 0).HP -= 5;
     Through(1 + Card.Monk.ReleaseTicks);
@@ -158,6 +163,7 @@ bool FZMonkTest::RunTest(const FString&)
     const auto& Ward = G.Army[1].Ward;
     TestTrue(TEXT("Ward prefers another ally and expires at ten seconds"),
              Ward.Amount == 128 && Ward.Maximum == 128 && Ward.Active(G.Tick + 10 * BattleTime::Hz - 1) && !Ward.Active(G.Tick + 10 * BattleTime::Hz));
+    TestTrue(TEXT("Monk ward records WardEffectAt"), G.Army[1].WardEffectAt.IsSet() && *G.Army[1].WardEffectAt == G.Tick);
     const FFixed BoneHit = G.Cards[Index(2001)].Attack * 1.1f;
     for (FFixed Absorb : {FFixed(5), BoneHit + 9})
     {
@@ -190,17 +196,17 @@ bool FZMonkTest::RunTest(const FString&)
     Through(Card.Monk.ReleaseTicks);
     TestTrue(TEXT("Only the advanced form targets the nearest undead cell"),
              G.Army[0].Monk.Slot == 6 && G.Army[0].Monk.Ready(6) == 1 + 8 * BattleTime::Hz && G.Army.Num() == 7);
-    const FFixed SmiteHP = G.Army[1].HP + G.Army[2].HP;
+    const FFixed SmiteHP = G.Army[1].HP + G.Army[2].HP + G.Army[6].HP;
     G.Step();
-    TestTrue(TEXT("Smite bypasses ward, excluding elite, human, friendly and other cells"),
-             !G.Soldier(1) && !G.Soldier(2) && G.Army.Num() == 5 && G.Kills[0] == 2 &&
-             G.Reports[0][M].Damage == SmiteHP && G.Impacts.Num() == 2 && G.Impacts[0].Smite &&
-             G.Impacts[0].Projectile == EAttackProjectile::None && G.Deaths.Num() == 2 && G.Deaths[0].ContactMs == G.Tick * BattleTime::Ms);
+    TestTrue(TEXT("Smite reaches adjacent undead, excluding elite, human and friendly targets"),
+             !G.Soldier(1) && !G.Soldier(2) && G.Army.Num() == 4 && G.Kills[0] == 3 &&
+             G.Reports[0][M].Damage == SmiteHP && G.Impacts.Num() == 3 && G.Impacts[0].Smite &&
+             G.Impacts[0].Projectile == EAttackProjectile::None && G.Deaths.Num() == 3 && G.Deaths[0].ContactMs == G.Tick * BattleTime::Ms);
     Reset(4);
     Add(1004, 0, 0, true).Monk.Ready(4) = 100;
     Add(2001, 1, 2);
     Through(Card.Monk.ReleaseTicks);
-    G.Army[1].Cell = C + 1;
+    G.Army[1].Cell = C + 4;
     G.Step();
     TestTrue(TEXT("Empty target cell produces no impact"), G.Army.Num() == 2 && G.Impacts.IsEmpty());
 
@@ -219,6 +225,42 @@ bool FZMonkTest::RunTest(const FString&)
     G.Step();
     TestTrue(TEXT("An upgraded player camp produces a priest"),
              G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced && G.Army[0].HP == 121);
+
+    // Priest (advanced 1004) heal & ward record presentation timestamps
+    Reset(4);
+    Add(1004, 0, 0, true);
+    Add(1001, 0, 1).HP = 80;
+    const auto* PriestHeal = Card.AdvancedSpec.Monk.Spells.FindByPredicate(
+        [](const FMonkSpell& S) { return S.Slot == FMonkSpell::Heal; });
+    if (!TestNotNull(TEXT("Priest has heal spell"), PriestHeal)) return false;
+    Through(1 + Card.AdvancedSpec.Monk.ReleaseTicks);
+    TestTrue(TEXT("Priest heal records HealEffectAt"),
+             G.Army[1].HP == 80 + PriestHeal->Amount && G.Army[1].HealEffectAt == G.Tick &&
+             G.Army[1].HealAudioAt == G.Tick);
+    Through(1 + Card.AdvancedSpec.Monk.CastTicks + Card.AdvancedSpec.Monk.ReleaseTicks);
+    TestTrue(TEXT("Priest ward records WardEffectAt"),
+             G.Army[1].Ward.Active(G.Tick) && G.Army[1].WardEffectAt.IsSet() && *G.Army[1].WardEffectAt == G.Tick);
+
+    // Lifesteal heals keep visual cue (where authored) without playing heal audio
+    Reset(4);
+    auto& Vamp = Add(2005, 0, 0);
+    Vamp.HP = 50;
+    Vamp.Cooldown = 0;
+    Add(1001, 1, 0);
+    G.Step();
+    TestTrue(TEXT("Vampire lifesteal sets neither HealEffectAt nor HealAudioAt"),
+             Vamp.HP > 50 && Vamp.HealEffectAt == INDEX_NONE && Vamp.HealAudioAt == INDEX_NONE);
+
+    Reset(4);
+    auto& Seraph = Add(1008, 0, 0, true);
+    Seraph.HP = 50;
+    Seraph.Angel.SwordUntil = 100;
+    for (int32& ReadyAt : Seraph.Angel.ReadyAt) ReadyAt = 100;
+    Seraph.Cooldown = 0;
+    Add(1001, 1, 0);
+    G.Step();
+    TestTrue(TEXT("Seraph holy sword lifesteal keeps HealEffectAt without HealAudioAt"),
+             Seraph.HP > 50 && Seraph.HealEffectAt == G.Tick && Seraph.HealAudioAt == INDEX_NONE);
     return true;
 }
 
@@ -289,8 +331,10 @@ bool FZWardMatchTest::RunTest(const FString&)
                          !G.GMUsed && Camp.Site == ESite::Camp && Camp.Card == M &&
                          Camp.CampForm() == Form);
                 const auto& Ward = Target->Ward;
-                TestTrue(TEXT("The live effect and the bar share the same lifetime"),
-                         Ward.Fraction(G.Tick) == 1 && Ward.Fraction(Ward.Until) == 0);
+                // A shield can already have absorbed damage during its release tick.
+                TestTrue(TEXT("The live effect and the bar share the same lifetime and remaining amount"),
+                         Ward.Active(G.Tick) && Ward.Maximum == Spell->Amount &&
+                         Ward.Fraction(G.Tick) == Ward.Amount / Ward.Maximum && Ward.Fraction(Ward.Until) == 0);
                 UE_LOG(LogTemp, Display, TEXT("Ward match: advanced %d, seed %d, tick %d, camp %d, target cell %d, ward %g"),
                        Advanced, Seed, G.Tick, Caster->Home, Target->Cell, double(Ward.Amount));
                 Protected = true;
@@ -342,22 +386,30 @@ void AZBattleHUD::CheckMonkFX()
             else if (Drain)
                 Game.Cards[Index].AdvancedSpec.Speed = 0; // Keep the priest out of the ward close-up after smite.
         }
+        // Anchor the patient exactly one cell from the healer for the foot-radius preview.
+        for (int32 I : {0, 1})
+            Game.Army[I].Feet = Game.Army[I].PreviousFeet = Game.CenterXY(Game.Army[I].Cell);
         Game.Army[1].HP -= 28;
-        Game.Army[1].Poison = {10, 30};
+        Game.Army[1].Poison = {BattleTime::Hz, 3 * BattleTime::Hz};
         Game.Army[1].RevealHealth(0);
     }
     const int32 Frame = TestStep - 6;
     SamplePreview(Frame);
     if (Frame == 120)
     {
-        if (Game.Army.Num() != 2 || Game.Kills[0] != 2 || Game.Army[1].HP != Game.MaxHP(Game.Army[1]) ||
-            Game.Army[1].Healed != 28 || Game.Army[1].Ward.Amount != 128)
+        const auto* Ward = Game.Army.IsEmpty() ? nullptr :
+            Game.Cards[Game.Army[0].Card].Spec(Game.Army[0].Form).Monk.Spells.FindByPredicate(
+                [](const FMonkSpell& Spell) { return Spell.Slot == FMonkSpell::Ward; });
+        if (!Ward || Game.Army.Num() != 2 || Game.Kills[0] != 2 || Game.Army[1].HP != Game.MaxHP(Game.Army[1]) ||
+            Game.Army[1].Healed != 28 || Game.Army[1].Ward.Amount != Ward->Amount)
         {
-            UE_LOG(LogTemp, Error, TEXT("Monk cast sequence failed"));
+            UE_LOG(LogTemp, Error, TEXT("Monk cast sequence failed (units=%d kills=%d healed=%g ward=%g)"),
+                Game.Army.Num(), Game.Kills[0], Game.Army.Num() > 1 ? double(Game.Army[1].Healed) : 0.,
+                Game.Army.Num() > 1 ? double(Game.Army[1].Ward.Amount) : 0.);
             TestStep = INDEX_NONE;
             return;
         }
-        UE_LOG(LogTemp, Display, TEXT("Monk preview OK: heal 28, ward 128, smite 2"));
+        UE_LOG(LogTemp, Display, TEXT("Monk preview OK: heal 28, ward %g, smite 2"), double(Ward->Amount));
         if (!Drain)
         {
             TestStep = INDEX_NONE;
@@ -368,9 +420,10 @@ void AZBattleHUD::CheckMonkFX()
     if (Drain && Frame >= 120)
     {
         auto& Ally = Game.Army[1];
+        const FFixed MaxWard = Ally.Ward.Maximum;
         if (Frame == 129 || Frame == 159 || Frame == 189)
-            Ally.Ward.Absorb(Frame == 129 ? 64 : 32, Game.Tick);
-        const float Expected = Frame < 129 ? 128 : Frame < 159 ? 64 : Frame < 189 ? 32 : 0;
+            Ally.Ward.Absorb(Frame == 129 ? MaxWard / 2 : MaxWard / 4, Game.Tick);
+        const FFixed Expected = Frame < 129 ? MaxWard : Frame < 159 ? MaxWard / 2 : Frame < 189 ? MaxWard / 4 : FFixed(0);
         if (Ally.HP != Game.MaxHP(Ally) || Ally.ShowHealth(Game.Tick) || Ally.Ward.Amount != Expected)
         {
             UE_LOG(LogTemp, Error, TEXT("Ward drain failed at frame %d"), Frame);

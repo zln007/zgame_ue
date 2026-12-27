@@ -3,10 +3,46 @@ import argparse
 import json
 from pathlib import Path
 import io
+import math
 import wave
 
 import numpy as np
-from scipy.signal import resample_poly
+try:
+    from scipy.signal import resample_poly
+except ImportError:
+    def resample_poly(x, up, down, window=('kaiser', 9)):
+        g = math.gcd(up, down)
+        up //= g
+        down //= g
+        if up == 1 and down == 1:
+            return np.asarray(x, dtype=np.float64).copy()
+        beta = float(window[1]) if isinstance(window, tuple) else 9.0
+        max_rate = max(up, down)
+        f_c = 1.0 / max_rate
+        half_len = 10 * max_rate
+        ntaps = 2 * half_len + 1
+        n = np.arange(ntaps) - half_len
+        alpha = (ntaps - 1) / 2.0
+        k_win = np.i0(beta * np.sqrt(np.maximum(0.0, 1.0 - ((np.arange(ntaps) - alpha) / alpha) ** 2))) / np.i0(beta)
+        h = f_c * np.sinc(f_c * n) * k_win
+        h = h / np.sum(h) * up
+        x = np.asarray(x, dtype=np.float64)
+        n_in = len(x)
+        n_out = int(math.ceil(n_in * up / down))
+        out = np.zeros(n_out, dtype=np.float64)
+        m = np.arange(n_out)
+        pos = m * down + half_len
+        for r in range(up):
+            mask = (pos % up) == r
+            if not np.any(mask):
+                continue
+            pm = pos[mask]
+            taps = np.arange(r, ntaps, up)
+            idx = (pm[:, None] - taps[None, :]) // up
+            valid = (idx >= 0) & (idx < n_in)
+            vals = np.where(valid, x[np.clip(idx, 0, n_in - 1)], 0.0)
+            out[mask] = vals @ h[taps]
+        return out
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -50,13 +86,13 @@ def main():
     parser.add_argument('--check', action='store_true')
     bank = parser.add_mutually_exclusive_group()
     bank.add_argument('--commander', action='store_true', help='use the advanced rider takes')
-    bank.add_argument('--reaper', action='store_true', help='use the scythe strike')
+    bank.add_argument('--reaper', action='store_true', help='use the reaper glide and scythe strike')
     args = parser.parse_args()
     # Offsets refer to the supplied WAVs, independent of GIF timestamps.
     if args.reaper:
         name, folder = '死神', 'grim_reaper'
-        # 1051.5 ms transient, first forward contact at 300 ms.
-        takes = {'attack': (751, 32000, .68)}
+        # Quiet loop boundaries at 100..1900 ms (-38.3 dBFS RMS). 1051.5 ms strike transient aligns to 300 ms.
+        takes = {'run': (100, 24000, 1.0), 'attack': (751, 32000, .68)}
     elif args.commander:
         name, folder = '黑暗统领', 'death_knight_v2'
         # Hoof transients at 100, 210 and 310 ms. The sword crosses the target at 200 ms.
@@ -66,7 +102,7 @@ def main():
         takes = {'idle': (0, 24000, .45), 'run': (680, 24000, .38),
                  'attack': (479, 32000, 2.), 'skill/skill5': (1026, 24000, .85)}
     source = PROJECT.parents[2] / 'SrcTexture/character2' / name
-    unit = PROJECT / 'Content/B/battleunits' / folder
+    unit = PROJECT / 'ArtSource/battleunits' / folder
     actions = json.loads((unit / 'animation.json').read_text())['actions']
     if 'skill/skill5' in takes:
         actions['skill/skill5'] = json.loads((unit / 'skill/skill5/animation.json').read_text())['clip']

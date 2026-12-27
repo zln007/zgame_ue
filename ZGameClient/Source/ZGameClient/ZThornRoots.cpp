@@ -15,7 +15,7 @@ void FTowerPaint::Roots(FVector Foot, int32 Serial, int32 AgeMs, int32 Remaining
                               + .016f * FMath::Sin(AgeMs * .007f + Phase);
     const float Sprout = FMath::SmoothStep(.02f, .46f, Rise) * Hold;
     const float Burst = FMath::Square(1.f - Rise) * Hold;
-    const FVector Right = X * ((Serial & 1) ? 1.f : -1.f);
+    const FVector RootRight = X * ((Serial & 1) ? 1.f : -1.f);
     using Color = FLinearColor;
     const Color Outline(.018f, .007f, .004f), Umber(.079f, .024f, .009f), Bark(.28f, .096f, .027f);
     const Color Amber(.62f, .255f, .063f), Moss(.031f, .17f, .009f), Bud(.46f, .84f, .050f);
@@ -48,8 +48,8 @@ void FTowerPaint::Roots(FVector Foot, int32 Serial, int32 AgeMs, int32 Remaining
             const FVector2f Normal = FVector2f(-Tangent.Y, Tangent.X).GetSafeNormal();
             const float Climb = FMath::SmoothStep(0.f, 16.f, P.Y);
             const float Width = FMath::Max(0.f, P.Z) * FMath::Min(1.f, Growth * 4) * FMath::Min(1.f, (Length - U)*1.45f);
-            const FVector At = Foot + Right * (P.X * FMath::Lerp(1.f, Tension, Climb)) + Y * P.Y;
-            const FVector Cross = (Right*Normal.X + Y*Normal.Y) * Width;
+            const FVector At = Foot + RootRight * (P.X * FMath::Lerp(1.f, Tension, Climb)) + Y * P.Y;
+            const FVector Cross = (RootRight*Normal.X + Y*Normal.Y) * Width;
             // Bark has a broken ridge and a dark furrow. The grain stays on the wood as it coils.
             const float Grain = .19f * FMath::Sin(3.f*U + Phase);
             const float Light = .62f + .35f * FMath::Sin(U * 4.f);
@@ -98,7 +98,7 @@ void FTowerPaint::Roots(FVector Foot, int32 Serial, int32 AgeMs, int32 Remaining
     {
         for (int32 Sign : {-1, 1})
         {
-            const FVector Side = Right * Sign;
+            const FVector Side = RootRight * Sign;
             const FVector Joint = Foot + Side * (27 * Tension) + Y * (Sign < 0 ? 20 : 18);
             const float Bend = FMath::Sin(AgeMs*.009f + Phase + Sign);
             auto Leaf = [&](float DX, float DY)
@@ -119,7 +119,7 @@ void FTowerPaint::Roots(FVector Foot, int32 Serial, int32 AgeMs, int32 Remaining
     for (int32 I = 0; I < (Mobile ? 5 : 9); ++I)
     {
         const float Seed = FMath::Frac((I + 1) * .618034f + (Serial % 31) * .093f);
-        const FVector Side = Right * (I % 2 ? 1.f : -1.f);
+        const FVector Side = RootRight * (I % 2 ? 1.f : -1.f);
         const FVector Dirt = Foot + Side * (14 + Seed*18) - Y * (Seed*3);
         const float R = (1.5f + Seed*1.6f) * Sprout;
         Ink.Quad(Dirt-X*(R*1.6), Dirt+Y*R, Dirt+X*R, Dirt-Y*(R*.5), Umber, Outline);

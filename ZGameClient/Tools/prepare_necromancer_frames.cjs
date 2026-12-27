@@ -10,7 +10,7 @@ const lord=process.argv.includes('--lord') ? require('./necromancer_lord.cjs') :
 const project=path.resolve(__dirname,'..'), unit=lord?'necromancer_v2':'necromancer', skill='skill/skill1';
 const input=path.resolve(project,'../../../SrcTexture/character2',lord?'死灵教主':'死灵法师');
 const dest=path.join(input,'animation_source_registered');
-const folder=path.join(project,'Content/B/battleunits',unit);
+const folder=path.join(project,'ArtSource/battleunits',unit);
 const check=process.argv.includes('--check'), sourceOnly=process.argv.includes('--source-only');
 const W=800,H=720,pad=114,side=137,pivot=[68.5,90],gateX=240;
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -25,7 +25,7 @@ function put(file,bytes) {
 // Positions below are in the centred 800px film gate. Use the boots and hood of
 // the resting pose, never the size of the flame or the moving edge of the cape.
 const takes=lord?.takes??{
-  idle:{anchor:[421,672],ppu:14.4,window:[21,71],ids:[21,31,38,46,55,63]},
+  idle:{anchor:[421,672],ppu:14.4,window:[21,71],ids:[21,25,28,32,35,39,42,46,50,53,57,60,64,67]},
   run:{anchor:[401,660],ppu:14,window:[14,27],ids:[14,16,18,19,20,21,22,24]},
   attack:{anchor:[406,634],ppu:13.1,ids:[15,17,19,21,22,24,25,33,46,53,58,59,60,61,63,67],
     times:[40,40,40,40,35,35,45,45,60,60,40,35,35,40,50,60],release:9},
@@ -292,7 +292,7 @@ async function main(){
     console.log(action,count,'frames',times.reduce((a,b)=>a+b),'ms',hdSide,clip.releaseTimeMs?'release '+clip.releaseTimeMs+' ms':'loop');
   }
   put(path.join(dest,'source.json'),encode(master));
-  if(lord&&!sourceOnly)put(path.join(folder,'effect/manifest.json'),encode(lord.sockets(battleRatio)));
+  if(lord&&!sourceOnly)put(path.join(project,'Content/B/battleunits',unit,'effect/manifest.json'),encode(lord.sockets(battleRatio)));
   if(!sourceOnly)put(path.join(folder,'animation.json'),encode(manifest));
   for(const [file,bytes] of pending){
     fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes);

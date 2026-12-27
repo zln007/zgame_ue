@@ -40,10 +40,16 @@ bool FBattle::TrySwarm(FSoldier& U)
     if (U.SwarmReady > Tick || U.Sealed(Tick) || MovementLocked(U) || (U.Next >= 0 && !U.HoldEdge) ||
         U.Stars(Card) < Rules.Slot)
         return false;
+    const EDamageKind Kind = AttackKind(U);
+    auto CanSwarm = [&](const FSoldier& T)
+    {
+        return T.Side != U.Side && T.HP > 0 && !T.Invincible(Tick) &&
+               !(TypedSkillDamage() && Kind == EDamageKind::Physical && Cards[T.Card].Spec(T.Form).Ghost.ImmunePhysical);
+    };
     int32 Cell = INDEX_NONE, Best = Rules.Range + 1;
     for (const auto& T : Army)
     {
-        if (T.Side == U.Side || T.HP <= 0 || T.Invincible(Tick))
+        if (!CanSwarm(T))
             continue;
         const int32 D = Distance(U.Cell, T.Cell);
         if (D < Best || (D == Best && T.Cell < Cell))
@@ -58,16 +64,16 @@ bool FBattle::TrySwarm(FSoldier& U)
     U.PlaySkill(Rules.Slot, Tick);
     U.CastingUntil = Tick + Rules.CastTicks;
     U.SwarmReady = StartCooldown(U, Rules.Slot, Rules.Cooldown);
-    for (int32 I : Tiles[Cell].Occupants)
+    for (int32 I : SkillTargets(Cell, TEXT("1068")))
     {
         auto& T = Army[I];
-        if (T.Side == U.Side || T.HP <= 0 || T.Invincible(Tick))
+        if (!CanSwarm(T))
             continue;
         auto& B = T.Bats;
         if (!B.Active(Tick))
             B.Start = B.Next = Tick;
         B.Until = Tick + Rules.Duration;
-        B.Owner = {U.Serial, U.Side, U.Card, U.Cell, U.Form};
+        B.Owner = {U.Serial, U.Side, U.Card, U.Cell, U.Form, Kind};
         B.Damage = Body.Knowledge * Rules.DamageMul;
     }
     return true;
@@ -90,8 +96,11 @@ void FBattle::ResolveSwarms()
             continue;
         B.Next += BattleTime::Hz;
         const auto Owner = B.Owner; // A lethal bite can clear the target's status during Strike.
-        const FFixed Amount = Strike(I, B.Damage, 0, nullptr, false, INDEX_NONE, false, &Owner,
-                                    EMageHit::BatSwarm, EDamageKind::Untyped).Amount;
+        const EDamageKind Resolved = Owner.Kind != EDamageKind::Untyped ? Owner.Kind : Cards[Owner.Card].Spec(Owner.Form).AttackType;
+        const EDamageKind Kind = TypedSkillDamage() ? Resolved : EDamageKind::Untyped;
+        const FFixed DefenseScale = TypedSkillDamage() ? DefenseScaleFor(Kind) : FFixed(0);
+        const FFixed Amount = Strike(I, B.Damage, DefenseScale, nullptr, false, INDEX_NONE, false, &Owner,
+                                    EMageHit::BatSwarm, Kind).Amount;
         if (auto* Source = Army.FindByPredicate([&](const FSoldier& S) { return S.Serial == Owner.Serial; }))
             Heal(*Source, Amount * Cards[Owner.Card].Spec(Owner.Form).Vampire.SwarmHeal, false);
     }
@@ -109,6 +118,7 @@ bool FBattle::TryImmortal(FSoldier& U, int32 ContactMs)
     U.ReviveReady = SpendCooldown(U, 6, Rules.ReviveCooldown); // Passive rebirth is not a cast.
     U.Bats = {};
     U.Ward = {};
+    U.WardEffectAt.Reset();
     U.Gear.Earring = U.Gear.Guard = U.Gear.Feather = U.Gear.Entry = {};
     U.Gear.WaxUntil = 0;
     U.Infection = {};

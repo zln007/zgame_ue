@@ -102,7 +102,7 @@ void FBattle::ApplyPlagueAuras()
             continue;
         auto Visit = [&](int32 Cell)
         {
-            for (int32 I : Tiles[Cell].Occupants)
+            for (int32 I : SkillTargets(Cell, TEXT("1039")))
             {
                 auto& Target = Army[I];
                 if (Target.Side == Source.Side || Target.HP <= 0 || Target.Invincible(Tick))
@@ -111,9 +111,8 @@ void FBattle::ApplyPlagueAuras()
                 Target.Infection.AuraAt = Tick;
             }
         };
-        Visit(Source.Cell);
-        for (int32 N : Tiles[Source.Cell].Adjacent)
-            Visit(N);
+        if (RevisedSkillAreas()) Visit(Source.Cell);
+        else VisitSkillCells(Source.Cell, int32(SkillRadius(TEXT("1039"))), Visit);
     }
 }
 

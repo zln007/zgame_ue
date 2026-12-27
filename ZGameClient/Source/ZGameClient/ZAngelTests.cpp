@@ -74,15 +74,21 @@ bool FZAngelTest::RunTest(const FString&)
     Reset(1);
     Add(1008, 0);
     Add(1001, 0).HP = 40;
-    Add(1001, 0, 3).HP = 1;
+    Add(1001, 0, 4).HP = 1;
     Add(2001, 1);
     auto& Ally = G.Army[1];
     auto& Enemy = G.Army[3];
+    Enemy.PreviousFeet = Enemy.Feet = G.CenterXY(Cell);
+    for (int32 I : {0, 1})
+    {
+        auto& Friend = G.Army[I];
+        Friend.PreviousFeet = Friend.Feet = Enemy.Feet + FIntPoint((I ? -1 : 1) * (G.BodyRadius(Friend) + G.BodyRadius(Enemy)), 0);
+    }
     const int32 Release = 1 + Card.Angel.ReleaseTicks;
     const int32 ShieldEnd = Release + 5 * BattleTime::Hz;
     Ally.Ward = {20, 20, ShieldEnd + 10};
     Through(Release - 1);
-    TestTrue(TEXT("Shield locks lowest HP ratio within two cells, windup holds position"),
+    TestTrue(TEXT("Shield locks lowest HP ratio within three cells, windup holds position"),
              G.Army[0].Angel.Target == Ally.Serial && G.Army[0].Angel.ReadyAt[1] == 1 + 10 * BattleTime::Hz &&
              G.Army[0].Next < 0 && !Ally.Invincible(G.Tick));
     G.Step();
@@ -161,18 +167,19 @@ bool FZAngelTest::RunTest(const FString&)
         Add(1001, 0, 1);
     G.Fallen.Add({0, Soldier, Cell + 1, INDEX_NONE, EUnitForm::Base});
     Through(Release);
-    TestTrue(TEXT("A full cell stays at five and the revived ally returns to a neighbor"),
-             G.Army.Num() == 7 && G.Tiles[Cell + 1].Count[0] == 5 &&
-             G.Distance(G.Army.Last().Cell, Cell + 1) == 1 && G.Army.Last().AI.Revived);
+    TestTrue(TEXT("A sixth unit can revive at the original position on the free movement grid"),
+             G.Army.Num() == 7 && G.Tiles[Cell + 1].Count[0] == 6 &&
+             G.Army.Last().Cell == Cell + 1 && G.Army.Last().AI.Revived);
 
     Reset(3);
     Direct(3);
     Add(1008, 0);
     Add(1008, 0);
     Add(2002, 1, 1);
+    const FFixed AngelLightHit = FMath::Max(FFixed(1), FFixed(86) - G.Armor(G.Army[2]));
     Through(Release + BattleTime::Hz);
     TestTrue(TEXT("Simultaneous light refreshes rather than doubling the tick"),
-             G.HolyFields.Num() == 1 && G.Army[2].HP == 134);
+             G.HolyFields.Num() == 1 && G.Army[2].HP == 220 - AngelLightHit);
 
     Reset(3);
     Direct(3);
@@ -185,13 +192,14 @@ bool FZAngelTest::RunTest(const FString&)
         G.HolyFields.Num() == 1 && G.Army[1].HP == 20 && G.Army[2].HP == 220 && G.Army[0].Angel.ReadyAt[3] == 1 + 16 * BattleTime::Hz))
         return false;
     G.Step();
-    TestTrue(TEXT("Holy 109 ignores armor and does not hit living enemies"),
-             G.Army[1].HP == 106 && G.Army[2].HP == 134 && G.Army[3].HP == G.MaxHP(G.Army[3]) && G.Reports[0][A].Damage == 86);
-    G.Army[2].Cell = Cell + 2;
+    TestTrue(TEXT("Unenchanted holy light uses physical armor and does not hit living enemies"),
+             G.Army[1].HP == 106 && G.Army[2].HP == 220 - AngelLightHit && G.Army[3].HP == G.MaxHP(G.Army[3]) &&
+             G.Reports[0][A].Damage == AngelLightHit);
+    G.Army[2].Cell = Cell + 3;
     G.Army[0].HP = 0;
     Through(Release + 2 * BattleTime::Hz);
     TestTrue(TEXT("Field outlives caster and samples current occupants"), G.Army.Num() == 3 &&
-             G.Army[0].HP == G.MaxHP(G.Army[0]) && G.Army[1].HP == 134 + 16 &&
+             G.Army[0].HP == G.MaxHP(G.Army[0]) && G.Army[1].HP == 220 - AngelLightHit + 16 &&
              G.Army[0].Healed == G.MaxHP(G.Army[0]) - 106);
     Through(Release + 8 * BattleTime::Hz - 1);
     G.Army[0].HP = 1;
@@ -216,9 +224,45 @@ bool FZAngelTest::RunTest(const FString&)
     Add(2002, 1, 1);
     const FFixed UndeadHP = G.Army[2].HP;
     const float SeraphPulse = 50.f + Card.AdvancedSpec.Knowledge;
+    const FFixed SeraphLightHit = FMath::Max(FFixed(1), FFixed(SeraphPulse) - G.Armor(G.Army[2]));
     Through(Release + BattleTime::Hz);
-    TestTrue(TEXT("Seraph's field heals and damages on the same pulse"),
-             G.Army[1].HP == 20 + SeraphPulse && G.Army[2].HP == UndeadHP - SeraphPulse);
+    TestTrue(TEXT("Seraph's field heals and damages with physical armor on the same pulse"),
+             G.Army[1].HP == 20 + SeraphPulse && G.Army[2].HP == UndeadHP - SeraphLightHit);
+
+    // Unenchanted light is blocked by physical-immune ghost; holy sword locks magic for the field's full life.
+    {
+        Reset(3);
+        Direct(3);
+        Add(1008, 0);
+        Add(2003, 1, 1);
+        const FFixed GhostHP = G.Army[1].HP;
+        Through(Release + BattleTime::Hz);
+        TestFixedEqual(*this, TEXT("Unenchanted holy light cannot damage physical-immune ghost"), G.Army[1].HP, GhostHP);
+
+        Reset(4);
+        Direct(3);
+        auto& Seraph = Add(1008, 0, 0, true);
+        Seraph.Angel.SwordUntil = Release + BattleTime::Hz + 5;
+        auto& Z = Add(2002, 1, 1);
+        Z.HP = 1000;
+        const FFixed ZArmor = G.Armor(Z);
+        auto& Ghost = Add(2003, 1, 1);
+        Ghost.HP = 1000;
+        const FFixed MagicHit = FMath::Max(FFixed(1), FFixed(SeraphPulse) - FFixed::Percent(80) * ZArmor);
+        const FFixed GhostHit = FFixed(SeraphPulse) * 2;
+        Through(Release + BattleTime::Hz);
+        TestFixedEqual(*this, TEXT("Enchanted holy light subtracts 0.8x armor"), 1000.f - G.Army[1].HP, MagicHit, .001f);
+        TestFixedEqual(*this, TEXT("Enchanted holy light deals 2x to ghost"), 1000.f - G.Army[2].HP, GhostHit, .001f);
+        // Sword expires before pulse 2, and Seraph dies before pulse 3; field stays locked to magic.
+        Through(Release + 2 * BattleTime::Hz);
+        TestFalse(TEXT("Holy sword expired before second pulse"), G.Army[0].Angel.Sword(G.Tick));
+        TestFixedEqual(*this, TEXT("Second pulse retains locked magic defense"), 1000.f - G.Army[1].HP, 2 * MagicHit, .001f);
+        TestFixedEqual(*this, TEXT("Second pulse retains locked 2x ghost hit"), 1000.f - G.Army[2].HP, 2 * GhostHit, .001f);
+        G.Army[0].HP = 0;
+        Through(Release + 3 * BattleTime::Hz);
+        TestFixedEqual(*this, TEXT("Third pulse after caster death stays magic"), 1000.f - G.Army[0].HP, 3 * MagicHit, .001f);
+        TestFixedEqual(*this, TEXT("Third pulse against ghost after caster death stays magic"), 1000.f - G.Army[1].HP, 3 * GhostHit, .001f);
+    }
     Reset(4);
     G.Programs[0].Add(1008, FAIProgram{});
     Add(1008, 0, 0, true);
@@ -469,6 +513,77 @@ bool FZSeraphSwordFXTest::RunTest(const FString&)
     Paint.NowMs += 100;
     Draw(3, 0, false, 0);
     TestTrue(TEXT("Interrupted cast never ignites"), Ink.P.IsEmpty() && Glow.P.IsEmpty());
+
+    // Pull the enchanted crescent and blue swing in front of both castles and front-rank units
+    // while keeping screen projection invariant and blade-in-hand glow at the body depth.
+    State = {};
+    State.SwordUntil = 207;
+    const FVector CellCenter(0, 0, 0);
+    const FVector TargetCenter(-98, 56, 0);
+    const FVector SameRowCastle = CellCenter + FVector(-32, 0, 1);
+    const FVector DiagCastle = TargetCenter + FVector(-32, 0, 1);
+    const FVector FrontRankUnit = CellCenter + FVector(-62, 0, 2);
+    const float BodyScale = .66f;
+    for (double Pitch : {16.5, 42.})
+    {
+        const FVector Look = FRotator(-Pitch, 0, 0).Vector(), Right = FVector::RightVector;
+        const FVector Up = Look.Cross(Right), ViewEye = CellCenter - Look * 1200;
+        const FVector RawGround = CellCenter + FVector(0, 0, 2);
+        const FVector HandAnchor = RawGround - Look * 4;
+        const double WaveFrontDepth = FMath::Min((CellCenter - ViewEye).Dot(Look) - 66.,
+                                                 (TargetCenter - ViewEye).Dot(Look) - 66.);
+        const double WaveK = FMath::Clamp(WaveFrontDepth / FMath::Max(1., (RawGround - ViewEye).Dot(Look)), .1, 1.);
+        const FVector PulledGround = ViewEye + (RawGround - ViewEye) * WaveK;
+
+        FSurface BaseInk, BaseGlow, PulledInk, PulledGlow;
+        TArray<FSurface> EmptyPages;
+        // Capture blade-in-hand vertex counts by sampling before contact.
+        FAngelPaint{BaseInk, BaseGlow, EmptyPages, Art, Right, Up, Look, 1240}.Sword(
+            HandAnchor, RawGround, ViewEye, BodyScale, Body, {2, Hit, true}, false, State, Body.ImpactMs - 1);
+        const int32 HandInk = BaseInk.P.Num(), HandGlow = BaseGlow.P.Num();
+
+        // Since = 235 isolates the upright crescent, Front star, and Lower horn without the ground pulse ring.
+        const int32 WaveAge = Body.ImpactMs + 235;
+        BaseInk = {}; BaseGlow = {};
+        FAngelPaint{BaseInk, BaseGlow, EmptyPages, Art, Right, Up, Look, 1240}.Sword(
+            HandAnchor, RawGround, ViewEye, BodyScale, Body, {2, Hit, true}, false, State, WaveAge);
+        FAngelPaint{PulledInk, PulledGlow, EmptyPages, Art, Right, Up, Look, 1240}.Sword(
+            HandAnchor, PulledGround, ViewEye, BodyScale, Body, {2, Hit, true}, false, State, WaveAge, BodyScale * WaveK);
+
+        if (!TestEqual(TEXT("Pulled ink vertex count matches"), PulledInk.P.Num(), BaseInk.P.Num()) ||
+            !TestEqual(TEXT("Pulled glow vertex count matches"), PulledGlow.P.Num(), BaseGlow.P.Num()) ||
+            !TestTrue(TEXT("Has both blade-in-hand and crescent vertices"), HandInk > 0 && PulledInk.P.Num() > HandInk &&
+                      HandGlow > 0 && PulledGlow.P.Num() > HandGlow))
+            return false;
+
+        for (int32 I = 0; I < HandInk; ++I)
+            if (!TestTrue(TEXT("Blade-in-hand ink stays anchored"), PulledInk.P[I].Equals(BaseInk.P[I], .001)))
+                return false;
+        for (int32 I = 0; I < HandGlow; ++I)
+            if (!TestTrue(TEXT("Blade-in-hand glow stays anchored"), PulledGlow.P[I].Equals(BaseGlow.P[I], .001)))
+                return false;
+
+        const double LimitDepth = FMath::Min(FMath::Min((SameRowCastle - ViewEye).Dot(Look),
+                                                        (DiagCastle - ViewEye).Dot(Look)),
+                                             (FrontRankUnit - ViewEye).Dot(Look));
+        auto VerifyWave = [&](const FSurface& Base, const FSurface& Pulled, int32 Start, const TCHAR* Label)
+        {
+            for (int32 I = Start; I < Base.P.Num(); ++I)
+            {
+                const FVector RayA = (Base.P[I] - ViewEye).GetSafeNormal();
+                const FVector RayB = (Pulled.P[I] - ViewEye).GetSafeNormal();
+                if (!TestTrue(Label, RayA.Equals(RayB, 1e-4)))
+                    return false;
+                if (!TestTrue(TEXT("Crescent clears castles and front-rank units"),
+                              (Pulled.P[I] - ViewEye).Dot(Look) < LimitDepth))
+                    return false;
+            }
+            return true;
+        };
+        if (!VerifyWave(BaseInk, PulledInk, HandInk, TEXT("Pulled crescent ink preserves screen ray")) ||
+            !VerifyWave(BaseGlow, PulledGlow, HandGlow, TEXT("Pulled crescent glow preserves screen ray")))
+            return false;
+    }
     return true;
 }
 

@@ -30,6 +30,7 @@ FString Ability(const FRow& Tower, int32 Slot, const TCHAR* Field)
 const TCHAR* AbilityRole(const FTowerStats& Stats, int32 Slot)
 {
     if (!Slot) return TEXT("特性");
+    if (Stats.Portal()) return TEXT("指令");
     const auto& Skill = Stats.Skills[Slot - 1];
     return Skill.Cooldown > 0 || Skill.Id == 3024 || Skill.Id == 3066 ? TEXT("主动") : TEXT("被动");
 }
@@ -125,31 +126,38 @@ void FPaint::TowerGuide(float X, float Y, float Width)
         }
     }
 
-    constexpr int32 Rows = 5;
-    const int32 ListBase = Selected / Rows * Rows;
-    const bool HasPages = G.TowerRoutes.Num() > Rows;
-    const float ListTop = Top + 74*K, Footer = (HasPages ? 166 : 106)*K;
-    const float RowH = (Bottom - Footer - ListTop) / Rows;
+    // The roster's left list is shared by mutually exclusive card and tower panes.
+    auto& Scroll = H.Candidates;
+    const float ListTop = Top + 74*K;
+    const float ListHeight = Bottom - (HandRules::Enabled ? 106.f : 12.f)*K - ListTop;
+    // Leave the next name visible as a cue to scroll.
+    const float RowH = ListHeight / (G.TowerRoutes.Num() > 5 ? 5.55f : 5.f);
+    const bool FromLobby = Scroll.Step == 0 && Selected > 0;
     Board(X,Top,Rail,Bottom-Top);
     Text(TEXT("防御塔图鉴"), X+95*K, Top+37*K, Mobile ? 18 : 24, Paper, 160*K);
     Text(FString::Printf(TEXT("%d 种"), G.TowerRoutes.Num()), X+Rail-47*K, Top+37*K, Mobile ? 15 : 18, Silver, 72*K);
-    for (int32 I = ListBase; I < FMath::Min(ListBase+Rows, G.TowerRoutes.Num()); ++I)
+    BeginList(Scroll, X+3, ListTop, Rail-12, ListHeight, RowH, G.TowerRoutes.Num()*RowH);
+    if (FromLobby) Scroll.Move((Selected+1)*RowH - ListHeight);
+    const int32 FirstRow = FMath::FloorToInt(Scroll.Offset / RowH);
+    for (int32 I = FirstRow; I < G.TowerRoutes.Num(); ++I)
     {
+        const float RowTop = ListTop + I*RowH - Scroll.Offset;
+        if (RowTop >= ListTop + ListHeight) break;
         const auto& Choice = G.TowerRoutes[I];
         const auto& Row = G.Towers[Choice.Base];
-        const float CY = ListTop + (I-ListBase+.5f)*RowH;
+        const float CY = RowTop + RowH*.5f;
         const bool Active = I == Selected;
-        Hit(X+3, CY-RowH*.5f, Rail-6, RowH, A::TowerPage, I);
+        Hit(X+3, RowTop, Rail-12, RowH, A::TowerPage, I);
         const bool Hover = !Mobile && H.Hits.Last().Contains(H.Pointer);
         if (Active)
-            Frame(X+6, CY-RowH*.5f+4, Rail-12, RowH-8, Hall::Lake, Gold);
+            Frame(X+6, RowTop+4, Rail-18, RowH-8, Hall::Lake, Gold);
         else if (Hover)
-            Box(X+6, CY-RowH*.5f+4, Rail-12, RowH-8, RGB(0x212639), 6);
+            Box(X+6, RowTop+4, Rail-18, RowH-8, RGB(0x212639), 6);
         const float Size = FMath::Min(RowH-20*K, 106*K);
         const bool Locked = HandRules::Enabled && !G.TowerAllowed(Choice.Kind,H.CastlePresets[H.Preset]);
         Art(TowerIcon(Row), X+16*K, CY-Size/2, Size, Size,true,Locked ? RGB(0x868696) : L::White);
         if (Locked) Art(TEXT("common/lobby/lock"),X+12*K,CY+Size*.16f,36*K,36*K);
-        const float TX = X+Rail*.678f;
+        const float TX = X+Rail*.666f;
         const int32 Race = Row->GetIntegerField(TEXT("race"));
         const FString RaceName = Locked ? FString(TEXT("需"))+CastleName(ECastleRace(Race)) :
             Race ? H.CandidateRaces.FindRef(Race) : TEXT("通用");
@@ -162,13 +170,8 @@ void FPaint::TowerGuide(float X, float Y, float Width)
                 TX-(NameW+Prefix)/2, RaceY-Badge/2, Badge, Badge);
         Box(X+14*K, CY+RowH*.5f, Rail-28*K, 1, Line);
     }
-    if (HasPages)
-    {
-        Button(TEXT("上页"), X+14*K, Bottom-155*K, Rail*.42f, 48*K, A::TowerPage,
-               ListBase ? ListBase-Rows : (G.TowerRoutes.Num()-1)/Rows*Rows);
-        Button(TEXT("下页"), X+Rail*.54f, Bottom-155*K, Rail*.42f, 48*K, A::TowerPage,
-               ListBase+Rows<G.TowerRoutes.Num() ? ListBase+Rows : 0);
-    }
+    EndList();
+    Box(X+12*K, ListTop+ListHeight, Rail-24*K, 1, Line);
     if (HandRules::Enabled)
     {
         const auto& Quota = G.HandConfig.TowerQuota;
@@ -183,14 +186,19 @@ void FPaint::TowerGuide(float X, float Y, float Width)
     Board(Left,Top,Wide,Bottom-Top);
     const float TitleX = Left + 164*K;
     Text(Root->GetStringField(TEXT("name")) + TEXT(" · 升级路线"), TitleX, Mid, Mobile ? 21 : 29, Paper, 288*K);
-    const auto* Ref = G.TowerTargets[0].Find(Route.Kind);
     const float AILeft = Right - (HandRules::Enabled ? 444 : 260)*K;
-    Button({}, AILeft, Mid-34*K, 229*K, 68*K, A::EditAI, int32(EAIEdit::OpenTower));
-    H.Hits.Last().InlineLink = Route.Kind;
-    Text(TEXT("AI 目标"), AILeft+114*K, Mid-14*K, Mobile ? 14 : 17, Silver);
-    const auto& Preview = Focus == INDEX_NONE ? Root : G.Towers[Focus];
-    const FAIRef Target = Ref ? *Ref : FAIRef{Preview->GetIntegerField(TEXT("seek"))};
-    Text(H.AIEditor.TowerLabel(G.AI, Target), AILeft+114*K, Mid+13*K, Mobile ? 15 : 19, Paper, 210*K);
+    if (G.TowerStats[Route.Base].Portal())
+        Text(TEXT("敌后投兵 · 无普攻"), AILeft+114*K, Mid, Mobile ? 15 : 19, Gold, 220*K);
+    else
+    {
+        const auto* Ref = G.TowerTargets[0].Find(Route.Kind);
+        Button({}, AILeft, Mid-34*K, 229*K, 68*K, A::EditAI, int32(EAIEdit::OpenTower));
+        H.Hits.Last().InlineLink = Route.Kind;
+        Text(TEXT("AI 目标"), AILeft+114*K, Mid-14*K, Mobile ? 14 : 17, Silver);
+        const auto& Preview = Focus == INDEX_NONE ? Root : G.Towers[Focus];
+        const FAIRef Target = Ref ? *Ref : FAIRef{Preview->GetIntegerField(TEXT("seek"))};
+        Text(H.AIEditor.TowerLabel(G.AI, Target), AILeft+114*K, Mid+13*K, Mobile ? 15 : 19, Paper, 210*K);
+    }
     if (HandRules::Enabled)
     {
         const bool Picking = Slot != INDEX_NONE;
@@ -391,17 +399,33 @@ void FPaint::TowerGuideDetails(int32 Focus, float Left, float Top, float Width, 
     const auto* Laser = Specs.Skill(3024);
     const int32 Attack = Form->GetIntegerField(TEXT("atk"));
     const double Speed = Form->GetNumberField(TEXT("atkSpeed"));
-    Stat(0, 0, TEXT("攻击"), FString::FromInt(Attack));
-    Stat(0, 1, TEXT("生命"), FString::FromInt(Form->GetIntegerField(TEXT("hp"))));
-    Stat(1, 0, TEXT("射程"), Laser ? TEXT("整排") : FString::Printf(TEXT("%g"), Form->GetNumberField(TEXT("range"))));
-    Stat(1, 1, TEXT("防御"), FString::FromInt(Form->GetIntegerField(TEXT("defense"))));
-    Stat(2, 0, TEXT("攻速"), Laser || Speed == 0 ? TEXT("—") : FString::Printf(TEXT("%g"), Speed));
-    Stat(2, 1, TEXT("暴击"), FString::Printf(TEXT("%g%%"), Form->GetNumberField(TEXT("crit"))));
-    Stat(3, 0, TEXT("攻击类型"), Specs.Skill(3071) ? TEXT("无伤害") : AttackType(Form));
-    Stat(3, 1, TEXT("攻击目标"), Form->GetIntegerField(TEXT("target")) == 1 ? TEXT("地面") : TEXT("地面/空中"));
-    Stat(4.5f, 0, TEXT("攻击方式"), AttackPattern(Form, Laser != nullptr));
-    const double DPS = Attack * (Laser ? double(Laser->Param[1]) : Speed);
-    Stat(4.5f, 1, Laser ? TEXT("发射秒伤") : TEXT("秒伤"), FString::Printf(TEXT("%g"), DPS));
+    if (Specs.Portal())
+    {
+        Stat(0, 0, TEXT("名额"), FString::FromInt(Specs.PortalCapacity()));
+        Stat(0, 1, TEXT("生命"), FString::FromInt(Form->GetIntegerField(TEXT("hp"))));
+        Stat(1, 0, TEXT("范围"), FString::Printf(TEXT("%d格"), Specs.PortalRadius()));
+        Stat(1, 1, TEXT("防御"), FString::FromInt(Form->GetIntegerField(TEXT("defense"))));
+        Stat(2, 0, TEXT("冷却"), FString::Printf(TEXT("%g秒"), double(Specs.Trait.Param[2])));
+        Stat(2, 1, TEXT("工期"), FString::Printf(TEXT("%g秒"), double(Specs.Trait.Param[0])));
+        Stat(3, 0, TEXT("可建区域"), TEXT("双方空地"));
+        Stat(3, 1, TEXT("投放目标"), TEXT("我方兵牌"));
+        Stat(4.5f, 0, TEXT("攻击方式"), TEXT("无普攻"));
+        Stat(4.5f, 1, TEXT("传送指令"), Specs.Skill(3081) ? TEXT("兵牌") : Specs.Skill(3082) ? TEXT("防御塔") : TEXT("—"));
+    }
+    else
+    {
+        Stat(0, 0, TEXT("攻击"), FString::FromInt(Attack));
+        Stat(0, 1, TEXT("生命"), FString::FromInt(Form->GetIntegerField(TEXT("hp"))));
+        Stat(1, 0, TEXT("射程"), Laser ? TEXT("整排") : FString::Printf(TEXT("%g"), Form->GetNumberField(TEXT("range"))));
+        Stat(1, 1, TEXT("防御"), FString::FromInt(Form->GetIntegerField(TEXT("defense"))));
+        Stat(2, 0, TEXT("攻速"), Laser || Speed == 0 ? TEXT("—") : FString::Printf(TEXT("%g"), Speed));
+        Stat(2, 1, TEXT("暴击"), FString::Printf(TEXT("%g%%"), Form->GetNumberField(TEXT("crit"))));
+        Stat(3, 0, TEXT("攻击类型"), Specs.Skill(3071) ? TEXT("无伤害") : AttackType(Form));
+        Stat(3, 1, TEXT("攻击目标"), Form->GetIntegerField(TEXT("target")) == 1 ? TEXT("地面") : TEXT("地面/空中"));
+        Stat(4.5f, 0, TEXT("攻击方式"), AttackPattern(Form, Laser != nullptr));
+        const double DPS = Attack * (Laser ? double(Laser->Param[1]) : Speed);
+        Stat(4.5f, 1, Laser ? TEXT("发射秒伤") : TEXT("秒伤"), FString::Printf(TEXT("%g"), DPS));
+    }
 
     const float TextX = Left+250*K, TextW = Width-270*K;
     const int32 Count = Form->GetArrayField(TEXT("abilities")).Num();

@@ -8,7 +8,7 @@ using Spell = FMonkSpell;
 
 bool CanPurify(const FSoldier& T, int32 Tick)
 {
-    return T.Frost.Frozen(Tick) || T.Frost.Chilled(Tick) || T.Poison.Active(Tick) || T.Burn.Active(Tick) ||
+    return T.Frost.Disabled(Tick) || T.Frost.Chilled(Tick) || T.Poison.Active(Tick) || T.Burn.Active(Tick) ||
            !T.SpellBurns.IsEmpty() || T.Infection.Active(Tick) || T.Sealed(Tick) || T.Gear.Contract(Tick) || T.Fear.Active(Tick) || T.Bats.Active(Tick);
 }
 
@@ -69,9 +69,9 @@ bool FMonkRules::Load(const FRow& Row, bool Advanced)
     return !Advanced || Spells.ContainsByPredicate([](const FMonkSpell& S) { return S.Slot == Spell::Smite; });
 }
 
-bool FBattle::MonkTarget(const FSoldier& U, const FSoldier& T, const FMonkSpell& S) const
+bool FBattle::MonkTarget(const FSoldier& U, const FSoldier& T, const FMonkSpell& S, bool CheckRange) const
 {
-    if (T.HP <= 0 || T.OnTower() || Distance(U.Cell, T.Cell) > S.Range)
+    if (T.HP <= 0 || T.OnTower() || (CheckRange && (RTS() ? Reach(U,T) : FFixed(Distance(U.Cell, T.Cell))) > S.Range))
         return false;
     const auto& Card = Cards[T.Card];
     if (S.Slot == Spell::Smite)
@@ -118,7 +118,7 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
             {
                 auto ChosenByRule = [&](const FSoldier& V)
                 {
-                    return Order.Target.Kind == EAITarget::Cell ? V.Cell == Order.Target.Cell : V.Serial == Order.Target.Id;
+                    return Order.Target.Kind == EAITarget::Cell ? InArea(V,Order.Target.Cell) : V.Serial == Order.Target.Id;
                 };
                 if (ChosenByRule(A) != ChosenByRule(B))
                     return ChosenByRule(A);
@@ -167,10 +167,14 @@ bool FBattle::TryMonkCast(FSoldier& U, const FAIOrder& Order)
     return false;
 }
 
-void FBattle::Heal(FSoldier& T, FFixed Amount, bool ShowEffect)
+void FBattle::Heal(FSoldier& T, FFixed Amount, bool ShowEffect, bool PlaySound)
 {
     // A guard mirrors the platform's HP. Soldier healing cannot repair a building.
     if (T.OnTower()) return;
+    const FFixed HealMul = 1 - GhostDomainDebuff(T).HealReduceFraction;
+    if (HealMul <= 0)
+        return;
+    Amount *= HealMul;
     const FFixed Gain = FMath::Min(MaxHP(T) - T.HP, Amount);
     if (T.HP <= 0 || Gain <= 0 || T.BlocksHeal(Tick))
         return;
@@ -180,7 +184,11 @@ void FBattle::Heal(FSoldier& T, FFixed Amount, bool ShowEffect)
     T.Healed += Gain;
     T.HealedAt = Tick;
     if (ShowEffect)
+    {
         T.HealEffectAt = Tick;
+        if (PlaySound)
+            T.HealAudioAt = Tick;
+    }
     T.RevealHealth(Tick);
 }
 
@@ -197,15 +205,23 @@ void FBattle::ReleaseMonkCast(FSoldier& U)
     for (int32 I = 0; I < Army.Num(); ++I)
     {
         auto& T = Army[I];
-        if (!Cast.Targets.Contains(Cast.Slot == Spell::Smite ? T.Cell : T.Serial) || !MonkTarget(U, T, *S))
+        // Cast range limits the chosen centre, not secondary victims beyond it.
+        const bool Area = RevisedSkillAreas() && Cast.Slot == Spell::Smite;
+        const bool Selected = Area ? Cast.Targets.ContainsByPredicate([&](int32 Cell)
+            { return InArea(T, Cell, SkillRadius(TEXT("1048"))); }) :
+            Cast.Targets.Contains(Cast.Slot == Spell::Smite ? T.Cell : T.Serial);
+        if (!Selected || !MonkTarget(U, T, *S, !Area))
             continue;
         if (Cast.Slot == Spell::Smite)
         {
-            // Re-scan the chosen cell at release. Execution bypasses the ward and defense.
+            // Re-scan the selected area at release. Execution bypasses the ward and defense.
             Strike(I, T.HP, 0, &U, false, INDEX_NONE, true);
         }
         else if (Cast.Slot == Spell::Ward)
+        {
             T.Ward = {S->Amount, S->Amount, Tick + S->Duration};
+            T.WardEffectAt = Tick;
+        }
         else
         {
             Heal(T, Treatment);
@@ -219,6 +235,7 @@ void FBattle::ReleaseMonkCast(FSoldier& U)
                 T.ClearSeal();
                 T.Fear = {};
                 T.Frost.ChillUntil = INDEX_NONE;
+                T.Frost.StunUntil = 0;
                 // Preserve paused motion time. Staying on hazardous terrain starts a fresh stay next step.
                 if (T.Frost.Frozen(Tick))
                 {

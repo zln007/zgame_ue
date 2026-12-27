@@ -72,7 +72,7 @@ FBattle::FLinkCandidates FBattle::LinkCandidates(int32 Cell) const
     FLinkCandidates Result;
     if (!Tiles.IsValidIndex(Cell)) return Result;
     // Occupants excludes reservations. Special terrain is valid if both armies actually stand there.
-    for (int32 I : Tiles[Cell].Occupants)
+    for (int32 I : InTarget(Cell))
     {
         const auto& U = Army[I];
         if (LinkEligible(U)) Result.Indices[U.Side].Add(I);
@@ -103,7 +103,7 @@ bool FBattle::RankProtected(const FSoldier& U, const FSoldier& Target) const
     // Both endpoints must be in the very same field.
     return RuleEffects.ContainsByPredicate([&](const FHandRuleEffect& R)
         { return R.Effect == ESpecialEffect::Underdog && Tick < R.End &&
-                 Distance(U.Cell, R.First) <= 1 && Distance(Target.Cell, R.First) <= 1; });
+                 InArea(U,R.First,1) && InArea(Target,R.First,1); });
 }
 
 void FBattle::UpdateFlags(int32 Cell, int32 Side)
@@ -118,7 +118,14 @@ void FBattle::ResolveFlags()
     RuleEffects.RemoveAll([&](const FHandRuleEffect& R)
     {
         if (R.Effect != ESpecialEffect::BountyFlag || R.End > Tick) return false;
-        if (R.Claimed) CreditGold(Tiles[R.First].Side, R.Value);
+        if (RTS())
+        {
+            bool Present[2] = {};
+            for (const auto& V : Army)
+                if (V.Side != NeutralSide && V.HP > 0 && !V.OnTower() && InArea(V,R.First)) Present[V.Side] = true;
+            if (Present[0] != Present[1]) CreditGold(Present[1] ? 1 : 0,R.Value);
+        }
+        else if (R.Claimed) CreditGold(Tiles[R.First].Side, R.Value);
         return true;
     });
 }
@@ -146,7 +153,7 @@ void FBattle::BreakLink(const FSoldier& Unit, int32 DeathMs)
     const int32 Id = Unit.Serial == Link.First ? Link.Second : Link.First;
     auto* Partner = Army.FindByPredicate([Id](const FSoldier& U) { return U.Serial == Id; });
     if (!Partner || Partner->HP <= 0 || Partner->Side == Unit.Side ||
-        Distance(Unit.Cell, Partner->Cell) > Link.Value) return;
+        (RTS() ? Reach(Unit,*Partner) : FFixed(Distance(Unit.Cell, Partner->Cell))) > Link.Value) return;
     if (Link.Effect == ESpecialEffect::LegacyLifeLink)
     {
         if (Partner->HP > 1 && !Partner->Invincible(Tick))
@@ -169,19 +176,40 @@ void FBattle::CheckLinks()
         if (!R.IsLink()) return false;
         const auto* A = Soldier(R.First);
         const auto* B = Soldier(R.Second);
-        return Tick >= R.End || !A || !B || A->Side == B->Side || Distance(A->Cell, B->Cell) > R.Value;
+        return Tick >= R.End || !A || !B || A->Side == B->Side || (RTS() ? Reach(*A,*B) : FFixed(Distance(A->Cell,B->Cell))) > R.Value;
     });
 }
 
 void FBattle::TransferFormation(int32 A, int32 B)
 {
     TArray<int32, TInlineAllocator<20>> Movers;
+    if (RTS())
+    {
+        // Resolve each arrival against the preceding bodies. A full destination
+        // leaves the remaining troops in place rather than spilling out of B.
+        for (int32 I : InTarget(A))
+        {
+            auto& U=Army[I];
+            if (U.Side==NeutralSide || U.OnTower() || U.Cell==B) continue;
+            const auto& Spec=Cards[U.Card].Spec(U.Form);
+            FIntPoint P;
+            if (!Tiles[B].CanStand(U.Side, Spec.Flying && !U.Petrified(Tick)) || !FindFoot(B,Spec,P,I)) continue;
+            auto& Warp=Teleports.Add_GetRef({U.Serial,U.Cell,U.Next,B,Tick,U.Progress});
+            Warp.Formation=true;
+            Relocate(U,B);
+            U.AimCell=INDEX_NONE;
+            U.AI.Plan={};
+            U.AI.NextDecision=INDEX_NONE;
+        }
+        CheckLinks();
+        return;
+    }
     if (!LegacyRuleTargets())
     {
         // IndexArmy has just rebuilt the occupants in army order. A soldier already
         // marching into B owns a slot there and needs no further reservation.
         int32 Added[2] = {};
-        for (int32 I : Tiles[A].Occupants)
+        for (int32 I : InTarget(A))
         {
             const auto& U = Army[I];
             if (U.HP <= 0 || U.Side == NeutralSide || U.OnTower()) continue;
@@ -219,7 +247,7 @@ void FBattle::TransferFormation(int32 A, int32 B)
         auto& U = Army[I];
         if (!LegacyRuleTargets())
         {
-            auto& Warp = Teleports.Add_GetRef({U.Serial, A, U.Next, B, Tick, U.Progress});
+            auto& Warp = Teleports.Add_GetRef({U.Serial, U.Cell, U.Next, B, Tick, U.Progress});
             Warp.Formation = true;
         }
         U.Cell = U.Cell == A ? B : A;
@@ -233,7 +261,8 @@ void FBattle::TransferFormation(int32 A, int32 B)
         SyncTerrain(U);
     }
     IndexArmy();
-    for (int32 I : Movers) Capture(Army[I].Cell, Army[I].Side);
+    for (int32 I : Movers)
+        Capture(Army[I].Cell, Army[I].Side);
     CheckLinks();
 }
 
@@ -327,7 +356,7 @@ bool FBattle::AutoRuleCard(int32 Side, const FHandCard& Card, bool Full)
         FFixed BestGain = 0;
         for (int32 I = 0; I < Tiles.Num(); ++I)
         {
-            if (Tiles[I].Occupants.Num() < 2) continue;
+            if (!RTS() && Tiles[I].Occupants.Num() < 2) continue;
             const auto Pool = LinkCandidates(I);
             if (!Pool.Valid()) continue;
             const auto AverageHP = [&](int32 Team)

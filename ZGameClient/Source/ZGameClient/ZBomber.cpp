@@ -59,13 +59,29 @@ void FBattle::TickBomberDecay(FSoldier& U)
         RecordDeath(U, Tick * BattleTime::Ms);
 }
 
+static bool BlastContact(const FBattle& G, const FSoldier& U, const FSoldier& V)
+{
+    return G.Reach(U, V).Raw() <= G.BodyRadius(U) + G.BodyRadius(V) + 800;
+}
+
 int32 FBattle::BlastTarget(const FSoldier& U) const
 {
     const auto& Here = Tiles[U.Cell];
-    const bool Contact = Here.Occupants.ContainsByPredicate([&](int32 I)
-        { return CanAttack(U, Army[I]); });
-    if (Contact)
+    if (RTS())
+    {
+        for (const auto& V : Army)
+            if (CanAttack(U, V) && BlastContact(*this, U, V)) return V.Cell;
+    }
+    auto HasContact = [&](int32 Cell)
+    {
+        return InTarget(Cell).ContainsByPredicate([&](int32 I)
+            { return EngageCell(Army[I]) == U.Cell && CanAttack(U, Army[I]); });
+    };
+    if (!RTS() && HasContact(U.Cell))
         return U.Cell;
+    for (int32 N : Here.Adjacent)
+        if (!RTS() && HasContact(N))
+            return N;
     const auto& Card = Cards[U.Card];
     const auto& Spec = Card.Spec(U.Form);
     if (Spec.CanDamageBuildings(Spec.Bomber.LiveSlot(U.Stars(Card))))
@@ -93,7 +109,11 @@ bool FBattle::StartBlast(FSoldier& U, const FAIOrder& Order)
             !Tiles[U.Cell].Adjacent.Contains(Target) || !Tiles[Target].IsEnemyBuilding(U.Side))
             return false;
     }
-    else if (Order.Target.Kind != EAITarget::Unit || Target != U.Cell)
+    else if (Order.Target.Kind != EAITarget::Unit || !Army.IsValidIndex(Order.Target.Index) ||
+             Army[Order.Target.Index].Serial != Order.Target.Id ||
+             !CanAttack(U, Army[Order.Target.Index]) ||
+             (RTS() ? !BlastContact(*this, U, Army[Order.Target.Index])
+                    : EngageCell(Army[Order.Target.Index]) != U.Cell))
         return false;
     if (Target == INDEX_NONE)
         return false;
@@ -110,7 +130,7 @@ void FBattle::ResolveBlasts()
     // join the next batch in this same tick. Army indices are stable until Step compacts it.
     struct FPendingBlast { int32 Index; FFixed Attack; };
     TArray<FPendingBlast, TInlineAllocator<8>> Due;
-    struct FDelivery { FUnitGear::FCharge Payload; int32 Cell, Slot; };
+    struct FDelivery { FUnitGear::FCharge Payload; int32 Cell, Slot; FIntPoint Foot; };
     TArray<FDelivery, TInlineAllocator<4>> Deliveries;
     do
     {
@@ -122,7 +142,7 @@ void FBattle::ResolveBlasts()
             if (U.Gear.Charge.Card >= 0 && (!U.Guarding(Tick) || U.HP <= 0))
             {
                 if (U.Side == U.Gear.Charge.Side)
-                    Deliveries.Add({U.Gear.Charge, U.Cell, U.Slot});
+                    Deliveries.Add({U.Gear.Charge, U.Cell, U.Slot, FeetXY(U)});
                 U.Gear.Charge = {};
             }
             if (U.Bomber.BlastAt == INDEX_NONE || U.Bomber.BlastAt > Tick)
@@ -131,7 +151,7 @@ void FBattle::ResolveBlasts()
             const FFixed Power = EffectiveAttack(U, AurasAt(U), false);
             FSoldier* Carrier = nullptr;
             if (U.HP > 0 && !U.OnTower() && HasSet(U.Side, Equipment::ShieldCharge))
-                for (int32 J : Tiles[U.Cell].Occupants)
+                for (int32 J : InTarget(U.Cell))
                 {
                     auto& T = Army[J];
                     if (T.Side == U.Side && T.HP > 0 && !T.OnTower() && T.Guarding(Tick) &&
@@ -156,6 +176,8 @@ void FBattle::ResolveBlasts()
             Source.Form = P.Form;
             Source.Serial = P.Serial;
             Source.Slot = Item.Slot;
+            Source.FeetCell = Item.Cell;
+            Source.Feet = Source.PreviousFeet = Item.Foot;
             Detonate(Source, P.Attack, true);
         }
     } while (!Due.IsEmpty() || !Deliveries.IsEmpty());
@@ -170,17 +192,45 @@ void FBattle::Detonate(const FSoldier& U, FFixed Attack, bool Delivered)
     const int32 Slot = Rules.LiveSlot(U.Stars(Card));
     const bool Upgraded = Slot == FBomberRules::Upgrade;
     const FFixed Damage = (Attack * Rules.AttackMul + Rules.FlatDamage) * (Upgraded ? Rules.UpgradeMul : 1);
-    // Sample all valid neighbors, including empty cells. Rendering must use this same roll.
-    const int32 Splash = Upgraded && Rules.SplashFraction > 0 && !Adjacent.IsEmpty()
+    // Archived battles must still consume the old random neighbour roll.
+    const int32 Splash = !RevisedSkillAreas() && Upgraded && Rules.SplashFraction > 0 && !Adjacent.IsEmpty()
         ? Adjacent[BattleRandom::Range(Random, 0, Adjacent.Num() - 1)] : INDEX_NONE;
+    const FFixed Radius = RevisedSkillAreas() && Upgraded ? SkillRadius(TEXT("1053")) : FFixed(0);
     TerminalAttacks.Add({Tick, U, Splash, Delivered});
 
     auto HitUnits = [&](int32 Cell, FFixed Power)
     {
-        for (int32 I : Tiles[Cell].Occupants)
-            if (Army[I].Side != U.Side && Army[I].HP > 0)
-                Strike(I, Power, Rules.Kind == EDamageKind::Magic ? FFixed::Percent(80) : 1, &U, false,
-                       INDEX_NONE, false, nullptr, EMageHit::None, Rules.Kind);
+        auto Hit = [&](int32 I, FFixed Fraction = 1)
+        {
+            Strike(I, Power * Fraction, Rules.Kind == EDamageKind::Magic ? FFixed::Percent(80) : 1, &U, false,
+                   INDEX_NONE, false, nullptr, EMageHit::None, Rules.Kind);
+        };
+        if (BomberContact(ReplayRules))
+        {
+            // Square 0 uses the occupied tile, not overlapping target circles.
+            // A body still in melee contact across a seam takes the direct hit
+            // once, even inside the splash circle.
+            for (int32 I = 0; I < Army.Num(); ++I)
+            {
+                const auto& V = Army[I];
+                if (V.Side == U.Side || V.HP <= 0) continue;
+                const bool Direct = V.Cell == U.Cell || BlastContact(*this, U, V);
+                if (Cell == U.Cell ? Direct : !Direct && V.Cell == Cell)
+                    Hit(I);
+                else if (Radius > 0 && Rules.SplashFraction > 0 && !V.OnTower() && InArea(V, U.Cell, Radius))
+                    Hit(I, Rules.SplashFraction);
+            }
+            return;
+        }
+        auto StrikeCell = [&](int32 From)
+        {
+            for (int32 I : InTarget(From))
+                if (Army[I].Side != U.Side && Army[I].HP > 0 && EngageCell(Army[I]) == Cell)
+                    Hit(I);
+        };
+        StrikeCell(Cell);
+        for (int32 N : Tiles[Cell].Adjacent)
+            StrikeCell(N);
     };
     const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
     HitUnits(U.Cell, Damage);

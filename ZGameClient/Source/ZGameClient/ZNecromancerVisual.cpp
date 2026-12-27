@@ -302,9 +302,9 @@ void FNecromancerPaint::PoisonBlast(FVector Center, int32 Age, float Foreshorten
         {
             const float Lag = .48f + .16f * Roll;
             const auto Wake = Core + Offset * Lag + Y * (Front * (11 * Roll + T * 24));
-            Puff(Wake, W * 1.23f, H * .82f, .38f * Roll, .58f * Opacity * Front, I % 2);
+            Puff(Wake, W * 1.23f, H * .82f, .38f * Roll, .58f * Opacity * Front, I % 2 != 0);
         }
-        Puff(Core + Offset, W, H, .64f * Roll, Opacity, I % 2);
+        Puff(Core + Offset, W, H, .64f * Roll, Opacity, I % 2 != 0);
     }
     Glow.Disc(Core, X * (32 + 36 * Front), Y * (26 + 16 * Front),
               Lime.CopyWithNewOpacity(Heat * (.27f + .23f * Squeeze)), Color::Transparent);

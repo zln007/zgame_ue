@@ -19,6 +19,8 @@ inline FString AbbeyAsset(const TCHAR* Name)
 }
 // The deployment surface sits behind the front stone ledge, on row 52 of the registered 256 px sprite.
 inline constexpr auto GuardTowerArt = TEXT("buildings/abbey/guard_tower");
+inline constexpr auto GhostShipArt = TEXT("battleunits/ghost_captain/effect/ship/ghost_ship");
+inline constexpr auto DreadnoughtArt = TEXT("battleunits/ghost_captain/effect/ship/dreadnought");
 inline constexpr float GuardDeck = (248.f - 52.f) / 256.f;
 // Ruby and sapphire centres on the registered altar, shared by light and label placement.
 inline const FVector2f ArbiterHearts[] = {{39, 118}, {217, 85}};
@@ -41,5 +43,5 @@ struct FAbbeyLayout
 };
 float AbbeyBodyFraction(const FColor* Pixels, int32 Width, int32 Height);
 float AbbeyRestFraction(ESite Site);
-FAbbeyLayout AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyFraction, float Pulse = 1.f);
+FAbbeyLayout AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyFraction, float Pulse = 1.f, bool Portal = false);
 }

@@ -16,14 +16,12 @@ const demo = 'SrcTexture/demo/',
   char = 'SrcTexture/character2/';
 const undead = { skeleton: '骷髅兵', zombie: '丧尸', ghost: '鬼魂', gargoyle: '石像鬼', vampire: '吸血鬼',
   skeleton_v2: '骷髅勇士', ghost_v2: '怨灵', gargoyle_v2: '黑曜石石像鬼', vampire_v2: '吸血鬼伯爵' };
-const shield = char + '人族盾兵/',
-  knight = demo + '人族重装骑兵/animation_source_hd/';
+const knight = demo + '人族重装骑兵/animation_source_hd/';
 const spear = demo + '人族枪兵/approved_blade_sweep/',
   bow = 'outputs/archer-three-state-20261204/';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'z-battle-'));
-// Keep the existing 2x fallback intact. Re-decode the original takes for 3x.
-const density = Number(process.env.Z_BATTLE_DENSITY || 3);
-assert([2, 3].includes(density));
+// The registered exporter uses only 3x takes or the original production cels.
+const density = 3;
 
 const ffmpeg = (args) => execFileSync(process.env.FFMPEG || 'ffmpeg', ['-loglevel', 'error', '-y', ...args]);
 const write = (name, bytes) => {
@@ -105,11 +103,10 @@ async function sources(dir, act, count, action) {
   } else if (skill) {
     // Use the clean shield masters and the exact registration from export_shield_skill.py.
     // Keep the approved composites when a matching full-resolution FX pass isn't available.
-    if (act !== 'skill/skill1' || !['shieldman','shieldman_v2'].includes(dir)) return [];
-    const heavy = dir === 'shieldman_v2';
-    const base = demo + (heavy ? '人族重装步兵' : '人族盾兵') + '/approved_skill_advance/';
+    if (act !== 'skill/skill1' || dir !== 'shieldman_v2') return [];
+    const base = demo + '人族重装步兵/approved_skill_advance/';
     files = files.map(i=>base+i+'.png');
-    reg = heavy ? anchor(404,680,.115) : anchor(401,680,.118);
+    reg = anchor(404,680,.115);
   } else if (dir === 'knight_v2') {
     // The final 1x attack has a revised crescent and impact. Keep it until its matching master is available.
     if (act === 'attack') return [];
@@ -149,20 +146,6 @@ async function sources(dir, act, count, action) {
   } else if (dir === 'pikeman') {
     files = await spearFrames(act);
     reg = anchor(...{ idle: [395, 676, 0.112], run: [414, 674, 0.112], attack: [355, 615, 0.134] }[act]);
-  } else if (dir === 'shieldman') {
-    const base = shield + 'animation_source_hd/' + act + '/';
-    files = files.map((i) =>
-      act === 'idle' ? shield + 'idle_' + String(i).padStart(4, '0') + '.png' : base + i + '.png',
-    );
-    if (act === 'idle') reg = [95, 90, 11.2];
-    if (act === 'run') {
-      const t = json(base + 'run-design.json').fixedTransform;
-      reg = [...t.translation.map((v) => -v / t.scale), 1 / t.scale];
-    }
-    if (act === 'attack') {
-      const t = json(base + 'registration.json');
-      reg = [-t.dx / t.scale, -t.dy / t.scale, 1 / t.scale];
-    }
   } else if (dir === 'archer') {
     const still = 'outputs/弓兵_站立_握弓修正版_预览.png';
     const anim = json(demo + '人族弓兵/approved_frames/source.json')[act];
@@ -310,7 +293,7 @@ function registration(anim, i) {
   return [box[0] + ox, box[1] + oy];
 }
 async function exportClip(unit, act, times) {
-  const folder = path.join(B, 'battleunits', unit.dir);
+  const folder = path.join(project, 'ArtSource/battleunits', unit.dir);
   const spec = path.join(folder, 'animation.json');
   const action = act.startsWith('skill/') ? json(path.join(folder,act,'animation.json')).clip
                                           : fs.existsSync(spec) && json(spec).actions[act];
@@ -352,13 +335,14 @@ async function exportClip(unit, act, times) {
   console.log(unit.dir, act, times.length, 'min IoU', worst.toFixed(3), 'max RGB error', err.toFixed(1));
   assert(worst > 0.79 && err < 30, 'Registration or source changed. Inspect ' + unit.dir + '/' + act);
   for (const [i, f] of frames.entries()) {
-    write(path.join(folder, density === 3 ? 'hd3' : 'hd', act, i + 1 + '.png'), f.bytes);
+    write(path.join(folder, 'hd3', act, i + 1 + '.png'), f.bytes);
   }
 }
 (async () => {
   const attackOnly = process.argv.includes('--attack-only');
   const requested = process.argv.slice(2).filter(arg=>arg!=='--skills-only' && arg!=='--attack-only');
   for (const unit of data.units.flatMap(u => [u, u.advPortrait].filter(Boolean))) {
+    if (unit.dir === 'shieldman') continue; // export_infantry_137.cjs reads the masters directly.
     if (unit.dir === 'death_knight' || unit.dir === 'death_knight_v2') continue; // prepare_death_knight_frames.cjs
     if (unit.dir === 'oni_samurai' || unit.dir === 'oni_samurai_v2') continue; // registered GIF masters
     if (requested.length && !requested.includes(unit.dir)) continue;

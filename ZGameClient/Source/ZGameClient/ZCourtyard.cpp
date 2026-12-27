@@ -33,6 +33,8 @@ FString ZGame::AbbeyCamp(int32 CardId, int32 Level)
     case 2010: return AbbeyAsset(Level >= 2 ? TEXT("pagoda_lv2") : TEXT("pagoda"));
     case 2011: return AbbeyAsset(TEXT("grim_reaper"));
     case 2012: return AbbeyAsset(TEXT("scales_arbiter"));
+    case 2013: return AbbeyAsset(Level >= 2 ? TEXT("ghost_tamer_lv2") : TEXT("ghost_tamer"));
+    case 2014: return AbbeyAsset(Level >= 2 ? TEXT("ghost_captain_lv2") : TEXT("ghost_captain"));
     default: return Barracks;
     }
 }
@@ -42,9 +44,9 @@ FString ZGame::AbbeyTower(const FRow& Tower)
     const int32 Kind = Tower->GetIntegerField(TEXT("kind"));
     // Each authored level, including the two forks, has its own registered sprite.
     // Known routes are drawn every frame. Only check the disk for additional custom towers.
-    if (Kind >= 1 && Kind <= 5)
+    if (Kind >= 1 && Kind <= 6)
         return AbbeyAsset(*FPaths::GetCleanFilename(Tower->GetStringField(TEXT("sprite"))));
-    if (Kind > 5)
+    if (Kind > 6)
     {
         // New families may have individual visuals or share the level-one building.
         const auto Sprite = FPaths::GetCleanFilename(Tower->GetStringField(TEXT("sprite")));
@@ -70,7 +72,9 @@ FString ZGame::AbbeySite(const FBattle& Game, const FTile& Tile)
         return AbbeyAsset(Undead ? TEXT("citadel") : TEXT("keep"));
     }
     case ESite::Camp: return AbbeyCamp(Game.Cards[Tile.Card].Id, Tile.Level);
-    case ESite::Tower: return Tile.Garrisoned() ? FString(GuardTowerArt) : AbbeyTower(Game.Towers[Tile.Tower]);
+    case ESite::Tower:
+        if (Tile.Ship()) return Game.Gunship(Tile) ? DreadnoughtArt : GhostShipArt;
+        return Tile.Garrisoned() ? FString(GuardTowerArt) : AbbeyTower(Game.Towers[Tile.Tower]);
     case ESite::Mine: return AbbeyAsset(Tile.Level >= 2 ? TEXT("mine_lv2") : TEXT("mine"));
     default: return AbbeyAsset(TEXT("mine"));
     }
@@ -104,10 +108,10 @@ float ZGame::AbbeyRestFraction(ESite Site)
     }
 }
 
-FAbbeyLayout ZGame::AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyFraction, float Pulse)
+FAbbeyLayout ZGame::AbbeyLayout(const FTile& Tile, float ColumnStep, float BodyFraction, float Pulse, bool Portal)
 {
     // Ease the overshoot and keep even simultaneous build/upgrade peaks inside the cell.
-    const float Rest = AbbeyRestFraction(Tile.Site);
+    const float Rest = Portal ? .90f : AbbeyRestFraction(Tile.Site);
     const float Scale = Pulse > 1 ? 1 + (Pulse - 1) * .4f : Pulse;
     const float Width = ColumnStep * FMath::Min(.95f, Rest * Scale);
     // Limit narrow towers to 1.25 columns of canvas at rest.
@@ -298,10 +302,11 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
             IceFacets.Add(AddIceCluster(Details, Layers[Ice], Tint[Ice], C, -Side, false, Shape));
         }
 
+        const int32 Sides = Tile.Square ? 4 : 6;
         int32 Neighbor[6];
-        for (int32 K = 0; K < 6; ++K)
+        for (int32 K = 0; K < Sides; ++K)
         {
-            const auto Across = C + Corners[K] + Corners[(K + 1) % 6];
+            const auto Across = C + Corners[K] + Corners[(K + 1) % Sides];
             const auto* N = Tile.Adjacent.FindByPredicate([&](int32 Id)
                 { return (Centers[Id] - Across).SizeSquared2D() < 1; });
             Neighbor[K] = N ? *N : INDEX_NONE;
@@ -311,20 +316,30 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
         const auto UV = [=](FVector P) { return Desert && Kind == Paving ? SunkenPass::UV(P) : StoneUV(P, Kind); };
         const int32 Middle = Top.Add(C, Light[I], UV(C));
         int32 Vertex[6], Outer[6];
-        for (int32 K = 0; K < 6; ++K)
+        for (int32 K = 0; K < Sides; ++K)
         {
             // The same three cells meet at a corner regardless of which one draws it.
             // Share their heights and tints, keeping the exact owner colour at the centre.
             FVector P = C + Corners[K];
             FLinearColor Color = Light[I];
             int32 Count = 1;
-            const int32 Prev = (K + 5) % 6;
+            const int32 Prev = (K + Sides - 1) % Sides;
             for (int32 N : {Neighbor[Prev], Neighbor[K]})
             {
                 if (N != INDEX_NONE && Substrate(G.Tiles[N].Terrain) == Kind)
                 {
                     P.Z += Centers[N].Z;
                     Color += Light[N];
+                    ++Count;
+                }
+            }
+            if (Tile.Square && Neighbor[K] >= 0 && Neighbor[Prev] >= 0)
+            {
+                const int32 Diagonal = Neighbor[K]+Neighbor[Prev]-I;
+                if (G.Tiles.IsValidIndex(Diagonal) && Substrate(G.Tiles[Diagonal].Terrain)==Kind)
+                {
+                    P.Z += Centers[Diagonal].Z;
+                    Color += Light[Diagonal];
                     ++Count;
                 }
             }
@@ -338,15 +353,15 @@ void FGroundMesh::Build(const FBattle& G, TConstArrayView<FVector> Centers, TCon
                 if (Neighbor[Prev] == INDEX_NONE)
                     End += Corners[Prev] * .8;
                 if (Neighbor[K] == INDEX_NONE)
-                    End += Corners[(K + 1) % 6] * .8;
+                    End += Corners[(K + 1) % Sides] * .8;
                 End.Z = Desert ? SunkenPass::FloorZ : StoneFloorZ;
                 Outer[K] = Top.Add(End, Margin, UV(End));
             }
         }
 
-        for (int32 K = 0; K < 6; ++K)
+        for (int32 K = 0; K < Sides; ++K)
         {
-            const int32 Next = (K + 1) % 6, N = Neighbor[K];
+            const int32 Next = (K + 1) % Sides, N = Neighbor[K];
             const int32 A = Vertex[K], B = Vertex[Next];
             Top.Face(Middle, A, B);
             if (N == INDEX_NONE && Kind == Paving)

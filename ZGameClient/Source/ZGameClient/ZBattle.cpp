@@ -25,9 +25,31 @@ static bool ReadTipSpans(const FRow& Source, const FString& Text, TArray<FCardLi
         {
             Spans.Add({Row->GetIntegerField(TEXT("start")), Row->GetIntegerField(TEXT("end")), Links.Num()});
             auto& Link = Links.AddDefaulted_GetRef();
-            Link.Buff = Row->GetStringField(TEXT("kind")) == TEXT("buff");
+            const FString Kind = Row->GetStringField(TEXT("kind"));
+            Link.Buff = Kind == TEXT("buff");
+            if (Kind == TEXT("range"))
+            {
+                static const TMap<FString, ESkillArea> Shapes{
+                    {TEXT("圆形"), ESkillArea::Circle}, {TEXT("脚点圆"), ESkillArea::Feet},
+                    {TEXT("方形"), ESkillArea::Square}, {TEXT("邻格"), ESkillArea::Ring},
+                    {TEXT("单体"), ESkillArea::Single}, {TEXT("直线"), ESkillArea::Line},
+                    {TEXT("射线"), ESkillArea::Rays}, {TEXT("全场"), ESkillArea::Global}};
+                FString Center, Shape;
+                if (!Row->TryGetStringField(TEXT("center"), Center) || (Center != TEXT("自身") && Center != TEXT("目标")) ||
+                    !Row->TryGetStringField(TEXT("shape"), Shape) || !Shapes.Contains(Shape) ||
+                    !Row->TryGetNumberField(TEXT("radius"), Link.Radius) || !FMath::IsWithinInclusive(Link.Radius, 0.f, 64.f))
+                    return false;
+                Link.Shape = Shapes.FindChecked(Shape);
+                Link.Self = Center == TEXT("自身");
+                if (Row->HasField(TEXT("impactRadius")) &&
+                    (Link.Shape != ESkillArea::Circle || !Row->TryGetNumberField(TEXT("impactRadius"), Link.ImpactRadius) ||
+                     !FMath::IsWithinInclusive(Link.ImpactRadius, .01f, 8.f)))
+                    return false;
+            }
             Link.Title = Row->GetStringField(TEXT("title"));
-            Link.Body = Row->GetStringField(TEXT("body"));
+            // Range links also carry a compact grid for clients that can only draw text.
+            if (Kind != TEXT("range") || !Row->TryGetStringField(TEXT("diagramBody"), Link.Body))
+                Link.Body = Row->GetStringField(TEXT("body"));
             if (!ReadTipSpans(Row, Link.Body, Link.Children, Link.BodySpans, true))
                 return false;
         }
@@ -50,34 +72,44 @@ static bool ReadTipSpans(const FRow& Source, const FString& Text, TArray<FCardLi
     return true;
 }
 
-bool FCardIdle::Load(const FRow& Row)
+bool FCardIdle::Load(const FRow& Row, const FRow& Catalog)
 {
     Dir = Row->GetStringField(TEXT("dir"));
-    HDIdle = FPaths::FileExists(FPaths::ProjectContentDir() / TEXT("B/battleunits") / Dir / TEXT("hd/idle/1.png"));
-    const auto& Layout = Row->GetObjectField(TEXT("idleLayout"));
-    IdleSize = {Layout->GetNumberField(TEXT("width")), Layout->GetNumberField(TEXT("height"))};
-    FootX = Layout->GetNumberField(TEXT("footX"));
-    FootWidth = Layout->GetNumberField(TEXT("footWidth"));
-    for (const auto& Offset : Layout->GetArrayField(TEXT("offsets")))
-    {
-        const auto& Pair = Offset->AsArray();
-        if (Pair.Num() != 2)
-            return false;
-        IdleOffsets.Emplace(Pair[0]->AsNumber(), Pair[1]->AsNumber());
-    }
     int32 Time = 0;
     for (const auto& Value : Row->GetObjectField(TEXT("clips"))->GetArrayField(TEXT("idle")))
     {
         Time += Value->AsNumber();
         Ends.Add(Time);
     }
-    return Time > 0 && IdleOffsets.Num() == Ends.Num() && IdleSize.X > 0 && IdleSize.Y > 0;
+    if (Time <= 0)
+        return false;
+    UsePortrait(Catalog);
+    if (!CardDir.IsEmpty())
+        return IdleSize.X > 0 && IdleSize.Y > 0;
+
+    // A missing portrait uses one complete idle track with its own crop offsets.
+    FBattleFrames Set;
+    TArray<FMotionFrame> Poses;
+    TArray<int32> Times;
+    if (!Set.Load(Dir) || !Set.Read(TEXT("idle"), Poses, Times) || Times != Ends)
+        return false;
+    FBox2D Bounds(ForceInit);
+    for (const auto& Pose : Poses)
+    {
+        Bounds += -Pose.Pivot;
+        Bounds += FVector2D(Pose.Box.Size()) - Pose.Pivot;
+    }
+    const FVector2D Origin(Bounds.GetCenter().X, Bounds.Max.Y);
+    for (const auto& Pose : Poses)
+        IdleOffsets.Add(-Pose.Pivot - Origin);
+    IdleSize = Bounds.GetSize();
+    FootX = -Origin.X;
+    FootWidth = IdleSize.X * .5f;
+    return true;
 }
 
 void FCardIdle::UsePortrait(const FRow& Catalog)
 {
-    // A card can use a different registration from the battlefield. Fall back
-    // as a whole clip if a new unit has yet to receive its UI art.
     if (!Catalog || !Catalog->HasField(Dir))
         return;
     const auto& Layout = Catalog->GetObjectField(Dir);
@@ -137,6 +169,10 @@ bool FUnitSpec::LoadStarStats(const FRow& Row)
              !TryReadFixed(*Stats, TEXT("rangeBonus"), Mul.RangeBonus) ||
              !FMath::IsWithinInclusive(Mul.PhysicalTaken, FFixed(0), FFixed(1)) || Mul.JobMul < 1 || Mul.TargetJob <= 0 ||
              Mul.CritBonus < 0 || Mul.RangeBonus < 0))
+            return false;
+        if (HasTraitStats && Stats->HasField(TEXT("cavalryTaken")) &&
+            (!TryReadFixed(*Stats, TEXT("cavalryTaken"), Mul.CavalryTaken) ||
+             !FMath::IsWithinInclusive(Mul.CavalryTaken, FFixed(0), FFixed(1))))
             return false;
     }
     return true;
@@ -208,6 +244,9 @@ void FUnitSpec::LoadClips(const FRow& Row)
                 GhostSockets.Emplace(XY[0]->AsNumber(), XY[1]->AsNumber());
         }
     if (Row->HasField(TEXT("skillClips")))
+    {
+        FBattleFrames Set;
+        const bool Loaded = Set.Load(Dir);
         for (const auto& Clip : Records(Row, TEXT("skillClips")))
         {
             FSkillClip Skill;
@@ -228,13 +267,11 @@ void FUnitSpec::LoadClips(const FRow& Row)
                 Skill.Ends.Add(End);
             }
             // An optional missing skill must not abort the entire board atlas.
-            const auto Root = FPaths::ProjectContentDir() / TEXT("B/battleunits") / Dir / Skill.Action;
-            int32 Count = 0;
-            while (Count < Skill.Ends.Num() && FPaths::FileExists(Root / FString::Printf(TEXT("%d.png"), Count + 1)))
-                ++Count;
-            if (Count != Skill.Ends.Num() || !FPaths::FileExists(Root / TEXT("animation.json")))
+            TArray<FMotionFrame> Poses;
+            TArray<int32> Times;
+            if (!Loaded || !Set.Read(Skill.Action, Poses, Times) || Times != Skill.Ends)
             {
-                UE_LOG(LogTemp, Warning, TEXT("Incomplete skill animation, keeping basic actions: %s"), *Root);
+                UE_LOG(LogTemp, Warning, TEXT("Incomplete skill animation, keeping basic actions: %s/%s"), *Dir, *Skill.Action);
                 continue;
             }
             if (Skill.Finish && Skill.Slots.Contains(5))
@@ -242,6 +279,7 @@ void FUnitSpec::LoadClips(const FRow& Row)
             if (End > 0)
                 SkillClips.Add(MoveTemp(Skill));
         }
+    }
     int32 K = 0;
     for (const TCHAR* Key : {TEXT("idle"), TEXT("run"), TEXT("attack")})
     {
@@ -301,6 +339,8 @@ int32 FUnitSpec::RecoveryTicks(EUnitForm Form, bool Finisher) const
     case 2007: return BattleTime::FromTenths(Advanced ? 8 : 9);
     case 2010: return BattleTime::FromTenths(6);
     case 2011: return BattleTime::FromTenths(9);
+    case 2013:
+    case 2014: return BattleTime::FromTenths(7);
     default: return 0;
     }
 }
@@ -344,6 +384,25 @@ bool FBattle::LoadSources(TSharedPtr<const FBattleSources> InSources, bool WithA
     {
         UE_LOG(LogTemp, Error, TEXT("Invalid B/config/Hand.rules. Export hand.xlsx before starting Play."));
         return false;
+    }
+    if ((!TryReadFixed(*Data, TEXT("targetRadius"), TargetRadius) && !Archive) || TargetRadius <= 0 || TargetRadius > 5)
+        return false;
+    if (Data->HasField(TEXT("skillRadii")))
+    {
+        const FRow* Radii = nullptr;
+        if (!Data->TryGetObjectField(TEXT("skillRadii"), Radii)) return false;
+        for (const auto& Pair : (*Radii)->Values)
+        {
+            const bool Circle = (!RevisedSkillAreas() && Pair.Key == TEXT("3035")) ||
+                Pair.Key == TEXT("1056") || Pair.Key == TEXT("1017") ||
+                Pair.Key == TEXT("1056_hit") || Pair.Key == TEXT("1048") || Pair.Key == TEXT("1053") ||
+                Pair.Key == TEXT("1036") || Pair.Key == TEXT("3043") || Pair.Key == TEXT("1068") ||
+                Pair.Key == TEXT("1069") || Pair.Key == TEXT("3056") ||
+                (RevisedSkillAreas() && (Pair.Key == TEXT("1039") || Pair.Key == TEXT("1043")));
+            double R;
+            if (!Pair.Value->TryGetNumber(R) || !FMath::IsWithinInclusive(R, 0., 8.) ||
+                (Circle ? R < .01 : R != int32(R))) return false;
+        }
     }
     ConfigHash = RulesHash(Data, AI.SourceHash);
     Maps = Records(Data, TEXT("maps"));
@@ -421,10 +480,9 @@ bool FBattle::LoadSources(TSharedPtr<const FBattleSources> InSources, bool WithA
         if (WithArt)
         {
             C.Name = Row->GetStringField(TEXT("name"));
-            if (!C.Idle.Load(Row) || (Row->HasField(TEXT("advPortrait")) && !C.AdvIdle.Load(Row->GetObjectField(TEXT("advPortrait")))))
+            if (!C.Idle.Load(Row, CardArt) ||
+                (Row->HasField(TEXT("advPortrait")) && !C.AdvIdle.Load(Row->GetObjectField(TEXT("advPortrait")), CardArt)))
                 return false;
-            C.Idle.UsePortrait(CardArt);
-            C.AdvIdle.UsePortrait(CardArt);
             if (C.AdvIdle.Dir == TEXT("zombie_v2"))
             {
                 auto Motion = MakeShared<FBodyMotion>();
@@ -515,6 +573,8 @@ bool FBattle::LoadSources(TSharedPtr<const FBattleSources> InSources, bool WithA
         C.Crit = Row->GetNumberField(TEXT("critChance"));
         C.Interval = Row->GetNumberField(TEXT("interval"));
         C.Range = FFixed(Row->GetNumberField(TEXT("range"))) - 1;
+        if ((!TryReadFixed(*Row, TEXT("collisionRadius"), C.CollisionRadius) && !Archive) ||
+            C.CollisionRadius < .05 || C.CollisionRadius > .45) return false;
         C.Speed = Row->GetNumberField(TEXT("speed"));
         if (!C.LoadCampTiming(Row)) return false;
         C.Flying = Row->GetBoolField(TEXT("flying"));
@@ -557,6 +617,14 @@ bool FBattle::LoadSources(TSharedPtr<const FBattleSources> InSources, bool WithA
             return false; // Both forms share the same base trait.
         if (!Neutral && C.Id == 2010 && !C.Oni.Load(Row))
             return false;
+        if (!Neutral && C.Id == 2013 && (!Archive || Row->HasField(TEXT("ghostTamer"))))
+            if (!C.GhostTamer.Load(Row, false, Archive))
+                return false;
+        if (!Neutral && C.Id == 2014 && (!Archive || Row->HasField(TEXT("ghostFleet"))))
+        {
+            C.Fleet = MakeShared<FGhostFleetRules>();
+            if (!C.Fleet->Load(Row)) return false;
+        }
         C.LeavesCorpse = Row->GetBoolField(TEXT("corpse"));
         if (!Neutral && C.Id == 2006 && !C.Necromancer.Load(Row))
             return false;
@@ -564,6 +632,8 @@ bool FBattle::LoadSources(TSharedPtr<const FBattleSources> InSources, bool WithA
         auto& Adv = C.AdvancedSpec;
         Adv = C;
         if (C.Oni.Enabled() && !Adv.Oni.LoadMask(Stats))
+            return false;
+        if (C.GhostTamer.Enabled() && !Adv.GhostTamer.Load(Stats, true, Archive))
             return false;
         Adv.Necromancer.Promoted = C.Necromancer.Enabled();
         if ((!Neutral && !Row->TryGetNumberField(TEXT("buildingDamageMask"), Adv.BuildingDamageMask)) ||
@@ -603,6 +673,8 @@ bool FBattle::LoadSources(TSharedPtr<const FBattleSources> InSources, bool WithA
         Adv.Crit = FFixed(Stats->GetNumberField(TEXT("crit"))) / 100;
         TryReadFixed(*Stats, TEXT("pierceChance"), Adv.PierceChance);
         Adv.Range = FFixed(Stats->GetNumberField(TEXT("range"))) - 1;
+        if ((!TryReadFixed(*Stats, TEXT("collisionRadius"), Adv.CollisionRadius) && !Archive) ||
+            Adv.CollisionRadius < .05 || Adv.CollisionRadius > .45) return false;
         Adv.Speed = Stats->GetNumberField(TEXT("moveSpeed"));
         if (!Adv.LoadCampTiming(Stats)) return false;
         // Older exports carry only the advanced portrait. Keep a complete base clip set as fallback.
@@ -650,6 +722,7 @@ namespace
 {
 struct FDeckRanks
 {
+    FDeckLimits Limits;
     int32 Counts[LegendaryRank + 1] = {};
 
     int32 Missing() const
@@ -659,8 +732,8 @@ struct FDeckRanks
 
     bool Take(int32 Rank)
     {
-        if ((Rank == EpicRank && Counts[Rank] >= MaxEpics) ||
-            (Rank == LegendaryRank && Counts[Rank] >= MaxLegendaries)) return false;
+        if ((Rank == EpicRank && Counts[Rank] >= Limits.MaxEpics) ||
+            (Rank == LegendaryRank && Counts[Rank] >= Limits.MaxLegendaries)) return false;
         ++Counts[Rank];
         return true;
     }
@@ -675,10 +748,18 @@ void FBattle::DefaultDeck(int32 Side)
 
 void FBattle::CompleteDeck(TArray<int32>& List, int32 PreferredFaction) const
 {
-    // Defaults and legacy saves use all ten slots. A full old deck may lack a required rank.
-    FDeckRanks Ranks;
-    if (List.Num() > DeckSize) List.SetNum(DeckSize);
-    int32 Free = DeckSize;
+    const auto Limits = DeckLimits();
+    FDeckRanks Ranks{Limits};
+    // Preserve the chosen length when only the rarity limits invalidate a smaller preset.
+    const int32 TargetSize = List.Num() >= MinDeckSize ? FMath::Min(List.Num(), Limits.Size) : Limits.Size;
+    // Keep the tail of a larger preset as the first choices for any needed replacements.
+    TArray<int32> Overflow;
+    if (List.Num() > TargetSize)
+    {
+        Overflow.Append(List.GetData() + TargetSize, List.Num() - TargetSize);
+        List.SetNum(TargetSize);
+    }
+    int32 Free = TargetSize;
     for (int32 I = 0; I < List.Num(); ++I)
     {
         if (!IsPlayerCard(List[I]) || List.Find(List[I]) != I || !Ranks.Take(Cards[List[I]].Rank))
@@ -695,36 +776,44 @@ void FBattle::CompleteDeck(TArray<int32>& List, int32 PreferredFaction) const
         List[I] = INDEX_NONE;
         ++Free;
     }
-    while (List.Num() < DeckSize) List.Add(INDEX_NONE);
+    while (List.Num() < TargetSize) List.Add(INDEX_NONE);
     int32 Slot = List.Find(INDEX_NONE);
+    auto Fill = [&](int32 I)
+    {
+        if (!IsPlayerCard(I) || List.Contains(I)) return;
+        const int32 Rank = Cards[I].Rank;
+        if (Free == Ranks.Missing() && (Rank > EpicRank || Ranks.Counts[Rank])) return;
+        if (!Ranks.Take(Rank)) return;
+        List[Slot] = I;
+        --Free;
+        Slot = List.Find(INDEX_NONE);
+    };
+    for (int32 I : Overflow)
+    {
+        if (Slot == INDEX_NONE) break;
+        Fill(I);
+    }
     for (bool Preferred : {true, false})
         for (int32 I = 0; I < PlayerCardCount && Slot != INDEX_NONE; ++I)
-        {
-            if ((Cards[I].Id / 1000 == PreferredFaction) != Preferred) continue;
-            const int32 Rank = Cards[I].Rank;
-            if (Free == Ranks.Missing() && (Rank > EpicRank || Ranks.Counts[Rank])) continue;
-            if (List.Contains(I) || !Ranks.Take(Rank)) continue;
-            List[Slot] = I;
-            --Free;
-            Slot = List.Find(INDEX_NONE);
-        }
+            if ((Cards[I].Id / 1000 == PreferredFaction) == Preferred) Fill(I);
 }
 
 FString FBattle::DeckError(const TArray<int32>& List, EReplayRules Rules) const
 {
     const bool Legacy = !FlexibleDeck(Rules);
-    const int32 Minimum = Legacy ? DeckSize : MinDeckSize;
+    const auto Limits = DeckLimits(Rules);
+    const int32 Minimum = Legacy ? Limits.Size : MinDeckSize;
     if (List.Num() < Minimum) return FString::Printf(TEXT("至少上阵 %d 张兵种卡"), Minimum);
-    if (List.Num() > DeckSize) return FString::Printf(TEXT("最多上阵 %d 张兵种卡"), DeckSize);
-    FDeckRanks Ranks;
+    if (List.Num() > Limits.Size) return FString::Printf(TEXT("最多上阵 %d 张兵种卡"), Limits.Size);
+    FDeckRanks Ranks{Limits};
     for (int32 I = 0; I < List.Num(); ++I)
     {
         if (!IsPlayerCard(List[I])) return TEXT("无效的兵种卡");
         if (List.Find(List[I]) != I) return TEXT("同一兵种不能重复上阵");
         const int32 Rank = Cards[List[I]].Rank;
         if (!Ranks.Take(Rank))
-            return Rank == EpicRank ? FString::Printf(TEXT("史诗卡最多上阵 %d 张"), MaxEpics)
-                                    : FString::Printf(TEXT("传说卡最多上阵 %d 张"), MaxLegendaries);
+            return Rank == EpicRank ? FString::Printf(TEXT("史诗卡最多上阵 %d 张"), Limits.MaxEpics)
+                                    : FString::Printf(TEXT("传说卡最多上阵 %d 张"), Limits.MaxLegendaries);
     }
     if (!Legacy)
     {
@@ -826,11 +915,33 @@ void FBattle::ClearNeutralUnits()
     }
 }
 
+bool FBattle::ToggleCommand(int32 Side, int32 Index)
+{
+    if ((Side != 0 && Side != 1) || !Commands[Side].IsValidIndex(Index)) return false;
+    const auto& Name = Commands[Side][Index];
+    if (!ActiveCommands[Side].Remove(Name))
+        ActiveCommands[Side].Add(Name);
+    // Discard the cached half-step only for units whose rule chain changed.
+    for (auto& U : Army)
+        if (U.Side == Side && ProgramFor(Side, U.Card).Rules.ContainsByPredicate(
+            [&](const FAIRule& R) { return R.CommandName == Name; }))
+            U.AI.NextDecision = INDEX_NONE;
+    return true;
+}
+
 void FBattle::Start(int32 Map, int32 Seed, bool UseHand, EReplayRules Rules)
 {
     ClearNeutralUnits();
     ReplayRules = Rules;
     HandMode = UseHand;
+    for (int32 Side : {0, 1})
+    {
+        ActiveCommands[Side].Reset();
+        Commands[Side].Reset();
+        for (int32 Card : Deck[Side])
+            if (Cards.IsValidIndex(Card))
+                ProgramFor(Side, Card).AppendCommands(Commands[Side]);
+    }
     SpecialPool.Reset();
     HandZones.Reset();
     RuleEffects.Reset();
@@ -869,6 +980,9 @@ void FBattle::Start(int32 Map, int32 Seed, bool UseHand, EReplayRules Rules)
     SnowStart = SnowEnd = INDEX_NONE;
     Teleports.Reset();
     Blizzards.Reset();
+    GhostDomains.Reset();
+    FleetCues.Reset();
+    GhostAbsorbs.Reset();
     HolyFields.Reset();
     Revivals.Reset();
     Fallen.Reset();
@@ -899,13 +1013,15 @@ void FBattle::Start(int32 Map, int32 Seed, bool UseHand, EReplayRules Rules)
     {
         const int32 R = I / Cols, C = I % Cols, Q = C - R / 2;
         FTile& T = Tiles[I];
-        T.Cube = {Q, R, -Q - R};
+        T.Square = RTS();
+        T.Adjacent.Reset();
+        T.Cube = RTS() ? FIntVector(C,R,0) : FIntVector(Q,R,-Q-R);
         T.Side = Horizontal ? int32(C >= Cols / 2) : int32(R < Rows / 2);
         for (int32 Y = FMath::Max(0, R - 1); Y <= FMath::Min(Rows - 1, R + 1); ++Y)
             for (int32 X = FMath::Max(0, C - 1); X <= FMath::Min(Cols - 1, C + 1); ++X)
             {
                 int32 DX = X - Y / 2 - Q, DY = Y - R;
-                if (FMath::Max3(FMath::Abs(DX), FMath::Abs(DY), FMath::Abs(DX + DY)) == 1)
+                if (RTS() ? (X != C || Y != R) : FMath::Max3(FMath::Abs(DX), FMath::Abs(DY), FMath::Abs(DX + DY)) == 1)
                     T.Adjacent.Add(Y * Cols + X);
             }
     }
@@ -968,6 +1084,7 @@ void FBattle::Start(int32 Map, int32 Seed, bool UseHand, EReplayRules Rules)
 int32 FBattle::Distance(int32 A, int32 B) const
 {
     const auto D = Tiles[A].Cube - Tiles[B].Cube;
+    if (RTS()) return FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)); // Square neighbourhood rings only.
     return FMath::Max3(FMath::Abs(D.X), FMath::Abs(D.Y), FMath::Abs(D.Z));
 }
 
@@ -1004,10 +1121,10 @@ FString FBattle::Build(int32 Side, int32 Cell, int32 Tower)
     if (Tick < 0 || Winner != -2 || !Tiles.IsValidIndex(Cell))
         return TEXT("尚未开战");
     auto& T = Tiles[Cell];
-    if (T.Side != Side || T.Marker < 0 || T.Site != ESite::Empty)
+    if (T.Side != Side || T.Marker < 0 || T.Site != ESite::Empty || (RTS() && !SiteClear(Cell)))
         return TEXT("请选择己方建造标识");
     const int32 M = T.Marker;
-    if (M == 1 && (!Towers.IsValidIndex(Tower) || Towers[Tower]->GetIntegerField(TEXT("level")) != 1))
+    if (M == 1 && (!Towers.IsValidIndex(Tower) || TowerStats[Tower].Portal() || Towers[Tower]->GetIntegerField(TEXT("level")) != 1))
         return TEXT("请选择塔种");
     int32 Cost = M == 1 ? Towers[Tower]->GetIntegerField(TEXT("price")) : Prices[M];
     if (Gold[Side] < Cost)
@@ -1040,6 +1157,19 @@ FString FBattle::Build(int32 Side, int32 Cell, int32 Tower)
 
 static void StartTowerSkills(FTile& T, const FTowerStats& Stats, int32 Tick, int32 CompletedTick)
 {
+    if (Stats.Portal())
+    {
+        // Keep the current cooldown across upgrades. A smaller configured cap may exhaust this round.
+        auto& State = T.TowerState;
+        State.ReadyAt[0] = FMath::Max(State.ReadyAt[0], CompletedTick);
+        State.ReadyAt[1] = FMath::Max(0, CompletedTick);
+        if (State.PortalUsed >= Stats.PortalCapacity())
+        {
+            State.PortalUsed = 0;
+            State.ReadyAt[0] = Tick + Stats.Trait.Ticks(2);
+        }
+        return;
+    }
     // The black hole and laser start charging when the final form is acquired.
     for (int32 Slot : {0, 1})
     {
@@ -1096,6 +1226,7 @@ FString FBattle::GMBuild(int32 Side, int32 Cell, ESite Site, int32 Option)
         return TEXT("中立地形不可建造");
     if (T.Site != ESite::Empty)
         return TEXT("该格已有建筑");
+    if (RTS() && !SiteClear(Cell)) return TEXT("建筑范围内有士兵");
     if (Site == ESite::Tower && !Towers.IsValidIndex(Option))
         return TEXT("请选择防御塔");
     if (HandMode && Site == ESite::Mine && !MineRoom(Side)) return TEXT("金矿额度已满");
@@ -1268,6 +1399,7 @@ FString FBattle::Upgrade(int32 Side, int32 Cell, int32 Branch)
     auto& T = Tiles[Cell];
     if ((Side != 0 && Side != 1) || Side != T.Side)
         return TEXT("请选择己方建筑");
+    if (T.Ship()) return TEXT("幽灵船通过吸收灵魂升级");
     if (TowerBuilding(T))
         return TEXT("防御塔建造中");
     if (T.Site == ESite::Camp)
@@ -1348,6 +1480,7 @@ FString FBattle::SellTower(int32 Side, int32 Cell, int32 SaleToken)
     // Only a regular construction lot gets its marker back. Hand credits refill on schedule.
     if (!HandMode && !T.TowerState.GMPlaced) T.Marker = 1;
     T.ClearSite();
+    if (RTS()) T.Side = T.InitialSide;
     T.PaidTick = Tick;
     T.PaidGold = CreditGold(Side, Refund);
     if (T.PaidGold > 0)
@@ -1377,6 +1510,7 @@ void FBattle::IndexArmy()
 
 void FBattle::Capture(int32 Cell, int32 Side)
 {
+    if (RTS()) return;
     auto& T = Tiles[Cell];
     if (Side == NeutralSide || T.Terrain || T.Site != ESite::Empty || T.Side == Side)
         return;
@@ -1390,7 +1524,8 @@ void FBattle::Capture(int32 Cell, int32 Side)
 
 bool FBattle::CanSpawn(int32 Side, int32 Cell, int32 Card) const
 {
-    return Tiles[Cell].CanStand(Side, Cards[Card].Flying);
+    FIntPoint Foot;
+    return Tiles[Cell].CanStand(Side, Cards[Card].Flying) && (!RTS() || FindFoot(Cell, Cards[Card], Foot));
 }
 
 int32 FBattle::RaiseCell(int32 Side, const FFallenUnit& F) const
@@ -1404,7 +1539,6 @@ int32 FBattle::RaiseCell(int32 Side, const FFallenUnit& F) const
 void FBattle::Place(int32 Side, int32 Cell, int32 Card, int32 Home, EUnitForm Form, int32 HandStars)
 {
     if (Side == NeutralSide) RegisterNeutralUnits();
-    auto& T = Tiles[Cell];
     const int32 I = Army.Add(FSoldier{Side, Card, Cell, Home, 0});
     Army[I].Form = Form;
     Army[I].VoidBody = Form == EUnitForm::Advanced && Cards[Card].VoidBody;
@@ -1412,12 +1546,14 @@ void FBattle::Place(int32 Side, int32 Cell, int32 Card, int32 Home, EUnitForm Fo
     Army[I].HP = MaxHP(Army[I]);
     if (Cards[Card].Spec(Form).Bomber.DecayFraction > 0)
         Army[I].Bomber.DecayAt = FMath::Max(0, Tick) + BattleTime::Hz;
-    if (Cards[Card].Id == 1001)
+    if (Cards[Card].Id == 1001 &&
         FUnitGear::Grant(Army[I].Gear.Entry, Passive(Side, Equipment::EEffect::CourageSword),
-                         Tick, FMath::Max(0, Tick) + 6 * BattleTime::Hz);
-    if (Cards[Card].Spec(Form).Oni.Enabled())
+                         Tick, FMath::Max(0, Tick) + 6 * BattleTime::Hz))
+        Army[I].WardEffectAt = Tick;
+    if (Cards[Card].Spec(Form).Oni.Enabled() &&
         FUnitGear::Grant(Army[I].Gear.Entry, Passive(Side, Equipment::EEffect::YomiArmor),
-                         Tick, FMath::Max(0, Tick) + 8 * BattleTime::Hz);
+                         Tick, FMath::Max(0, Tick) + 8 * BattleTime::Hz))
+        Army[I].WardEffectAt = Tick;
     SyncTerrain(Army[I]);
     Army[I].Serial = NextSerial++;
     if (Cards[Card].Judgment.Enabled())
@@ -1425,6 +1561,8 @@ void FBattle::Place(int32 Side, int32 Cell, int32 Card, int32 Home, EUnitForm Fo
     Army[I].AI.Born = FMath::Max(0, Tick);
     if (Cards[Card].Id == 2001 && Passive(Side, Equipment::EEffect::SoulFlute) > 0)
         Army[I].Gear.FluteUntil = Army[I].AI.Born + BattleTime::FromSeconds(Passive(Side, Equipment::EEffect::SoulFlute));
+    if (RTS()) ResetFoot(Army[I]);
+    auto& T = Tiles[Army[I].Cell];
     Army[I].Slot = T.Count[Side]++;
     T.Occupants.Add(I);
     Capture(Cell, Side);
@@ -1522,7 +1660,7 @@ void FBattle::Spawn(int32 Home, bool Bonus)
     const auto Recruit = [&](int32 Cell)
     {
         const int32 Side = IsPlayerCard(T.Card) ? T.Side : NeutralSide;
-        const bool Walk = FCampMarch::ContactMs(C.Id) > 0;
+        const bool Walk = !RTS() && FCampMarch::ContactMs(C.Id) > 0;
         Place(Side, Walk ? Home : Cell, T.Card, Home, T.CampForm(), T.TemporaryCamp() ? T.CampStars : INDEX_NONE);
         auto& U = Army.Last();
         if (Side == NeutralSide)
@@ -1538,9 +1676,9 @@ void FBattle::Spawn(int32 Home, bool Bonus)
     };
     if (T.TemporaryCamp())
     {
-        // Anchor each wave to construction, including a wave exactly at expiry. Blocked waves are lost.
-        const int32 Age = Tick - T.BuiltTick;
-        if (T.HP <= 0 || Tick > T.CampEnd(C) || (!Bonus && (Age <= 0 || Age % C.SpawnTicks()))) return;
+        // Anchor each wave to completion, including a wave exactly at expiry. Blocked waves are lost.
+        const int32 Age = Tick - CampStart(T);
+        if (T.HP <= 0 || Age < 0 || Tick > CampEnd(T, C) || (!Bonus && (Age <= 0 || Age % C.SpawnTicks()))) return;
         const int32 Cell = SpawnCell(Home);
         if (Cell >= 0) Recruit(Cell);
         return;
@@ -1579,7 +1717,7 @@ int32 FBattle::SpawnCell(int32 Home) const
     const int32 Side = IsPlayerCard(T.Card) ? T.Side : NeutralSide;
     // A walking recruit needs room at both ends, including allied units
     // passing through the camp and incoming reservations.
-    if (FCampMarch::ContactMs(Cards[T.Card].Id) && T.Count[Side] >= 5)
+    if (!RTS() && FCampMarch::ContactMs(Cards[T.Card].Id) && T.Count[Side] >= 5)
         return INDEX_NONE;
     int32 Best = -1, Score = MAX_int32;
     for (int32 N : T.Adjacent)
@@ -1607,7 +1745,7 @@ void FBattle::Impact(FImpact Event, const FSoldier* Attacker)
         Event.SourceForm = Attacker->Form;
         Event.EnchantedBlade = Attacker->Oni.BladeActive(Tick);
     }
-    if (Attacker && !Event.Smite && !Event.Blizzard)
+    if (Attacker && !Event.Smite && !Event.Blizzard && Event.MageHit != EMageHit::GhostExecution)
     {
         const auto& Card = Cards[Attacker->Card];
         const auto& Body = Card.Spec(Attacker->Form);
@@ -1652,6 +1790,13 @@ void FBattle::Impact(FImpact Event, const FSoldier* Attacker)
     Impacts.Add(Event);
 }
 
+static FFallenUnit FallenSnapshot(const FSoldier& U, int32 Tick)
+{
+    const int32 Contact = U.DeathContactMs == INDEX_NONE ? Tick * BattleTime::Ms : U.DeathContactMs;
+    return {U.Side, U.Card, U.Cell, U.Home, U.Form, INDEX_NONE, U.PossessedAt, U.HandStars,
+            U.Serial, Contact, U.Slot, U.Gear.Direct, Tick};
+}
+
 void FBattle::RecordDeath(FSoldier& Unit, int32 ContactMs, bool Absorbed)
 {
     BreakLink(Unit, ContactMs);
@@ -1672,6 +1817,9 @@ void FBattle::RecordDeath(FSoldier& Unit, int32 ContactMs, bool Absorbed)
     }
     Unit.Bomber.BlastAt = INDEX_NONE;
     Unit.DeathContactMs = ContactMs;
+    // Use the actual range at death, before a tamer can move or blink away this step.
+    if (HasExecutions() && !Unit.Consumed && Race(Unit) == 2)
+        GatherUndeadSouls(FallenSnapshot(Unit, Tick));
     if (Deaths.Num() >= FUnitDeath::Limit)
         Deaths.RemoveAt(0, 1, EAllowShrinking::No);
     Deaths.Add({ContactMs, Unit, INDEX_NONE, Tick, Absorbed});
@@ -1696,6 +1844,7 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
                      int32 TowerSkill)
 {
     const bool Tower = TowerSkill != INDEX_NONE; // Zero denotes a tower's basic attack.
+    const bool Execute = Smite || Hit == EMageHit::GhostExecution;
     auto& U = Army[Target];
     if (U.HP <= 0 || U.Invincible(Tick))
         return {};
@@ -1703,10 +1852,12 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
     if (Kind == EDamageKind::Physical && Spirit.ImmunePhysical)
         return {}; // Includes splash. Never spend ward, roll pierce or apply on-hit effects.
     if (Attacker)
-        Power = EquipmentDamage(Power, Attacker->Side, Attacker->Card);
+        Power = EquipmentDamage(Power, Attacker->Side, Attacker->Card) * (1 + ShipBonus(*Attacker, U));
     else if (Spell)
     {
         Power = EquipmentDamage(Power, Spell->Side, Spell->Card);
+        if (const auto* Caster = Soldier(Spell->Serial); Caster && Caster->Side == Spell->Side)
+            Power *= 1 + ShipBonus(*Caster, U);
         if ((Hit == EMageHit::Fireball || Hit == EMageHit::Meteor) && Cards[Spell->Card].Id == 1007)
             Power *= 1 + Passive(Spell->Side, Equipment::EEffect::StarCompass) / 100;
     }
@@ -1716,7 +1867,7 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
         Power *= FFixed::Percent(50);
         DefenseScale = 0;
     }
-    if (Kind != EDamageKind::Physical && Kind != EDamageKind::Untyped && !Smite)
+    if (Kind != EDamageKind::Physical && Kind != EDamageKind::Untyped && !Execute)
         Power *= Spirit.NonPhysical;
     // Only unit targets can proc 1031. Resolve it once, independently of the critical roll.
     const FFixed Chance = Attacker ? Cards[Attacker->Card].Spec(Attacker->Form).PierceChance : 0;
@@ -1730,18 +1881,23 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
             DefenseScale = FFixed::Percent(80);
     }
     const FFixed Defense = Pierce ? 0 : DefenseScale * Armor(U);
-    if (!Smite && !U.OnTower() && Body.Bomber.Enabled() && !U.Gear.FuseUsed && Hit == EMageHit::None &&
+    if (!Execute && !U.OnTower() && Body.Bomber.Enabled() && !U.Gear.FuseUsed && Hit == EMageHit::None &&
         ((Attacker && Attacker->Side != U.Side && AttackRange(*Attacker) > 0 && Attacker->BlizzardCell < 0) ||
          (!Attacker && !Spell && Source >= 0 && TowerSkill <= 0)) && Passive(U.Side, Equipment::EEffect::DryFuse) > 0)
     {
         U.Gear.FuseUsed = true;
         Power = FMath::Max(FFixed(0), Power - Passive(U.Side, Equipment::EEffect::DryFuse));
     }
-    const FFixed Raw = Smite ? U.HP : U.Absorb(Power, Tick);
+    const FFixed Raw = Execute ? U.HP : U.Absorb(Power, Tick);
     // 1030 and 3038 reduce all physical hits after armor, including tower shots.
     FFixed AfterArmor = Raw - Defense;
+    const auto TargetStats = Body.Multipliers(U.Stars(Card));
     if (Kind == EDamageKind::Physical)
-        AfterArmor *= Body.Multipliers(U.Stars(Card)).PhysicalTaken;
+        AfterArmor *= TargetStats.PhysicalTaken;
+    // 3073 reduces all damage taken from cavalry (job 3) after armor; stacks multiplicatively with 1030.
+    const int32 SourceCard = Attacker ? Attacker->Card : (Spell ? Spell->Card : INDEX_NONE);
+    if (Cards.IsValidIndex(SourceCard) && Cards[SourceCard].JobId == 3)
+        AfterArmor *= TargetStats.CavalryTaken;
     if (U.Guarding(Tick))
     {
         // Use the attacker's reach even at point blank. Area ticks and burn are not projectiles.
@@ -1753,7 +1909,7 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
     // Roll 3057 separately for each damaging hit. Ordinary lethal damage also releases a soul.
     const bool Reap = Raw > 0 && Attacker && Cards[Attacker->Card].ReapSoul;
     const bool InstantDeath = Reap && RollSkill(Attacker->Side, Cards[Attacker->Card].ReapChance);
-    const FFixed Amount = Smite || InstantDeath ? U.HP : Raw > 0 ? FMath::Min(U.HP, FMath::Max(FFixed(1), AfterArmor)) : 0;
+    const FFixed Amount = Execute || InstantDeath ? U.HP : Raw > 0 ? FMath::Min(U.HP, FMath::Max(FFixed(1), AfterArmor)) : 0;
     U.HP -= Amount;
     if (Amount > 0 && Attacker && Attacker->Side != U.Side &&
         Cards[Attacker->Card].Spec(Attacker->Form).Zombie.InfectTicks)
@@ -1787,7 +1943,7 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
         if (Drain > 0)
         {
             if (auto* Rider = Army.FindByPredicate([&](const FSoldier& T) { return T.Serial == Attacker->Serial; }))
-                Heal(*Rider, Amount * Drain / 100);
+                Heal(*Rider, Amount * Drain / 100, true, false);
             if (U.HP <= 0 && !Revived && U.Side != NeutralSide)
             {
                 U.Gear.BladeCard = Attacker->Card;
@@ -1802,7 +1958,7 @@ FStrikeResult FBattle::Strike(int32 Target, FFixed Power, FFixed DefenseScale, c
             ++Kills[1 - U.Side];
         if (Reap)
             ReapedSouls.Add({ContactMs, U.Serial, U.Cell, U.Side, U.Slot, InstantDeath});
-        if (Smite && TowerSkill == 3013)
+        if ((Smite && TowerSkill == 3013) || Hit == EMageHit::GhostExecution)
             Impacts.Last().InstantDeath = true;
         RecordDeath(U, ContactMs);
     }
@@ -1944,7 +2100,7 @@ void FBattle::TickTerrainDamage(FSoldier& U)
 
 bool FBattle::MovementLocked(const FSoldier& U) const
 {
-    if ((U.CastingUntil > 0 && U.CastingUntil > Tick) || U.Petrified(Tick) || U.Frost.Frozen(Tick) ||
+    if ((U.CastingUntil > 0 && U.CastingUntil > Tick) || U.Petrified(Tick) || U.Frost.Disabled(Tick) ||
         U.BlizzardCell != INDEX_NONE || U.Bomber.BlastAt != INDEX_NONE)
         return true;
     const auto& Card = Cards[U.Card];
@@ -1980,7 +2136,8 @@ FFixed FBattle::MoveRate(const FSoldier& U) const
     if (U.Guarding(Tick))
         Rate *= Spec.RaiseShield.MoveMul;
     Rate *= EquipmentMove(U.Side, Race(U), Spec.Speed);
-    Rate *= Spec.MoveScale(Stars, U.Bomber.RunTicks, U.ChargeTicks) * (1 + U.Oni.Stacks(Tick) * Spec.Oni.Move);
+    Rate *= Spec.MoveScale(Stars, U.Bomber.RunTicks, U.ChargeTicks) * (1 + U.Oni.Stacks(Tick) * Spec.Oni.Move) *
+            (1 - GhostDomainDebuff(U).SlowFraction);
     const int32 Ground = Tiles[U.Cell].Terrain;
     if (Ground && (U.Petrified(Tick) || !Cards[U.Card].Spec(U.Form).Flying || Terrain[Ground]->GetBoolField(TEXT("flyingAffected"))) &&
         FFixed(Terrain[Ground]->GetNumberField(TEXT("slowFactor"))) < 1)
@@ -2015,6 +2172,8 @@ void FBattle::Fight(FSoldier& U)
         TickSpellBurns(U);
     if (U.HP > 0 && (U.Infection.Start >= 0 || C.Zombie.RegenSlot))
         TickZombieEffects(U);
+    if (U.HP > 0 && C.GhostTamer.Enabled())
+        TickGhostTamer(U);
     if (U.HP <= 0)
         return;
     U.Cooldown = FMath::Max(FFixed(0), U.Cooldown - BattleTime::FixedStep * AttackRate(U));
@@ -2022,7 +2181,7 @@ void FBattle::Fight(FSoldier& U)
     if (U.StoneStart >= 0 && Tick <= U.StoneUntil && Tick > U.StoneStart &&
         (Tick - U.StoneStart) % BattleTime::Hz == 0)
         Heal(U, MaxHP(U) * C.Gargoyle.HealPercent / 100);
-    if (Ice.Frozen(Tick))
+    if (Ice.Disabled(Tick))
     {
         ++Ice.PausedTicks;
         U.InterruptCharge();
@@ -2035,7 +2194,8 @@ void FBattle::Fight(FSoldier& U)
         --U.Recovery;
     // While the blade is recovering no new order can execute. Do not acquire the assassin's
     // persistent attack lock before the landing tile can be evaluated for awakening or split.
-    if (U.Bomber.BlastAt != INDEX_NONE || (C.Oni.Enabled() && U.Recovery > 0))
+    if (U.FleetRelease >= 0 && Tick >= U.FleetRelease) ReleaseFleet(U);
+    if (U.Bomber.BlastAt != INDEX_NONE || ((C.Oni.Enabled() || C.GhostTamer.Enabled() || C.Fleet) && U.Recovery > 0))
         return;
     if (U.Angel.Slot)
     {
@@ -2084,6 +2244,10 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
     }
     if (C.Oni.Enabled() && Order.Kind == I::Cast && TryOniCast(U, Order))
         return E::Cast;
+    if (C.GhostTamer.Enabled() && Order.Kind == I::Cast && TryGhostTamerCast(U, Order))
+        return E::Cast;
+    if (!Frog && C.Fleet && NewDecision && !Order.Focused && TryCaptainCast(U, Order))
+        return E::Cast;
     // Automatic skills may also fire while processing a move order.
     if (!Frog && C.Vampire.Slot && NewDecision && !Order.Focused && C.AllowsCast(C.Vampire.Slot, Stars, Order) && TrySwarm(U))
         return E::Cast;
@@ -2127,14 +2291,15 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
             if (BlockedByContract(U, FRaiseShieldRules::Slot, C.RaiseShield.Cooldown, U.GuardReady))
                 return HadContract ? E::Cast : E::Invalid;
             U.GuardUntil = Tick + C.RaiseShield.Duration;
-            FUnitGear::Grant(U.Gear.Guard, Passive(U.Side, Equipment::EEffect::HollowShield), Tick, U.GuardUntil);
+            if (FUnitGear::Grant(U.Gear.Guard, Passive(U.Side, Equipment::EEffect::HollowShield), Tick, U.GuardUntil))
+                U.WardEffectAt = Tick;
             U.GuardReady = StartCooldown(U, FRaiseShieldRules::Slot, C.RaiseShield.Cooldown);
             U.PlaySkill(FRaiseShieldRules::Slot, Tick);
             if (U.Next < 0)
                 return E::Cast;
             // Already on an edge: keep the reservation and take this step at the reduced rate.
         }
-        else if (!(C.ChargeMs && U.Next >= 0 && C.AllowsCast(C.Cavalry.Slot, Stars, Order)))
+        else if (!(C.ChargeMs && (U.Next >= 0 || (RTS() && U.PathGoal >= 0)) && C.AllowsCast(C.Cavalry.Slot, Stars, Order)))
             return E::Invalid;
     }
 
@@ -2178,8 +2343,8 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
         // Four-star sonic strikes replace the normal gargoyle attack. The advanced form shares attack art.
         if (C.Sonic(Stars))
             U.PlaySkill(4, Tick);
-        const bool Crit = BattleRandom::Roll(Random, C.CritChance(Stars));
-        const FFixed Attack = EffectiveAttack(U, Bonuses, Charged && !Fortified, Fortified ? nullptr : Target);
+        const bool Crit = BattleRandom::Roll(Random, CritChance(U));
+        const FFixed Attack = EffectiveAttack(U, Bonuses, Charged && !Fortified, Target);
         FFixed Hit = Attack * (Crit ? FFixed::Percent(150) : 1);
         if (LegacyCourageBow() && Enemy >= 0 && C.Id == 1003 && Passive(U.Side, Equipment::EEffect::CourageBow) > 0 &&
             Tiles[Site].Occupants.ContainsByPredicate([&](int32 I)
@@ -2200,7 +2365,7 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
             if (Drain > 0 && Race != 2 && Race != 4)
                 Heal(U, Amount * Drain, false);
         };
-        const bool Cleave = Enemy >= 0 && U.Oni.BladeActive(Tick) && Stars >= FOniRules::Cleave && Site == U.Cell &&
+        const bool Cleave = Enemy >= 0 && U.Oni.BladeActive(Tick) && Stars >= FOniRules::Cleave && (RTS() || Site == U.Cell) &&
             RollSkill(U.Side, C.Oni.Chance + U.Oni.Stacks(Tick) * C.Oni.Bonus);
         U.Oni.EnchantedSwing = U.Oni.BladeActive(Tick);
         U.Oni.Cleaved = Cleave;
@@ -2208,7 +2373,9 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
         {
             // One critical roll per swing. Lifesteal uses HP actually lost after wards and overkill.
             FFixed Dealt = 0;
-            for (int32 I : Tiles[Site].Occupants)
+            auto HitGroup = InTarget(Site);
+            if (RTS()) HitGroup.AddUnique(Enemy);
+            for (int32 I : HitGroup)
             {
                 auto& T = Army[I];
                 if (T.Side == U.Side || T.HP <= 0 || RankProtected(U, T))
@@ -2220,7 +2387,7 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
                 DrainHit(I, Result.Amount);
             }
             if (Sword)
-                Heal(U, Dealt * C.Angel.Lifesteal);
+                Heal(U, Dealt * C.Angel.Lifesteal, true, false);
         }
         else if (Enemy >= 0)
         {
@@ -2238,9 +2405,9 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
             Impact({Tick, U.Cell, Site, Amount, Crit}, &U);
             Reports[U.Side][U.Card].Record(Tick, Amount);
             if (Sword)
-                Heal(U, Amount * C.Angel.Lifesteal);
+                Heal(U, Amount * C.Angel.Lifesteal, true, false);
             if (C.Knight.Enabled())
-                Heal(U, Amount * Passive(U.Side, Equipment::EEffect::BloodBlade) / 100);
+                Heal(U, Amount * Passive(U.Side, Equipment::EEffect::BloodBlade) / 100, true, false);
         }
         if (Enemy >= 0 && C.Id == 1002 && Passive(U.Side, Equipment::EEffect::CourageSpear) > 0 && ++U.Gear.SpearHits == 3)
         {
@@ -2249,7 +2416,7 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
             const FMageSource Owner{U.Serial, U.Side, U.Card, U.Cell, U.Form};
             // An immune primary may leave no impact. Keep the splash on the same contact frame either way.
             const int32 DelayMs = Impacts.Num() > BeforeHits ? Impacts[BeforeHits].DelayMs : C.ImpactMs;
-            for (int32 I : Here.Occupants)
+            for (int32 I : InTarget(U.Cell))
                 if (I != Enemy && Army[I].Side != U.Side && Army[I].HP > 0 && !RankProtected(U, Army[I]))
                     Strike(I, Power, 1, nullptr, false, U.Cell, false, &Owner, EMageHit::None, EDamageKind::Physical, DelayMs);
             if (Impacts.Num() > BeforeHits)
@@ -2263,6 +2430,15 @@ EAIOutcome FBattle::Execute(FSoldier& U, const FAIOrder& Order, bool NewDecision
             Impacts.Last().SoulDrain = true;
         }
         return E::Attacked;
+    }
+    if (RTS())
+    {
+        if ((Order.Kind == I::Attack && Order.Step >= 0) || Order.Kind == I::Move)
+            return WalkTo(U, Order, Order.Target.Cell);
+        if (Order.Kind == I::Cast && C.ChargeMs && U.PathGoal >= 0)
+            return WalkTo(U, Order, U.PathGoal);
+        U.InterruptCharge();
+        return E::None;
     }
     if (U.Next >= 0)
         return AdvanceLeg(U, Order);
@@ -2313,7 +2489,20 @@ EAIOutcome FBattle::AdvanceLeg(FSoldier& U, const FAIOrder& Order)
         U.InterruptCharge();
         return E::None; // Preserve the reservation and progress without accumulating charge.
     }
-    U.Progress += C.Speed * Rate * BattleTime::FixedStep;
+    const FFixed Travel = C.Speed * Rate * BattleTime::FixedStep;
+    if (Order.Kind == I::Attack && Order.Step == U.Cell)
+    {
+        // Retrace the existing edge at normal speed. The departure cell remains occupied
+        // throughout, and the abandoned destination is never captured.
+        U.InterruptCharge();
+        U.Progress = FMath::Max(FFixed(0), U.Progress - Travel);
+        if (U.Progress > 0)
+            return E::None;
+        --Tiles[U.Next].Count[U.Side];
+        U.Next = INDEX_NONE;
+        return E::Stepped;
+    }
+    U.Progress += Travel;
     if (C.ChargeMs && U.ChargeTicks >= 0 && !C.Charged(U.ChargeTicks))
     {
         if (!C.Charged(U.ChargeTicks + 1))
@@ -2419,6 +2608,9 @@ FFixed FBattle::DamageBuilding(FTile& Tile, FFixed Power, EDamageKind Kind)
         Power *= 2;
     if (HandMode && Tile.Site == ESite::Castle && Loadouts[Tile.Side].Has(Equipment::EEffect::Fortify))
         Power *= (100 - Passive(Tile.Side, Equipment::EEffect::Fortify)) / 100;
+    if (Tile.Ship() && Power > 0 && Kind != EDamageKind::Siege && Kind != EDamageKind::Untyped)
+        Power = FMath::Max(FFixed(1), Power - ShipRules(Tile).Levels[Tile.Level - 1].Defense *
+                          (Kind == EDamageKind::Magic ? FFixed::Percent(80) : 1));
     // A guard is never hit a second time by the unit portion of the same area attack.
     if (Tile.Garrisoned() && Power > 0 && Kind != EDamageKind::Untyped && Kind != EDamageKind::Siege)
         Power = FMath::Max(FFixed(1), Power - HandConfig.GuardDefense * (Kind == EDamageKind::Magic ? FFixed::Percent(80) : 1));
@@ -2515,7 +2707,9 @@ FString FBattle::Cast(int32 Index, int32 Side, int32 Cell)
                 if (!U.OnTower() && U.Side == Side && U.HP > 0 && !U.BlocksHeal(Tick) && (HandMode || E->GetBoolField(TEXT("units"))))
                 {
                     const FFixed MaxHP = this->MaxHP(U);
-                    U.HP = FMath::Min(MaxHP, U.HP + MaxHP * Value / 100);
+                    const FFixed HealMul = 1 - GhostDomainDebuff(U).HealReduceFraction;
+                    if (HealMul > 0)
+                        U.HP = FMath::Min(MaxHP, U.HP + MaxHP * Value / 100 * HealMul);
                 }
             for (auto& T : Tiles)
                 if (T.Side == Side && T.HP > 0 && (HandMode ? T.Site != ESite::Tower : E->GetBoolField(TEXT("buildings"))))
@@ -2565,6 +2759,9 @@ void FBattle::Step()
     SpiritLinks.RemoveAll([this](const FSpiritLink& L) { return Tick * BattleTime::Ms - L.StartMs >= 850; });
     ReapedSouls.RemoveAll([this](const FReapedSoul& S) { return Tick * BattleTime::Ms - S.StartMs >= S.LifetimeMs; });
     PoisonBursts.RemoveAll([this](const FPoisonBurst& B) { return Tick * BattleTime::Ms - B.StartMs >= B.LifetimeMs; });
+    GhostAbsorbs.RemoveAll([this](const FGhostAbsorb& A) { return Tick * BattleTime::Ms - A.StartMs >= A.LifetimeMs; });
+    GhostDomains.RemoveAll([this](const FGhostDomain& D) { return Tick >= D.End; });
+    FleetCues.RemoveAll([this](const FFleetCue& Cue) { return Tick - Cue.At > BattleTime::FromTenths(14); });
     Deaths.RemoveAll([this](const FUnitDeath& D) { return Tick * BattleTime::Ms - D.ContactMs >= D.LifetimeMs(); });
     TerminalAttacks.RemoveAll([this](const FTerminalAttack& E)
     {
@@ -2578,12 +2775,23 @@ void FBattle::Step()
     // Expiry is not a death. Release both standing and reserved slots before targeting or recasting.
     ExpireSummons();
     IndexArmy();
+    if (RTS())
+        for (auto& U : Army)
+        {
+            if (U.HP <= 0) continue;
+            if (U.Cell != U.FeetCell) ResetFoot(U);
+            U.PreviousFeet = U.Feet;
+            U.Walking = false;
+        }
     if (HandMode)
     {
         TickRuleCards();
         TickHandEffects();
     }
     ApplyPlagueAuras();
+    AbsorbGhostCorpses();
+    if (HasExecutions())
+        ResolveGhostExecutions();
     if (HandMode)
         for (int32 Side : {0, 1})
         {
@@ -2606,7 +2814,12 @@ void FBattle::Step()
     // Place can reallocate Army. Finish the brain's work before appending either clone.
     for (int32 I = 0, Count = Army.Num(); I < Count; ++I)
     {
+        const int32 RunBefore = Army[I].Bomber.RunTicks;
         Fight(Army[I]);
+        // Only a self-propelled step advances 3051. A blocked path, root or
+        // passive push must not bank a charged sprint for the next opening.
+        if (BomberContact(ReplayRules) && RunBefore > 0 && Army[I].Bomber.RunTicks == RunBefore)
+            Army[I].Bomber.RunTicks = 0;
         if (PendingClones.Y != INDEX_NONE)
             SpawnClones(I);
     }
@@ -2614,13 +2827,16 @@ void FBattle::Step()
     ResolveBlasts();
     // Resolve after normal damage and movement, before removing casualties. Revalidate all targets.
     for (auto& U : Army)
-        if (U.Monk.Slot && U.HP > 0 && !U.Frost.Frozen(Tick) &&
+        if (U.Monk.Slot && U.HP > 0 && !U.Frost.Disabled(Tick) &&
             Tick == U.Monk.Start + Cards[U.Card].Spec(U.Form).Monk.ReleaseTicks)
             ReleaseMonkCast(U);
     ResolveMageCasts();
     ResolveFireballs();
     TickBlizzards();
     TickHolyFields();
+    // Catch movement and damage that crossed 3074's threshold before resolving death blasts.
+    if (HasExecutions())
+        ResolveGhostExecutions();
     ResolveBlasts();
     ResolveKnights();
     ResolveAngels();
@@ -2631,12 +2847,16 @@ void FBattle::Step()
     // Resolve death triggers after damage/interrupts, while serials still refer to this army.
     // A voluntary or passive bomber blast is already completely handled by ResolveBlasts.
     for (auto& U : Army)
-        if (U.Side != NeutralSide && U.HP <= 0 && !Cards[U.Card].Spec(U.Form).Bomber.Enabled())
+        if (U.Side != NeutralSide && U.HP <= 0 && !Cards[U.Card].Spec(U.Form).Bomber.Enabled() &&
+            !(RevisedSkillAreas() && Cards[U.Card].Spec(U.Form).Ghost.PossessRank))
             FUnitBrain(*this, U).OnDeath();
     // Transfer survivors after all death triggers, before reindexing reservations and territory.
-    for (const auto& U : Army)
+    for (auto& U : Army)
         if (U.HP <= 0 && Cards[U.Card].Spec(U.Form).Ghost.PossessRank)
-            Possess(U);
+        {
+            if (RevisedSkillAreas()) FUnitBrain(*this, U).OnDeath();
+            else Possess(U);
+        }
     // Resolve conversions before registering remains. Never append to Army while iterating it.
     struct FConversion { int32 Side, Card, Cell, Victim, HandStars; };
     TArray<FConversion, TInlineAllocator<4>> Conversions;
@@ -2645,7 +2865,14 @@ void FBattle::Step()
     ArmyBanners.RemoveAll([&](const FArmyBanner& Flag) { return Tick > Flag.End; });
     for (const auto& U : Army)
     {
-        if (U.HP > 0 || U.Side == NeutralSide)
+        if (U.HP > 0)
+            continue;
+        const FFallenUnit Body = FallenSnapshot(U, Tick);
+        // Direct deaths (e.g. a raised bomber detonating) bypass RecordDeath. Expiry is removed earlier.
+        const bool Undead = HasExecutions() && Race(U) == 2;
+        if (Undead && !U.Consumed && U.DeathContactMs == INDEX_NONE)
+            GatherUndeadSouls(Body);
+        if (U.Side == NeutralSide)
             continue;
         // Count every real casualty, including revived/camp soldiers. Expiry and soul exchanges never enter here.
         if (!U.Consumed) BrotherhoodLoss(U);
@@ -2655,10 +2882,7 @@ void FBattle::Step()
             continue;
         const bool Blade = U.Gear.BladeCard != INDEX_NONE;
         if (U.Raised() && !Blade) continue;
-        const bool LeavesBody = !U.Raised() && Cards[U.Card].LeavesCorpse;
-        const int32 Contact = U.DeathContactMs == INDEX_NONE ? Tick * BattleTime::Ms : U.DeathContactMs;
-        const FFallenUnit Body{U.Side, U.Card, U.Cell, U.Home, U.Form, INDEX_NONE, U.PossessedAt, U.HandStars,
-                               U.Serial, Contact, U.Slot, U.Gear.Direct, Tick};
+        const bool LeavesBody = !Undead && !U.Raised() && Cards[U.Card].LeavesCorpse;
         // A personal kill wins over a banner. Oldest banner wins overlapping coverage.
         const auto* Flag = !Blade && LeavesBody ? ArmyBanners.FindByPredicate([&](const FArmyBanner& B)
             { return B.Owner.Side != U.Side && Distance(B.Owner.Cell, U.Cell) <= ArmyBannerRules().Radius; }) : nullptr;
@@ -2677,7 +2901,7 @@ void FBattle::Step()
             const int32 Stars = ZombieStars(Owner.Side, Owner.Card);
             Conversions.Add({Owner.Side, Owner.Card, Landing, U.Serial, Stars});
         }
-        else if (LeavesBody) Fallen.Add(Body);
+        else if (!ClaimSoul(U) && LeavesBody) Fallen.Add(Body);
     }
     Army.RemoveAll([](const FSoldier& U) { return U.HP <= 0; });
     IndexArmy();
@@ -2698,10 +2922,11 @@ void FBattle::Step()
     PendingRevives.Reset();
     SpawnSummons();
     SpawnArmies();
+    AbsorbGhostCorpses();
     for (int32 I = 0; I < Tiles.Num(); ++I)
     {
         auto& T = Tiles[I];
-        const bool Expired = T.TemporaryCamp() && Tick >= T.CampEnd(Cards[T.Card].Spec(T.CampForm()));
+        const bool Expired = T.TemporaryCamp() && Tick >= CampEnd(T, Cards[T.Card].Spec(T.CampForm()));
         if (Expired || (T.Site != ESite::Empty && T.Site != ESite::Castle && T.HP <= 0))
         {
             int32 Side = 1 - T.Side;
@@ -2742,9 +2967,11 @@ void FBattle::Step()
             T.Ruin = Destroyed;
             T.CampExpired = Expired && !Destroyed;
             T.Income = 0;
-            if (Destroyed && !T.DestroyedByNeutral) Capture(I, Side);
+            if (RTS()) T.Side = T.Terrain ? -1 : T.InitialSide;
+            else if (Destroyed && !T.DestroyedByNeutral) Capture(I, Side);
             T.DestroyedByNeutral = false;
         }
+        if (RTS()) continue;
         for (int32 Occupant : T.Occupants)
             if (Army[Occupant].Side != NeutralSide)
             {
@@ -2760,6 +2987,14 @@ void FBattle::Step()
     FFixed A = Tiles[Castle[0]].HP, B = Tiles[Castle[1]].HP;
     if (A <= 0 || B <= 0 || Tick >= BattleTime::Limit)
     {
+        if (RTS())
+        {
+            // Compare remaining fractions without rounding close finishes to a tie.
+            const int64 L = FMath::Max<int64>(0, A.Raw()) * Tiles[Castle[1]].MaxHP.Raw();
+            const int64 R = FMath::Max<int64>(0, B.Raw()) * Tiles[Castle[0]].MaxHP.Raw();
+            Winner = L == R ? -1 : L > R ? 0 : 1;
+            return;
+        }
         FFixed Delta = Tick >= BattleTime::Limit && A > 0 && B > 0 ? Area(0) - Area(1) : 0;
         if (!Delta)
             Delta = A - B;

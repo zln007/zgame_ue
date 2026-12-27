@@ -2,7 +2,7 @@
 // the actual Dev Automation screenshots of the same poses.
 const fs=require('node:fs'), path=require('node:path'), sharp=require('sharp'),assert=require('node:assert/strict');
 const project=path.resolve(__dirname,'../..');
-const src=project+'/Content/B/battleunits/zombie_v2/decay', review=project+'/Saved/Review/ZombieKing';
+const src=project+'/ArtSource/battleunits/zombie_v2/decay', review=project+'/Saved/Review/ZombieKing';
 const shots=project+'/Saved/Screenshots/MacEditor';
 const {actions}=require(src+'/animation.json');
 const game={};

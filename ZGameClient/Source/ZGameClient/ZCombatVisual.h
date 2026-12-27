@@ -45,12 +45,24 @@ struct FGraveVisual
     static FGraveVisual Sample(const FFallenUnit& Fallen, int32 NowMs);
 };
 
-struct FDeathShard
+struct FSurface;
+
+struct FDeathBurst
 {
-    FIntRect Crop;
-    FVector2D Travel;
-    float Radians, Brightness, Opacity;
-    // Index is the position on screen. A mirrored soldier samples its columns in reverse order.
-    bool Sample(int32 Serial, int32 Index, FIntPoint Pixels, bool Mirrored, int32 AgeMs);
+    static constexpr int32 StartMs = 85;
+    FLinearColor FlashTint, Rim, Fill, Mist, Pearl;
+    static FDeathBurst ForRace(int32 RaceId);
+    void Draw(FSurface& Ink, FSurface& Glow, FVector Center, FVector X, FVector Y,
+              int32 Serial, int32 AgeMs, bool Reduced) const;
+};
+
+// Time since removal for sampling the interrupted action, then a short kick into the burst.
+struct FDeathMotion
+{
+    int32 ActionMs = INDEX_NONE;
+    FVector2D Kick = FVector2D::ZeroVector;
+    float Tilt = 0;
+    static FDeathMotion Sample(const FUnitDeath& Death, int32 NowMs, bool Mirrored);
+    FVector2D CropOffset(FVector2D Offset, float BodyHeight, float Size) const;
 };
 }

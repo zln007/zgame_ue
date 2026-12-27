@@ -259,7 +259,7 @@ namespace ZGame
 // The approved atlas lives in battleunits/archmage_v2/effect. Use the same
 // 137-unit anchors and non-uniform impact exposures as MeteorVisual.ts.
 void FMagePaint::Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVector Ground, float Scale,
-                        float Top, float RightSpace) const
+                        float Top, float RightSpace, float BlastRadius) const
 {
     using namespace MageVisual;
     const int32 HitAge = NowMs - Shot.Contact * BattleTime::Ms;
@@ -344,21 +344,44 @@ void FMagePaint::Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVec
         ++I;
     const float Mirror = (Seed & 1) ? -1.f : 1.f;
     // Conform the crater to the ground. Its artwork already has a shallow ellipse.
-    Layer.Plate(Ground - FVector::ForwardVector * (36 * 1.55), X * 137, FVector::ForwardVector * (137 * 1.55),
+    const float Spread = BlastRadius > 0 ? BlastRadius / 68.5f : 1.f;
+    const float Rise = FMath::Sqrt(Spread);
+    Layer.Plate(Ground - FVector::ForwardVector * (36 * 1.55 * Spread), X * (137 * Spread), FVector::ForwardVector * (137 * 1.55 * Spread),
                 Cell(7 + I), FLinearColor::White, Mirror < 0);
     if (HitAge < 112)
     {
         const float F = HitAge / 112.f;
         Plate(48, Foot + U * (38 * (1 - F)),62,108,1-.7*F,1-.45*F,FMath::Square(1 - F));
     }
-    Plate(21 + I, Foot,68,101,Mirror);
+    Plate(21 + I, Foot,68,101,Mirror*Spread,Rise);
+    if (BlastRadius > 0 && HitAge < 360)
+    {
+        // The shock front runs over the floor, reaching all four cardinal cell centres together.
+        const float Wave = 1 - FMath::Square(1-Clamp01(HitAge/130.f));
+        const float Heat = 1 - HitAge/360.f;
+        const FVector Hub = Ground + FVector::UpVector * 2;
+        const float Radius = BlastRadius * (.30f + .70f * Wave);
+        Glow.Disc(Hub, X*Radius, FVector::ForwardVector*Radius,
+                  FLinearColor(1,.64f,.08f,Heat*.38f),FLinearColor(1,.18f,.01f,Heat*.12f),32);
+        const int32 Pieces = Mobile ? 12 : 22;
+        for (int32 J=0; J<Pieces; ++J)
+        {
+            const float Theta = Tau*J/Pieces;
+            const FVector D = X*FMath::Cos(Theta)+FVector::ForwardVector*FMath::Sin(Theta);
+            const FVector Side = FVector::CrossProduct(D,FVector::UpVector);
+            const FVector P = Hub + D*(Radius*(.90f+.09f*FMath::Cos(J*7.f)));
+            const float Lift = (7+J%5*4)*Heat;
+            Glow.Quad(P-Side*4,P+Side*4,P+D*7+U*Lift,P+D*4+U*Lift,
+                      FLinearColor(1,.78f,.2f,Heat),FLinearColor(1,.18f,.02f,0));
+        }
+    }
     for (int32 J = 0; J < 34; ++J)
     {
         const bool RockChip = J >= 14 && J < 22, Ember = J >= 22;
         const float Delay = Ember ? 80 + Random.FRand() * 190 : 14 + Random.FRand() * 58;
         const float Life = (HitAge - Delay) / ((RockChip ? 320 : Ember ? 230 : 160) + Random.FRand() * 160);
         const float Sign = J % 2 ? 1.f : -1.f;
-        const float VX = Sign * (30 + Random.FRand() * 56), VY = 22 + Random.FRand() * 58;
+        const float VX = Sign * (30 + Random.FRand() * 56)*Spread, VY = (22 + Random.FRand() * 58)*Rise;
         const float Angle = (J % 4 == 0 ? -.17f : J % 4 == 1 ? 2.84f : J % 4 == 2 ? 1.92f : .84f) + Random.FRandRange(-.3f,.3f);
         const float Spin = Random.FRandRange(-5.f,5.f);
         if (Life < 0 || Life >= 1)
@@ -372,6 +395,6 @@ void FMagePaint::Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVec
             Dot(0, Mirror * FMath::Cos(Angle) * (68+VY*.58f) * Travel, 6 + FMath::Sin(Angle) * (Angle<0?38:99) * Travel,
                 25 * (1-.8f*Life), Mirror < 0 ? PI-Angle : Angle, A);
     }
-    Glow.Disc(Foot, R * 48, U * 23, Amber.CopyWithNewOpacity(.65f * Clamp01(1 - HitAge / 215.f)), FLinearColor::Transparent);
+    Glow.Disc(Foot, R * (48*Spread), U * (23*Rise), Amber.CopyWithNewOpacity(.65f * Clamp01(1 - HitAge / 215.f)), FLinearColor::Transparent);
 }
 }

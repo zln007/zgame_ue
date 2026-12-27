@@ -8,7 +8,7 @@ const {runDensity} = require('./run_sampling.cjs');
 
 module.exports = async function prepare({unit,name,takes,skill,retouch,logicalFallback=false}) {
   const project=path.resolve(__dirname,'..'), input=path.resolve(project,'../../../SrcTexture/character2',name);
-  const dest = path.join(input,'animation_source_registered'), game=path.join(project,'Content/B/battleunits',unit);
+  const dest = path.join(input,'animation_source_registered'), game=path.join(project,'ArtSource/battleunits',unit);
   const side=137, pivot=[68.5,90], fallback=logicalFallback?pivot:[68,123];
   const check=process.argv.includes('--check'), sourceOnly=process.argv.includes('--source-only');
   const sha=data=>createHash('sha256').update(data).digest('hex');

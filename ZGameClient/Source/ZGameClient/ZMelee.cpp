@@ -10,13 +10,16 @@ FVector FMeleeStance::Offset(int32 NowMs) const
     return FMath::Lerp(Start, Goal, FMath::SmoothStep(0., double(DurationMs), double(NowMs - StartMs)));
 }
 
-void FMeleeStance::MoveTo(FVector Shift, int32 AtMs, int32 TimeMs)
+void FMeleeStance::MoveTo(FVector Shift, int32 AtMs, int32 TimeMs, float Speed)
 {
     if (Goal.Equals(Shift, .1))
         return;
     Start = Offset(AtMs);
     StartMs = AtMs;
-    DurationMs = TimeMs;
+    // A rear slot can be most of a tile away from the wall. Never compress
+    // that distance into a short swing. SmoothStep peaks at 1.5x the mean.
+    const double Distance = (Shift - Start).Size2D();
+    DurationMs = Speed > 0 ? FMath::Max(TimeMs, FMath::CeilToInt(1000. * Distance / Speed)) : TimeMs;
     Goal = Shift;
 }
 
@@ -34,8 +37,7 @@ FVector2D WeaponTip(const FCard& Card, const FSoldier& U, const FImpact& Hit, fl
     const int32 Ms = Hit.DelayMs;
     const int32 Start = U.MotionMs(Hit.Tick);
     const FUnitFrame Frame = Body.Sample(U, false, 0, Start + Ms, Ms);
-    const FString Key = Motion ? Motion->Sample(false, Ms, 0).Key :
-        FString::Printf(TEXT("battleunits/%s/%s/%d"), *Body.Dir, *Body.Action(Frame.Track), Frame.Index + 1);
+    const FString Key = Motion ? Motion->Sample(false, Ms, 0).Key : Body.FrameKey(Frame.Track, Frame.Index);
     const auto* R = View.Art->Find(Key);
     if (!R || R->Opaque.IsEmpty())
         return Default;
@@ -68,7 +70,8 @@ FVector AtWall(const FBattle& G, const FTile& Tile, FVector Delta, FVector Base,
                FMeleeView View, FVector2D& Wall)
 {
     const auto* Facade = View.Art ? View.Art->Find(AbbeySite(G, Tile)) : nullptr;
-    const auto Layout = AbbeyLayout(Tile, View.Column, Facade ? Facade->BuildingBodyFraction : 1.f);
+    const bool Portal = Tile.Site == ESite::Tower && G.TowerStats.IsValidIndex(Tile.Tower) && G.TowerStats[Tile.Tower].Portal();
+    const auto Layout = AbbeyLayout(Tile, View.Column, Facade ? Facade->BuildingBodyFraction : 1.f, 1.f, Portal);
     const double Sign = Delta.Y < Base.Y ? -1. : 1.;
     const bool Diagonal = FMath::Abs(Delta.X) > 50;
     // Preserve the slot's depth along a straight wall. Fan out on the near half
@@ -109,15 +112,11 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
 {
     // The decision can change during cooldown. Use the actual impact, including
     // its serial, even if the target was killed and Army was compacted this tick.
-    BySerial.Reset();
-    for (int32 I = 0; I < Poses.Num(); ++I)
-        if (Poses[I].Serial != INDEX_NONE)
-            BySerial.Add(Poses[I].Serial, I);
     TArray<const FImpact*, TInlineAllocator<128>> Swings;
     Swings.AddZeroed(Poses.Num());
     for (const auto& E : G.Impacts)
     {
-        if (!E.Melee || E.MageHit != EMageHit::None || E.Blast || !Centers.IsValidIndex(E.To))
+        if ((!E.Melee && !G.RTS()) || E.MageHit != EMageHit::None || E.Blast || !Centers.IsValidIndex(E.To))
             continue;
         const auto* I = BySerial.Find(E.Source);
         if (!I || E.Tick <= Poses[*I].Melee.StrikeTick || E.From != G.Army[*I].Cell)
@@ -137,9 +136,53 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
         auto& M = P.Melee;
         const auto& U = G.Army[I];
         M.ClockMs = U.MotionMs(G.Tick);
-        M.Frozen = U.Frost.Frozen(G.Tick);
+        M.Frozen = U.Frost.Disabled(G.Tick);
         if (M.Frozen)
             continue;
+        if (P.Free)
+        {
+            // Keep the simulation foot planted. Two enemies can be in the same
+            // square or have passed each other, so team and cell cannot give facing.
+            const auto* Hit = Swings[I];
+            if (P.Moving() || (!Hit && U.Recovery == 0))
+                M.Cell = INDEX_NONE;
+            if (P.Moving()) continue;
+            const int32 Aim = Hit ? Hit->To : U.AimCell;
+            if (!Centers.IsValidIndex(Aim)) continue;
+            const auto& Plan = U.AI.Plan.Target;
+            const int32 Victim = Hit ? Hit->Target :
+                (Plan.Kind == EAITarget::Unit ? Plan.Id : INDEX_NONE);
+            const FSoldier* Target = nullptr;
+            if (Victim != INDEX_NONE)
+            {
+                if (const auto* J = BySerial.Find(Victim))
+                    Target = &G.Army[*J];
+                else if (Hit)
+                    if (const auto* Death = G.Deaths.FindByPredicate(
+                        [&](const FUnitDeath& D) { return D.Unit.Serial == Victim; }))
+                        Target = &Death->Unit;
+            }
+            const auto Delta = (Target ? G.FeetXY(*Target) : G.CenterXY(Aim)) - G.FeetXY(U);
+            const int32 Across = G.Horizontal ? Delta.X : -Delta.Y;
+            if (Across != 0)
+                P.Mirrored = Across < 0;
+            // A change of target during recovery cannot reverse the swing.
+            if (Hit || U.AttackAge == 0)
+                P.AttackMirrored = P.Mirrored;
+            if (!Hit) continue;
+            M.StrikeTick = Hit->Tick;
+            if (Hit->Melee)
+            {
+                M.Cell = Aim;
+                M.Target = Victim;
+                if (Victim == INDEX_NONE && G.Tiles[Aim].Site != ESite::Empty)
+                {
+                    const auto Tip = WeaponTip(G.Cards[U.Card], U, *Hit, P.Size() * View.UnitScale, View);
+                    AtWall(G, G.Tiles[Aim], Centers[Aim] - Centers[U.Cell], P.EndFoot - Centers[U.Cell], Tip, View, M.Wall);
+                }
+            }
+            continue;
+        }
         if (P.OnEdge())
         {
             // Travel starts at the planted foot and converges on the reserved
@@ -150,6 +193,8 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
             continue;
         }
         const auto* Hit = Swings[I];
+        const auto& Body = G.Cards[U.Card].Spec(U.Form);
+        const float Speed = float(Body.Speed) * View.Column;
         if (!Hit)
         {
             if (M.Cell == INDEX_NONE)
@@ -158,7 +203,7 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
                 G.Tiles[M.Cell].Site != ESite::Empty && G.Tiles[M.Cell].BuiltTick <= M.StrikeTick;
             if (!U.Recovery && (!Active || U.AimCell != M.Cell || U.Petrified(G.Tick)))
             {
-                M.MoveTo(FVector::ZeroVector, M.ClockMs, 160);
+                M.MoveTo(FVector::ZeroVector, M.ClockMs, 160, Speed);
                 M.Cell = INDEX_NONE;
             }
             continue;
@@ -169,7 +214,6 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
         const FVector Base = FMarchPose::StandingOffset(U.Side, P.Slot);
         const FVector Delta = Centers[M.Cell] - Centers[U.Cell];
         auto Tip = WeaponTip(G.Cards[U.Card], U, *Hit, P.Size() * View.UnitScale, View);
-        const auto& Body = G.Cards[U.Card].Spec(U.Form);
         if (Body.Flying && !Body.Angel.Enabled())
             Tip.Y += 18;
         FVector Shift = FVector::ZeroVector;
@@ -203,10 +247,15 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
                 (Counter ? Counter->Target >= 0 : V.AimCell == U.Cell);
             if (Trading && Counter && Counter->Target == U.Serial)
                 ApproachMs = FMath::Min(ApproachMs, Counter->DelayMs);
-            if (!Trading && V.Next < 0 && !Counter)
-                Opponent += Poses[*J].Melee.Goal;
+            // A later counterattack must account for the first attacker's full
+            // approach. Splitting the original gap again makes the two overlap.
+            const auto& Other = Poses[*J].Melee;
+            const bool Committed = !Counter && Other.Cell == U.Cell && Other.Target == U.Serial;
+            const bool Split = Trading && !Committed;
+            if (!Split && V.Next < 0 && !Counter)
+                Opponent += Other.Goal;
             const FVector Gap = Opponent - Centers[U.Cell] - Base;
-            const double Share = Trading ? .5 : 1.;
+            const double Share = Split ? .5 : 1.;
             const double Reach = FMath::Clamp(Tip.X + 9., 37., 57.);
             Shift.Y = FMath::Sign(Gap.Y) * FMath::Max(0., FMath::Abs(Gap.Y) - Reach) * Share;
             Shift.X = FMath::Sign(Gap.X) * FMath::Max(0., FMath::Abs(Gap.X) - 22.) * Share * .78;
@@ -217,7 +266,7 @@ void FMarch::Engage(const FBattle& G, const TArray<FVector>& Centers, FMeleeView
         // Both death knight swings are planted. Keep the facing and wall hit
         // point calculated above, without translating the horse under the blade.
         if (Body.Id != 2007)
-            M.MoveTo(Shift, M.ClockMs - (G.Tick - Hit->Tick) * BattleTime::Ms, ApproachMs);
+            M.MoveTo(Shift, M.ClockMs - (G.Tick - Hit->Tick) * BattleTime::Ms, ApproachMs, Speed);
     }
 }
 } // namespace ZGame

@@ -30,7 +30,7 @@ struct FTowerPaint
     bool Mobile;
     FSurface* Wake = nullptr;
 
-    static FVector Socket(int32 TowerId, int32 Side, FVector Foot, FVector Right, FVector Up, double Height);
+    static FVector Socket(int32 TowerId, int32 Side, FVector Foot, FVector SocketRight, FVector Up, double Height);
     // Retain only the completed courses for the collapse animation.
     FAtlasRect Construction(FSurface& Wall, const FAtlasRect& Art, FSurface& Dust, const FAtlasRect& Smoke,
                             FVector Base, FVector Look,

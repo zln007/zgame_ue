@@ -47,4 +47,11 @@ function cleanMatte(rgba, side) {
       rgba[p+c] = Math.round(src[p+c] + (src[ink+c] - src[p+c])*amount);
   }
 }
-module.exports = {battleRatio,cleanMatte};
+// Git may check out a manifest as CRLF on Windows. Always compare PNGs byte for byte.
+function sameExport(file, bytes) {
+  const fs = require('node:fs');
+  if (!fs.existsSync(file)) return false;
+  const old = fs.readFileSync(file);
+  return old.equals(bytes) || (file.endsWith('.json') && old.toString().replaceAll('\r\n','\n') === bytes.toString());
+}
+module.exports = {battleRatio,cleanMatte,sameExport};

@@ -16,6 +16,12 @@ struct FMatchWorld : FMatchSession
     float Rate = 1;
     bool Running = false;
     bool Manual = false;
+    // Local selection only. A single confirmed order enters the simulation and replay.
+    struct FPortalPick
+    {
+        int32 Gate = 0, Tower = 0;
+        TArray<int32> Cards;
+    } PortalPick;
     void Tick(UWorld* W, ELevelTick Type, float Seconds)
     {
         if (!Manual && W == World.Get() && Type != LEVELTICK_ViewportsOnly && Type != LEVELTICK_PauseTick)

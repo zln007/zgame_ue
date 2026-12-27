@@ -299,7 +299,7 @@ void FPaint::BattleLobby(float X,float Y,float Width)
     const FString Castle=HandRules::Enabled ? FString(TEXT("    ·    "))+CastleName(H.CastlePresets[H.ActivePreset]) : FString();
     const FString Group=H.Preset==H.ActivePreset ? FString() : FString::Printf(TEXT("出战卡组 %d    ·    "),H.ActivePreset+1);
     Text(Group+Selected->GetStringField(TEXT("name"))+Castle,Mid,End-121*K,19*K,Hall::Brown,Inner);
-    Button(TEXT("开始游戏"),Left,End-99*K,Inner,67*K,A::Play,0,false,31*K,true);
+    Button(H.StartingBattle() ? TEXT("正在进入") : TEXT("开始游戏"),Left,End-99*K,Inner,67*K,A::Play,0,false,31*K,true);
     if (HandRules::Enabled) CastlePanel(Left,Y+84*K,Inner,K);
 }
 

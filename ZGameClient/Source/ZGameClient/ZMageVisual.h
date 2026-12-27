@@ -16,7 +16,7 @@ struct FMagePaint
     bool Mobile;
 
     void Meteor(const FMeteorShot& Shot, int32 NowMs, FVector Foot, FVector Ground, float Scale,
-                float Top, float RightSpace) const;
+                float Top, float RightSpace, float BlastRadius = 0.f) const;
     void Cast(FVector Tip, float Scale, float Phase, bool Falling) const;
     void Orb(FVector Source, FVector Target, float Scale, const FImpact& Hit, int32 NowMs) const;
     void Aura(FVector Foot, float Scale, float Time, int32 Serial, bool Source) const;

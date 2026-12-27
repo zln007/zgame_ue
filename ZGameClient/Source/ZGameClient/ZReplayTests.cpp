@@ -129,11 +129,19 @@ bool FZInfantryReplayTest::RunTest(const FString&)
         G.Start(G.MapFor(false), 312, Hand);
         FMatchSetup Setup;
         Setup.Capture(G, 312);
+        const auto Current = Setup;
         FSoldier U{0, Rider, 0, INDEX_NONE, 100}, T{1, Ghost, 0, INDEX_NONE, 100};
         U.HandStars = 4;
-        for (auto Rules : {EReplayRules::Hand98Building55, EReplayRules::Hand99Building56, EReplayRules::Hand102, EReplayRules::Hand103, EReplayRules::Current})
+        for (auto Rules : {EReplayRules::Hand98Building55, EReplayRules::Hand99Building56, EReplayRules::Hand102, EReplayRules::Hand103,
+                           EReplayRules::Hand122Building61, EReplayRules::Hand123Building62, EReplayRules::Hand124Building63, EReplayRules::Current})
         {
+            Setup = Current;
             Setup.ReplayRules = Rules;
+            if (FBattle::DeckLimits(Rules).Size == PreviousDeckLimits.Size)
+            {
+                Setup.Deck[0].Append({2005, 2007});
+                Setup.Deck[1].Append({1005, 1007});
+            }
             if (!Setup.Apply(G)) return false;
             const FFixed Mul = Rules != EReplayRules::Hand98Building55 && Rules != EReplayRules::Hand99Building56
                 ? 1 : G.Cards[Rider].Cavalry.InfantryStrikeMul;

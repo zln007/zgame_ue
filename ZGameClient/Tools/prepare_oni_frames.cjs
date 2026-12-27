@@ -7,7 +7,7 @@ const prepare = require('./registered_gif.cjs');
 const skill = 'skill/skill5';
 const takes = {
   idle: {size:[388,522], anchor:[187,501], ppu:10.76, loop:true,
-    ids:[0,5,10,15,20,25], times:Array(6).fill(350)},
+    ids:[0,2,4,6,8,10,12,14,16,18,20,22,24,26,28], times:Array(15).fill(140)},
   run: {size:[442,454], anchor:[221,450], ppu:9.82, loop:true,
     ids:[12,14,16,17,18,20,22,23], times:[140,140,70,70,140,140,70,70]},
   // One downswing. Preserve the existing 189 ms contact and 600 ms recovery.

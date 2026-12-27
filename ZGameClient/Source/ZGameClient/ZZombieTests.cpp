@@ -137,7 +137,12 @@ bool FZZombieTest::RunTest(const FString&)
     auto Add = [&](int32 Card, int32 Side, int32 Offset = 0, bool Advanced = false) -> FSoldier&
     {
         TestTrue(TEXT("GM placement"), G.GMSpawn(Side, Cell + Offset, Card, Advanced).IsEmpty());
-        G.Army.Last().Cooldown = 30;
+        auto& Unit = G.Army.Last();
+        // Place the opposing pair in melee contact instead of relying on random spawn offsets.
+        if (Offset == 0 && G.Army.Num() == 1) Unit.PreviousFeet = Unit.Feet = G.CenterXY(Unit.Cell);
+        if (Offset == 0 && G.Army[0].Side != Side)
+            Unit.PreviousFeet = Unit.Feet = G.Army[0].Feet + FIntPoint(G.BodyRadius(Unit) + G.BodyRadius(G.Army[0]), 0);
+        Unit.Cooldown = 30;
         return G.Army.Last();
     };
     auto Through = [&](int32 Stop) { while (G.Tick < Stop && G.Winner == -2) G.Step(); };
@@ -209,7 +214,7 @@ bool FZZombieTest::RunTest(const FString&)
     Add(Man, 1, 2);
     Add(Man, 0, 1);
     Through(1 + Second);
-    TestTrue(TEXT("1039 affects only enemies in source tile and six neighbors"),
+    TestTrue(TEXT("1039 affects only enemies in the one-cell circular area"),
         G.Army[2].Infection.Active(G.Tick) && G.Army[3].Infection.Active(G.Tick) && !G.Army[3].Diseased(G.Tick) &&
         !G.Army[4].Infection.Active(G.Tick) && !G.Army[5].Infection.Active(G.Tick));
     const FFixed MaxHP = G.MaxHP(G.Army[3]);
@@ -217,6 +222,8 @@ bool FZZombieTest::RunTest(const FString&)
     TestFixedEqual(*this, TEXT("King regenerates from enhanced max HP"), G.Army[0].HP,
               FMath::Min(KingLife, King.HP + King.Zombie.Regeneration(4, KingLife)), .001f);
     G.Army[3].Cell = Cell + 2;
+    G.ResetFoot(G.Army[3]);
+    G.IndexArmy();
     Through(Second + G.Cards[Z].AdvancedSpec.Zombie.AuraTicks);
     TestTrue(TEXT("Configured aura tail"), G.Army[3].Infection.Active(G.Tick) && G.Army[3].Infection.AuraAt == 1 + Second);
     G.Step();
@@ -288,7 +295,7 @@ bool FZZombieTest::RunTest(const FString&)
     TestTrue(TEXT("A killing bite waits for the visible impact to start conversion"),
         G.Deaths.Num() == 1 && G.Deaths[0].ConvertedSerial == G.Army.Last().Serial &&
         G.Deaths[0].ContactMs == G.Impacts[0].ContactMs());
-    TestTrue(TEXT("Ordinary placement still respects the cap"), Add(Man, 0).Cell != Cell);
+    TestTrue(TEXT("RTS placement can also share this cell"), Add(Man, 0).Cell == Cell);
 
     Reset(4, 0);
     Add(Z, 0, 0, true);
@@ -332,6 +339,12 @@ bool FZZombieTest::RunTest(const FString&)
     Add(Z, 0, 0, true);
     Add(Man, 1, 1).HP = 1;
     Add(Man, 1, 1).HP = 1;
+    // Both bodies must intersect the circular plague aura, even after separating.
+    for (int32 I : {1, 2})
+    {
+        auto& Victim = G.Army[I];
+        Victim.PreviousFeet = Victim.Feet = G.CenterXY(Cell + 1) + FIntPoint(-1500, I == 1 ? -2200 : 2200);
+    }
     Through(1 + Second);
     if (!TestTrue(TEXT("Each simultaneous transformation retains its own destination"),
         G.Deaths.Num() == 2 && G.Army.Num() == 3 && G.Deaths[0].Unit.Serial != G.Deaths[1].Unit.Serial &&

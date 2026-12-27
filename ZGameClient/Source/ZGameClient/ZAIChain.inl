@@ -41,8 +41,11 @@ auto ActionName = [&](const FAIRule& R)
     if (Act.Id==FAIRef::FocusAttack && R.Target.Id==FAIRef::NearestEnemyMine) return FString(TEXT("只攻击敌方金矿"));
     if (Act.Id==FAIRef::FocusAttack && R.Target.Id==FAIRef::NearestEnemyTower) return FString(TEXT("专攻最近可达的敌方防御塔"));
     if (Act.Id==3 && R.Target.Id==FAIRef::NearestInvader) return FString(TEXT("回防并攻击入侵目标"));
-    if (Act.Id==3 && R.Target.Id==FAIRef::NearestInRadius)
-        return TEXT("攻击")+ParamText(K::Target,R.Target,0,R.Target.A)+TEXT("格内最近的目标");
+    if (Act.Id==3 && R.Target.Id==FAIRef::RallyEnemy)
+        return TEXT("攻击集结点")+ParamText(K::Target,R.Target,0,R.Target.A)+TEXT("格内的敌兵");
+    if (Act.Id==3 && R.Target.RadiusTarget())
+        return TEXT("攻击")+ParamText(K::Target,R.Target,0,R.Target.A)+
+            (R.Target.Id==FAIRef::NearestUnitInRadius?TEXT("格内最近的敌兵"):TEXT("格内最近的目标"));
     if (Act.Id==3 && R.Target.Id==FAIRef::EnemyCastle) return FString(TEXT("进攻敌方基地"));
     if (Act.Id==2 && Act.A==0 && !R.Target.Id) return FString(TEXT("待命，不释放技能"));
     if (Act.Id==3 && R.Target.Id==3) return FString(TEXT("优先攻击血量最低的目标"));
@@ -156,21 +159,25 @@ auto ActionName = [&](const FAIRule& R)
             for(int T=0;T<5;++T)
             {
                 const bool On=Counts[T]>0;
-                const float MW=UI.Folded?117:Counts[T]>1?84:60;
+                const bool Command=K(T)==K::Modifier && R.Modifier.Id==FAIRef::Command;
+                const float MW=UI.Folded?117:Command?126:Counts[T]>1?84:60;
                 const L Ink=On?Inks[T]:FMath::Lerp(Body,Inks[T],.38f);
                 Surface(MX,Y+42,MW,UI.Folded?40:24,FMath::Lerp(Body,Ink,.48f),On?Fills[T]:Body,Body,3);
                 const float IconX=MX+(UI.Folded?34:6);
                 Pic(Icons[T],IconX,Y+45,16,On?1:.45);
                 FString Tag=Labels[T];
+                if (Command && !UI.Folded) Tag=R.CommandName;
                 if(!UI.Folded && Counts[T]>1) Tag+=FString::Printf(TEXT(" ×%d"),Counts[T]);
-                Label(Tag,IconX+(Tag.Len()>2?45:34),Y+53,MW-24,13,Ink);
+                Label(Tag,Command&&!UI.Folded?MX+MW*.5f+10:IconX+(Tag.Len()>2?45:34),Y+53,MW-24,13,Ink);
                 if (UI.Folded)
                 {
                     const FAIRef& Sample=T==0?R.Trigger:T==1?R.Modifier:T==2&&On?R.Conditions[0]:T==3?R.Target:R.Actions[0];
                     FString Detail=!On?TEXT("无"):Counts[T]>1?FString::Printf(TEXT("%d 个%s"),Counts[T],Labels[T]):UI.Label(Book,K(T),Sample);
                     if (Counts[T]==1)
                     {
-                        if (K(T)==K::Action)
+                        if (Command)
+                            Detail=R.CommandName;
+                        else if (K(T)==K::Action)
                             Detail=ActionName(R);
                         else if (K(T)==K::Target)
                         {
@@ -217,6 +224,7 @@ auto ActionName = [&](const FAIRule& R)
             struct FPiece { FString Text; int32 Param; float Width; };
             TArray<FPiece,TInlineAllocator<5>> Pieces;
             FString Source=Phrase(Kind,Ref.Id);
+            const bool Command=Kind==K::Modifier && Ref.Id==FAIRef::Command;
             if (IsSkill(Kind,Ref.Id))
             {
                 Source.ReplaceInline(TEXT("技能{1}"),TEXT("{1}"));
@@ -231,6 +239,11 @@ auto ActionName = [&](const FAIRule& R)
                 Natural+=PW;
             };
             int32 Pos=0;
+            if (Command)
+            {
+                Part(R.CommandName,0);
+                Source.Reset();
+            }
             for (;;)
             {
                 const int32 Start=Source.Find(TEXT("{"),ESearchCase::CaseSensitive,ESearchDir::FromStart,Pos);
@@ -248,7 +261,7 @@ auto ActionName = [&](const FAIRule& R)
             Surface(BX,BY,BW,BH,Chosen?Gold:Inks[T]*.68f,Fills[T]*1.4f,Fills[T]*.67f,8,Chosen?2.5f:1.4f);
             Tap(BX,BY,BW,BH,E::Socket,Code);
             Pic(Icons[T],BX+9,BY+8,21);
-            Label(Labels[T],BX+46,BY+18,32,14,Inks[T]);
+            Label(Command?TEXT("指令"):Labels[T],BX+46,BY+18,32,14,Inks[T]);
             Fill(BX+68,BY+10,1,17,Inks[T]*.42f);
             float Cursor=BX+78;
             const float Scale=FMath::Min(1.f,(BW-Gutter-78)/FMath::Max(1.f,Natural));
@@ -259,7 +272,7 @@ auto ActionName = [&](const FAIRule& R)
                     Label(Piece.Text,Cursor+PW/2,BY+18,PW,16.5f*Scale,Cream);
                 else
                 {
-                    const bool Missing=Piece.Text==TEXT("…");
+                    const bool Missing=!Command && Piece.Text==TEXT("…");
                     Surface(Cursor+2,BY+6,PW-4,25,Missing?Gold:RGB(0xd5a867),Missing?Body:RGB(0xfff2bd),Missing?Deep:RGB(0xe8c490),13);
                     Label(Piece.Text,Cursor+PW*.5-4,BY+18,PW-16,15*Scale,Missing?Gold:Deep);
                     Chevron(Cursor+PW-11,BY+18,1.8f,Missing?Gold:RGB(0x624030));

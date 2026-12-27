@@ -214,7 +214,7 @@ bool FMatchLink::Handle(FBattle& Game, FMatchSession& Match, const int32* P)
             }
             return true;
         }
-        if (Type != EPacket::Intent || P[1] != ++HostSeq || P[2] < 0 || P[2] > int32(EMatchOp::SellTower))
+        if (Type != EPacket::Intent || P[1] != ++HostSeq || P[2] < 0 || P[2] > int32(EMatchOp::BeaconMove))
             return false;
         const FMatchInput Request{EMatchOp(P[2]), P[3], P[4]};
         if (!Request.Valid(Game, Game.Tiles.Num())) return false;
@@ -245,7 +245,7 @@ bool FMatchLink::Handle(FBattle& Game, FMatchSession& Match, const int32* P)
     if (Type == EPacket::Command)
     {
         if (Commands.Num() >= 2 * FMatchSession::CommandsPerSide || P[1] != Game.Tick + 1 ||
-            P[3] < 0 || P[3] > int32(EMatchOp::SellTower))
+            P[3] < 0 || P[3] > int32(EMatchOp::BeaconMove))
             return false;
         Commands.Add({P[1], P[2], Commands.Num(), {EMatchOp(P[3]), P[4], P[5]}});
         return true;

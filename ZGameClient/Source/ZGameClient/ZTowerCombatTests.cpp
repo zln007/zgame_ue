@@ -152,7 +152,7 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     {
         const int32 Id = Form->GetIntegerField(TEXT("id"));
         TestEqual(FString::Printf(TEXT("Base range for tower %d"), Id),
-            Form->GetIntegerField(TEXT("range")), (Id == 142 || Id == 442) ? 4 : 3);
+            Form->GetIntegerField(TEXT("range")), (Id == 142 || Id == 442) ? 4 : (Id == 610 || Id == 620) ? 2 : 3);
         TestEqual(TEXT("Only the sniper has a critical chance, including Headshot exactly once"),
             Form->GetIntegerField(TEXT("crit")), Id == 142 ? 30 : 0);
     }
@@ -369,10 +369,10 @@ bool FZTowerSkillsTest::RunTest(const FString&)
             G.Army[0].HP = G.Army[1].HP = 1;
             G.Tick += Start - 1;
             G.Step();
-            TestTrue(TEXT("Lethal pulses spare allies and capture only enemy buildings"),
+            TestTrue(TEXT("Lethal pulses spare allies and clear hostile buildings without changing the fixed frontier"),
                 Ally.Site == ESite::Tower && Ally.HP == 1 && Camp.Site == ESite::Camp && Camp.HP == 1 &&
-                G.Army[0].HP == 1 && Hostile.Site == ESite::Empty && Mine.Site == ESite::Empty && Mine.Side == Side &&
-                Hostile.Side == Side && G.Kills[Side] == 1 && G.Kills[1-Side] == 0);
+                G.Army[0].HP == 1 && Hostile.Site == ESite::Empty && Mine.Site == ESite::Empty &&
+                Mine.Side == Mine.InitialSide && Hostile.Side == Hostile.InitialSide && G.Kills[Side] == 1 && G.Kills[1-Side] == 0);
         }
 
     // Put both castles on the live beam path. Neither absorbs the shot.
@@ -602,16 +602,19 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     for (bool Hand : {false, true})
     {
         Base = Reset(Hand);
-        Unit(0, Base, Pike); // A soldier crossing the tower's own hex.
+        Unit(0, Base + G.Cols, Pike); // Keep the physical foundation clear.
         Unit(0, Base + 1, Pike);
         Unit(0, Base + 2, Pike);
         Unit(0, Base + 3, Pike);
         Unit(1, Base + 1, Pike);
         const FFixed Normal = G.Armor(G.Army[0]);
         if (!Build(Base, 4, 0) || !Build(Base - 1, 4, 2)) return false;
-        TestEqual(TEXT("The defense aura has a two-hex radius"), G.TowerAuraRadius(G.Tiles[Base]), 2);
+        TestEqual(TEXT("The defense aura has a two-cell radius"), G.TowerAuraRadius(G.Tiles[Base]), 2);
+        auto AtSource = G.Army[0];
+        AtSource.Cell = Base;
+        TestFixedEqual(*this, TEXT("3060 includes the source cell"), G.Armor(AtSource), Normal * 1.2f, .001f);
         for (int32 I : {0, 1, 2})
-            TestFixedEqual(*this, TEXT("3060 grants defense once, including the source and outer ring"),
+            TestFixedEqual(*this, TEXT("3060 grants defense once throughout both rings"),
                       G.Armor(G.Army[I]), Normal * 1.2f, .001f);
         TestTrue(TEXT("Outside the aura and hostile soldiers keep their armor"),
                  G.Armor(G.Army[3]) == Normal && G.Armor(G.Army[4]) == Normal);
@@ -738,8 +741,10 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     const auto& Age = BellStats.Skills[0];
     const auto& Wail = BellStats.Skills[1];
     TestTrue(TEXT("Both bell skills have clickable buff descriptions"),
-        Age.Links.Num() == 1 && Age.Links[0].Buff && Age.Links[0].Title == G.Buffs[106].Name &&
-        Age.Links[0].Body.Contains(TEXT("攻速")) && Wail.Links.Num() == 1 && Wail.Links[0].Buff &&
+        Age.Links.Num() == 2 && Age.Links[0].Buff && Age.Links[0].Title == G.Buffs[106].Name &&
+        Age.Links[1].Shape == ESkillArea::Circle && !Age.Links[1].Self &&
+        Age.Links[0].Body.Contains(TEXT("攻速")) && Wail.Links.Num() == 2 && Wail.Links[0].Buff &&
+        Wail.Links[1].Shape == ESkillArea::Circle && Wail.Links[1].Self &&
         Wail.Links[0].Title == G.Buffs[120].Name && Wail.Links[0].Body.Contains(TEXT("50%")));
     Unit(1, Base + 1, Pike);
     Unit(1, Base + 2, Wing);
@@ -787,14 +792,19 @@ bool FZTowerSkillsTest::RunTest(const FString&)
     Base = Reset();
     if (!Build(Base, 5, 2)) return false;
     G.Tiles[Base].Cooldown = 10;
-    Unit(0, Base + 2, Pike);
-    auto& Attacker = Unit(1, Base + 2, Pike);
+    // Leave space for the second body's physical offset inside the fear aura.
+    Unit(0, Base + 1, Pike);
+    auto& Attacker = Unit(1, Base + 1, Pike);
+    TestTrue(TEXT("The attacking body is inside the bell aura"), FearAt(Attacker).FromAura());
     Attacker.CastingUntil = 0;
     Attacker.Cooldown = 0;
     G.TowerStats[G.Tiles[Base].Tower].Skills[1].Buff[0] = 100;
-    G.Step();
-    TestTrue(TEXT("A passive fear miss spends exactly one attack without a spell cast"),
-        Attacker.Fear.MissedAt == G.Tick && Attacker.Cooldown > 0 && G.Army[0].HP == 3000 && !Count(3069));
+    // Force a basic attack and allow the two bodies to reach melee contact.
+    G.Programs[1].Add(G.Cards[Pike].Id).Rules.Add({13, {2}, {}, {}, {9}, {{3}}});
+    for (int32 N = 0; N < BattleTime::Hz && Attacker.Cooldown <= 0; ++N) G.Step();
+    TestEqual(TEXT("The first swing misses due to passive fear"), Attacker.Fear.MissedAt, G.Tick);
+    TestTrue(TEXT("A passive fear miss spends the attack"), Attacker.Cooldown > 0);
+    TestTrue(TEXT("Fear causes neither damage nor a spell cast"), G.Army[0].HP == 3000 && !Count(3069));
     G.Tiles[Base].HP = 0;
     Attacker.Cooldown = 0;
     G.Step();

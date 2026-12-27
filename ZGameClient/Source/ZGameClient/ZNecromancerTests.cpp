@@ -235,7 +235,7 @@ bool FZNecromancerSkills::RunTest(const FString&)
     Remains(1);
     for (int32 I = 0; I < 5; ++I) Add(Skeleton, 0, 1);
     StepTo(Release);
-    TestTrue(TEXT("Full cell uses legal neighbor"), G.Army.Num() == 7 && G.Distance(At + 1, G.Army.Last().Cell) == 1);
+    TestTrue(TEXT("Free movement allows a sixth skeleton on this tile"), G.Army.Num() == 7 && G.Army.Last().Cell == At + 1);
 
     Reset(2);
     Add(Mage);
@@ -250,9 +250,9 @@ bool FZNecromancerSkills::RunTest(const FString&)
     Add(Guard, 1, 2).ShieldUntil = 30;
     Add(Guard, 1, 3);
     StepTo(Release);
-    TestTrue(TEXT("Only enemies on the target hex, excluding holy shield"),
+    TestTrue(TEXT("Curse includes adjacent enemies while excluding allies and holy shield"),
         G.Army[1].Curse.Active(G.Tick) && G.Army[2].Curse.Active(G.Tick) && !G.Army[3].Curse.Active(G.Tick) &&
-        !G.Army[4].Curse.Active(G.Tick) && !G.Army[5].Curse.Active(G.Tick));
+        !G.Army[4].Curse.Active(G.Tick) && G.Army[5].Curse.Active(G.Tick));
     const FFixed Full = G.Cards[Guard].Armor(4);
     TestFixedEqual(*this, TEXT("20 percent defense loss"), G.Armor(G.Army[1]), Full * .8f, .001f);
     TestEqual(TEXT("Curse ready in ten seconds from cast"), G.Army[0].Necromancer.CurseReady, 201);
@@ -275,7 +275,7 @@ bool FZNecromancerSkills::RunTest(const FString&)
     Add(Mage);
     Add(Guard, 1, 1);
     G.Step();
-    G.Army[1].Cell = At + 2;
+    G.Army[1].Cell = At + 3;
     Add(Guard, 1, 1);
     StepTo(Release);
     TestTrue(TEXT("Curse resolves on the current occupants of the original hex"),
@@ -331,8 +331,9 @@ bool FZNecromancerSkills::RunTest(const FString&)
             !G.Army[3].Poisoned(G.Tick) && !G.Army[4].Poisoned(G.Tick) && !G.Army[5].Poisoned(G.Tick) &&
             G.Army[3].HP == HP && G.Army[4].HP == HP && G.Army[5].HP == AllyHP);
         const FFixed Blast = 2.f * (Promoted ? Lord.KnowledgeAt(4) : C.KnowledgeAt(4));
-        TestFixedEqual(*this, TEXT("Twice actual knowledge on center"), HP - G.Army[1].HP, Blast, .001f);
-        TestFixedEqual(*this, TEXT("Full splash on neighbor"), HP - G.Army[2].HP, Blast, .001f);
+        const FFixed BlastHit = FMath::Max(FFixed(1), Blast - FFixed::Percent(80) * G.Armor(G.Army[1]));
+        TestFixedEqual(*this, TEXT("Twice actual knowledge minus magic defense on center"), HP - G.Army[1].HP, BlastHit, .001f);
+        TestFixedEqual(*this, TEXT("Full splash minus magic defense on neighbor"), HP - G.Army[2].HP, BlastHit, .001f);
         TestTrue(TEXT("Poison icon with independent ten-second cooldown and six-second duration"),
             G.BuffIcons(G.Army[1]).Contains(G.Buffs.Find(104)) && G.Army[1].SpellPoison.Until == Hit + 120 &&
             G.Army[0].Necromancer.ReadyAt(4) == Hit - Rules.ReleaseTicks + Rules.BlastCooldown &&
@@ -347,18 +348,18 @@ bool FZNecromancerSkills::RunTest(const FString&)
         // The king now spawns before the blast. Its first plague tick reaches the center only.
         const FFixed Plague = Promoted ? G.Cards[Zombie].AdvancedSpec.Zombie.Damage(HP) : 0;
         TestFixedEqual(*this, TEXT("Poison and the king's infection tick independently"),
-            G.Army[1].HP, HP * .92f - Blast - Plague, .001f);
+            G.Army[1].HP, HP * .92f - BlastHit - Plague, .001f);
         TestFixedEqual(*this, TEXT("Poison alone takes eight percent of max HP outside the aura"),
-            G.Army[2].HP, HP * .92f - Blast, .001f);
+            G.Army[2].HP, HP * .92f - BlastHit, .001f);
         TestTrue(TEXT("Promotion retains poison and can independently summon a king"),
             G.Army.Num() == (Promoted ? 7 : 6) && G.HasLivingKing(G.Army[0].Serial) == Promoted);
         if (!Promoted)
         {
             G.Army[0].HP = 0;
             StepTo(Hit + 6 * BattleTime::Hz);
-            TestFixedEqual(*this, TEXT("Six pulses despite caster removal"), G.Army[0].HP, HP * .52f - Blast, .001f);
+            TestFixedEqual(*this, TEXT("Six pulses despite caster removal"), G.Army[0].HP, HP * .52f - BlastHit, .001f);
             TestFalse(TEXT("No lingering status after last pulse"), G.Army[0].Poisoned(G.Tick));
-            TestFixedEqual(*this, TEXT("Damage credited to caster card"), G.Reports[0][Mage].Damage, 2 * (Blast + HP * .48f), .01f);
+            TestFixedEqual(*this, TEXT("Damage credited to caster card"), G.Reports[0][Mage].Damage, 2 * (BlastHit + HP * .48f), .01f);
         }
     }
     for (bool Interrupted : {false, true})
@@ -382,9 +383,36 @@ bool FZNecromancerSkills::RunTest(const FString&)
     const FFixed Max = Add(Guard, 1, 1).HP;
     G.Tiles[At + 1].Terrain = 101;
     StepTo(1 + BattleTime::Hz);
+    const FFixed DoubleBlast = FMath::Max(FFixed(1), 2 * C.KnowledgeAt(4) - FFixed::Percent(80) * G.Armor(G.Army[2]));
     TestTrue(TEXT("Two casters and a swamp share buff 104 and keep the original pulse time"),
         G.Army[2].SpellPoison.Owner.Serial == G.Army[1].Serial &&
-        FixedNear(G.Army[2].HP, Max * .92f - 2 * (2 * C.KnowledgeAt(4)), .001f) && G.BuffIcons(G.Army[2]).Num() == 1);
+        FixedNear(G.Army[2].HP, Max * .92f - 2 * DoubleBlast, .001f) && G.BuffIcons(G.Army[2]).Num() == 1);
+
+    // 1043 direct blast obeys magic damage multipliers and armor, while buff 104 % MaxHP DOT stays fixed.
+    {
+        const int32 Garg = Find(2004), Ghost = Find(2003);
+        if (Garg < 0 || Ghost < 0) return false;
+        Reset(4);
+        Add(Mage).Necromancer.CurseReady = 1000;
+        const FFixed GargHP = (Add(Garg, 1, 1, true).HP = 500);
+        const FFixed GhostHP = (Add(Ghost, 1, 1).HP = 500);
+        Add(Guard, 1, 1).HP = 1000;
+        const auto SavedGuardDef = G.Cards[Guard].Defense;
+        G.Cards[Guard].Defense = 200;
+        const FFixed TankHP = G.Army[3].HP;
+        const FFixed TankMax = G.MaxHP(G.Army[3]);
+        const FFixed RawBlast = 2 * C.KnowledgeAt(4);
+        const FFixed GargExpected = FMath::Max(FFixed(1), RawBlast * FFixed::Percent(50) - FFixed::Percent(80) * G.Armor(G.Army[1]));
+        const FFixed GhostExpected = FMath::Min(GhostHP, RawBlast * 2);
+        StepTo(Release);
+        TestFixedEqual(*this, TEXT("1043 direct blast respects obsidian stone skin and magic defense"), GargHP - G.Army[1].HP, GargExpected, .001f);
+        TestFixedEqual(*this, TEXT("1043 direct blast deals 2x non-physical damage to ghost"), GhostHP - G.Army[2].HP, GhostExpected, .001f);
+        TestFixedEqual(*this, TEXT("1043 direct blast hits min-1 floor against high armor"), TankHP - G.Army[3].HP, 1.f, .001f);
+        StepTo(Release + BattleTime::Hz);
+        TestFixedEqual(*this, TEXT("Buff 104 percentage poison tick stays fixed and ignores armor"),
+            TankHP - 1.f - G.Army[3].HP, TankMax * FFixed::Percent(8), .001f);
+        G.Cards[Guard].Defense = SavedGuardDef;
+    }
 
     Reset(4);
     const int32 A = Add(Mage, 0, 0, true).Serial;

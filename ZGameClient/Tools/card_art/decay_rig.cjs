@@ -132,10 +132,10 @@ const slam=[
   [ -8, -8, -2, -3,  -4, -1,  935,520, 1059,588,  -2],
   [  0,  0,  0,  0,   0,  0,  926,528, 1025,608,   0]
 ];
-function draw(action,index) {
+function draw(action,index,idleCount=6) {
   const idle=action==='idle',hit=action!=='run', key=idle?slam.at(-1).slice():hit?slam[index]:steps[index];
   if(idle){
-    const phase=index*Math.PI/3;
+    const phase=index*2*Math.PI/idleCount;
     key[0]=5*Math.sin(phase);key[1]=12*(Math.cos(phase)-1);key[2]=Math.sin(phase)*.84;
     key[3]=2.4*Math.sin(phase-.32);key[4]=2*Math.sin(phase-.8);
     key[6]+=13*Math.sin(phase);key[7]+=key[1];key[8]+=18*Math.sin(phase-.6);key[9]+=key[1]*1.36;

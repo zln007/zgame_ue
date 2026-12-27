@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "ZBattleFixedTest.h"
+#include "ZMarch.h"
 
 using namespace ZGame;
 
@@ -21,7 +22,8 @@ bool FZBomberTest::RunTest(const FString&)
         return false;
     auto& Card = G.Cards[Id];
     const auto& Adv = Card.AdvancedSpec;
-    TestTrue(TEXT("The siege link matches the attack tooltip"), Card.Traits[0].Links.Num() == 1 &&
+    TestTrue(TEXT("The siege link matches the attack tooltip"), Card.Traits[0].Links.Num() == 2 &&
+             Card.Traits[0].Links[1].Shape == ESkillArea::Square &&
              Card.Traits[0].Links[0].Body == G.SiegeAttackTip.Detail);
     TestTrue(TEXT("1015 displays the attack formula"), Card.Traits[0].Detail.Contains(TEXT("攻击x2+50")));
     for (const auto* Spec : {&Card.Spec(EUnitForm::Base), &Adv})
@@ -30,6 +32,14 @@ bool FZBomberTest::RunTest(const FString&)
         TestTrue(TEXT("Both forms load the siege formula and three-tick impact"),
                  Rules.Kind == EDamageKind::Siege && Rules.AttackMul == 2 && Rules.FlatDamage == 50 &&
                  Rules.UpgradeMul == 1.5f && Rules.ImpactTicks == BattleTime::FromTenths(3) && Spec->ImpactMs == 300);
+        TestEqual(TEXT("Impact starts on frame 6"), FBomberVisual::BurstFrame(*Spec, 0, false), 5);
+        TestEqual(TEXT("Splash never duplicates the bomber"), FBomberVisual::BurstFrame(*Spec, 0, true),
+                  Spec == &Adv ? 5 : 7);
+        for (bool FX : {false, true})
+        {
+            TestEqual(TEXT("No early burst"), FBomberVisual::BurstFrame(*Spec, -1, FX), INDEX_NONE);
+            TestEqual(TEXT("No frozen tail"), FBomberVisual::BurstFrame(*Spec, Spec->Frames[2].Last() - 300, FX), INDEX_NONE);
+        }
     }
     TestTrue(TEXT("3052 is exclusive to Deathsworn"), !Card.Bomber.DeathBlast && !Card.Bomber.DecayFraction &&
              Adv.Bomber.DeathBlast && Adv.Bomber.DecayFraction == .18f);
@@ -39,9 +49,10 @@ bool FZBomberTest::RunTest(const FString&)
     G.Cards[Target].Defense = 10;
     G.Cards[Target].Speed = 0;
     int32 Cell = INDEX_NONE;
+    EReplayRules Scenario = EReplayRules::Current;
     auto Reset = [&](int32 Stars, int32 Seed = 41)
     {
-        G.Start(G.MapFor(false), Seed);
+        G.Start(G.MapFor(false), Seed, false, Scenario);
         G.Tick = 2;
         G.Gold[1] = 0;
         Card.Stars = Stars;
@@ -66,6 +77,10 @@ bool FZBomberTest::RunTest(const FString&)
             U.HandStars = 0; // Isolate the fixed ten armor used by this fixture.
             U.HP = 500;
             U.Cooldown = 100;
+            // GM placement spreads units farther than contact. These fixtures
+            // start the windup on the next tick, with no approach time.
+            if (G.RTS() && Side == 1 && G.Army.Num() == 2 && G.Army[0].Card == Id && G.Army[0].Cell == Where)
+                U.Feet = U.PreviousFeet = G.Army[0].Feet + FIntPoint(0, G.BodyRadius(G.Army[0]) + G.BodyRadius(U));
         }
         return U.Serial;
     };
@@ -91,6 +106,40 @@ bool FZBomberTest::RunTest(const FString&)
         G.Step();
         TestFixedEqual(*this, TEXT("Thaw starts a fresh run"), G.MoveRate(G.Army[0]), Base);
     }
+
+    Reset(3);
+    Spawn(0, Cell, Id);
+    G.Army[0].Bomber.RunTicks = Card.Bomber.ChargeTicks;
+    G.Army[0].TowerDebuffs.RootUntil = G.Tick + 2;
+    G.Step();
+    TestEqual(TEXT("Forced stop loses the accumulated sprint"), G.Army[0].Bomber.RunTicks, 0);
+    G.Step();
+    TestTrue(TEXT("No stored speed on release"), G.Army[0].Bomber.RunTicks == 1 && G.MoveRate(G.Army[0]) == Card.Bomber.MoveMul);
+    // Compare a clear step with the same step after a larger ally pushed us.
+    Reset(3);
+    Spawn(0, Cell, Id);
+    {
+        auto& Runner = G.Army[0];
+        const int32 Goal = Cell + 2;
+        const FIntPoint Origin = Runner.Feet;
+        auto Travel = [&]()
+        {
+            G.WalkTo(Runner, {EAIIntent::Move, {EAITarget::Cell, -1, Goal}}, Goal);
+            return Runner.Feet.X - Origin.X;
+        };
+        const int32 Budget = Travel();
+        Runner.PreviousFeet = Origin;
+        Runner.Feet = Origin + FIntPoint(400, 0);
+        Runner.Walking = true;
+        Runner.Bomber.RunTicks = 0;
+        TestTrue(TEXT("Ally nudge shares one movement budget"), Budget > 400 && Travel() == Budget);
+    }
+    const int32 Charge = Card.Bomber.ChargeTicks;
+    TestTrue(TEXT("Trail builds up only before an eligible charge"),
+             FBomberVisual::Trail(Card.Bomber, 2, Charge, 1) == 0 &&
+             FBomberVisual::Trail(Card.Bomber, 3, Charge - 6, 1) == 0 &&
+             FBomberVisual::Trail(Card.Bomber, 3, Charge - 3, 1) == .5f &&
+             FBomberVisual::Trail(Card.Bomber, 3, Charge, 1) == 1);
 
     Reset(3);
     const auto Ring = G.Tiles[Cell].Adjacent;
@@ -212,6 +261,8 @@ bool FZBomberTest::RunTest(const FString&)
     TestTrue(TEXT("A death blast can finish the castle and credits only the remaining HP"),
         G.TerminalAttacks.Num() == 1 && Castle.HP == 0 && G.Winner == 0 && G.Reports[0][Id].Damage == 40);
 
+    // The random neighbour (including building splash) belongs to the archived rules.
+    Scenario = EReplayRules::Hand136Building73;
     int32 Previous = INDEX_NONE;
     for (int32 Repeat = 0; Repeat < 2; ++Repeat)
     {
@@ -248,6 +299,7 @@ bool FZBomberTest::RunTest(const FString&)
         TestFixedEqual(*this, TEXT("The selected building receives the additional splash"),
                   G.Tiles[N].HP, 1000.f - AdvancedBlast * (N == G.TerminalAttacks[0].SplashCell ? 3.f : 2.f));
 
+    Scenario = EReplayRules::Current;
     for (bool Advanced : {false, true})
     {
         Reset(4);
@@ -274,7 +326,7 @@ bool FZBomberTest::RunTest(const FString&)
              FixedNear(HP(Timed), 141.45f, .001f) && G.Army[0].Ward.Amount == 500);
     Steps(5 * BattleTime::Hz);
     TestTrue(TEXT("Decay causes one blast even without enemies"), !G.Soldier(Timed) && G.Kills[1] == 0 &&
-             G.TerminalAttacks.Num() == 1 && Ring.Contains(G.TerminalAttacks[0].SplashCell) && G.Deaths.IsEmpty());
+             G.TerminalAttacks.Num() == 1 && G.TerminalAttacks[0].SplashCell == INDEX_NONE && G.Deaths.IsEmpty());
 
     Reset(4);
     Spawn(0, Cell, Id, true);
@@ -299,6 +351,141 @@ bool FZBomberTest::RunTest(const FString&)
              G.Army.Num() == 1 && G.Army[0].Form == EUnitForm::Advanced && G.Army[0].Bomber.DecayAt == G.Tick + BattleTime::Hz &&
              Card.BattleForm(1, EUnitForm::Standard) == EUnitForm::Base &&
              Card.BattleForm(0, EUnitForm::Base) == EUnitForm::Base);
+
+    // Straddling a square boundary used to trigger an empty blast. Also
+    // test a victim in both targeting circles and one in a square corner.
+    for (auto Rules : {EReplayRules::Current, EReplayRules::Hand136Building73})
+    {
+        Scenario = Rules;
+        bool CoveredSplash = false;
+        for (int32 Seed = 1; Seed <= 64 && !CoveredSplash; ++Seed)
+        {
+            Reset(4, Seed);
+            Spawn(0, Cell, Id);
+            const int32 Across = Spawn(1, Cell + 1, Target);
+            const int32 Border = Spawn(1, Cell, Target);
+            const int32 Corner = Spawn(1, Cell, Target);
+            const int32 OutsideContact = Spawn(1, Cell + 1, Target);
+            const auto Origin = G.CenterXY(Cell);
+            G.Army[0].Feet = Origin + FIntPoint(4000, 0);
+            G.Army[1].Feet = Origin + FIntPoint(6800, 0);
+            G.Army[2].Feet = Origin + FIntPoint(-4500, 0);
+            G.Army[3].Feet = Origin + FIntPoint(-4900, -4900);
+            G.Army[4].Feet = Origin + FIntPoint(10500, 0);
+            TArray<FVector> Centers;
+            Centers.SetNumZeroed(G.Tiles.Num());
+            FMarch View;
+            G.Step();
+            if (!TestTrue(TEXT("Cross-border contact triggers windup"), G.Army[0].Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks))
+                return false;
+            const FVector Foot = G.Horizontal ? FVector(0, 44.8, 2) : FVector(-44.8, 0, 2);
+            for (int32 K = 0; K < Card.Bomber.ImpactTicks; ++K)
+            {
+                View.Advance(G, Centers);
+                TestTrue(TEXT("No lunge or recoil of the planted foot"), View[0].Foot(Centers, G.Army[0], .5f, false).Equals(Foot, .001));
+                G.Step();
+            }
+            if (!TestEqual(TEXT("One cross-border explosion"), G.TerminalAttacks.Num(), 1)) return false;
+            const auto& Event = G.TerminalAttacks[0];
+            TestTrue(TEXT("No last picture needed after removal"),
+                FMarchPose::FreePoint(G, Centers, Event.Unit.Cell, G.FeetXY(Event.Unit)).Equals(Foot, .001));
+            if (G.RevisedSkillAreas())
+                TestEqual(TEXT("Area splash has no second explosion point"), Event.SplashCell, INDEX_NONE);
+            CoveredSplash = G.RevisedSkillAreas() || Event.SplashCell == Cell + 1;
+            for (int32 Victim : {Across, Border, Corner})
+                TestFixedEqual(*this, TEXT("Contact and square victims take one main hit"), HP(Victim), 500 - UpgradedBlast * .5f);
+            TestFixedEqual(*this, TEXT("Only splash reaches the distant neighbor"), HP(OutsideContact),
+                           CoveredSplash ? 500 - UpgradedBlast * .25f : 500);
+        }
+        TestTrue(TEXT("Covered splash on the contact tile"), CoveredSplash);
+    }
+
+    // The ranged edge reservation exists only in the last hex-grid rules.
+    Scenario = EReplayRules::Hand131Building68;
+    const int32 Archer = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1003; });
+    if (!TestTrue(TEXT("Found archer card"), Archer >= 0))
+        return false;
+    auto SetupHeldArcher = [&](int32 Edge)
+    {
+        const int32 Serial = Spawn(1, Cell, Archer);
+        auto& U = G.Army.Last();
+        U.HandStars = 0;
+        U.HP = 500;
+        U.Cooldown = 100;
+        U.Next = Edge;
+        U.Progress = .55f;
+        U.HoldEdge = true;
+        return Serial;
+    };
+    Reset(3);
+    const int32 Edge = G.Tiles[Cell].Adjacent[0];
+
+    bool SawOriginSplash = false;
+    for (int32 Stars : {3, 4})
+    {
+        const int32 MaxSeeds = Stars == 4 ? 32 : 1;
+        for (int32 Seed = 100; Seed < 100 + MaxSeeds; ++Seed)
+        {
+            Reset(Stars, Seed);
+            const int32 HeldArcher = SetupHeldArcher(Edge);
+            const int32 AtOrigin = Spawn(0, Cell, Id);
+            G.IndexArmy();
+            if (Seed == 100)
+            {
+                G.Step();
+                TestTrue(TEXT("Bomber advances toward the held archer's engage cell instead of detonating at origin"),
+                         G.Soldier(AtOrigin) && G.Soldier(AtOrigin)->Bomber.BlastAt == INDEX_NONE &&
+                         G.Soldier(AtOrigin)->Next == Edge);
+            }
+
+            Reset(Stars, Seed);
+            const int32 HeldSerial = SetupHeldArcher(Edge);
+            const int32 BomberSerial = Spawn(0, Edge, Id);
+            G.IndexArmy();
+            G.Step();
+            if (!TestTrue(TEXT("Bomber at engage cell starts windup aimed at held archer"),
+                          G.Soldier(BomberSerial) && G.Soldier(BomberSerial)->AimCell == Cell &&
+                          G.Soldier(BomberSerial)->Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks))
+                return false;
+            Steps(Card.Bomber.ImpactTicks);
+            if (!TestEqual(TEXT("Bomber detonates once on held archer"), G.TerminalAttacks.Num(), 1))
+                return false;
+            const FFixed Expected = (Stars == 3 ? BaseBlast : UpgradedBlast) * .5f;
+            if (Stars == 4 && G.TerminalAttacks[0].SplashCell == Cell)
+                SawOriginSplash = true;
+            TestTrue(TEXT("Held archer takes exactly one primary blast hit without duplicate splash"),
+                     !G.Soldier(BomberSerial) && FixedNear(HP(HeldSerial), 500 - Expected, .001f));
+            if (SawOriginSplash)
+                break;
+        }
+    }
+    TestTrue(TEXT("Covered a four-star splash rolling the held archer's departure cell"), SawOriginSplash);
+
+    // Focused bomber targeting a held archer must detonate at its engage cell.
+    Reset(4);
+    G.Programs[0].Add(Card.Id).Rules.Add({1, {2}, {}, {}, {FAIRef::NearestEnemyUnit}, {{FAIRef::FocusAttack}}});
+    const int32 FocusedArcher = SetupHeldArcher(Edge);
+    const int32 FocusedBomber = Spawn(0, Edge, Id);
+    G.Step();
+    TestTrue(TEXT("Focused bomber starts windup on held archer at engage cell"),
+             G.Soldier(FocusedBomber) && G.Soldier(FocusedBomber)->Bomber.BlastAt == G.Tick + Card.Bomber.ImpactTicks &&
+             G.Soldier(FocusedBomber)->AimCell == Cell &&
+             G.Soldier(FocusedBomber)->AI.Selected.Id == FocusedArcher);
+    Steps(Card.Bomber.ImpactTicks);
+    TestTrue(TEXT("Focused bomber damages held archer on detonation"),
+             !G.Soldier(FocusedBomber) && G.TerminalAttacks.Num() == 1 &&
+             FixedNear(HP(FocusedArcher), 500 - UpgradedBlast * .5f, .001f));
+    G.Programs[0].Remove(Card.Id);
+
+    // Deathsworn 3052 death blast at engage cell hits a held archer.
+    Reset(4);
+    const int32 DecayArcher = SetupHeldArcher(Edge);
+    Spawn(0, Edge, Id, true);
+    G.Army.Last().HP = 1;
+    G.Army.Last().Bomber.DecayAt = G.Tick + 1;
+    G.Step();
+    TestTrue(TEXT("Deathsworn death blast hits held archer at its engage cell"),
+             G.TerminalAttacks.Num() == 1 && FixedNear(HP(DecayArcher), 500 - AdvancedBlast * .5f, .001f));
     return true;
 }
 #endif

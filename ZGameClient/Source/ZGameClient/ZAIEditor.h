@@ -28,9 +28,10 @@ enum class EAIEdit : uint8
     Library, Load, Save, Equip, Default, Sandbox, Scenario, Pause, Restart, Next, Help, Group,
     Fold, Tab, Pick, ClearSlot, MoveAction, Grip, MoveTo, Undo, Redo, Filter, Subgroup, Search, ResetSearch,
     ConfirmRemove, Dismiss, Rename, ConfirmBack, SaveName, LoadTemplate, LoadLegacy,
-    NewTemplate, AskOverwrite, AskDeleteTemplate, ConfirmTemplate, OpenTower
+    NewTemplate, AskOverwrite, AskDeleteTemplate, ConfirmTemplate, OpenTower,
+    NewCommand, BindCommand, ToggleCommand, AskDeleteCommand, ConfirmDeleteCommand
 };
-enum class EAIPanel : uint8 { Library, Blocks, Params, Save, Sandbox, Filter, Remove, Leave, Rename, Overwrite, DeleteTemplate };
+enum class EAIPanel : uint8 { Library, Blocks, Params, Save, Sandbox, Filter, Remove, Leave, Rename, Overwrite, DeleteTemplate, Commands, NameCommand, DeleteCommand };
 struct FAIEditState
 {
     FAIProgram Program;
@@ -61,6 +62,9 @@ struct FAIEditor
     void Choose(EAIBlock Kind, int32 Slot);
     void Restore(bool Forward);
     TArray<FAISection> Sections(const FAICatalog& Catalog) const;
+    TArray<FString> CommandOptions;
+    int32 PendingCommand = INDEX_NONE;
+    void ForgetCommand(const FString& Command, bool DeleteRules);
     static constexpr int32 SlotKey(EAIBlock Kind, int32 Slot) { return int32(Kind)*16 + Slot; }
     int32 Rule = 0, Socket = 0, Param = 0, Page = 0, Group = 0, Chip = -1, TemplateIndex = -1, PendingTemplate = -1;
     FAIRef* Selected();

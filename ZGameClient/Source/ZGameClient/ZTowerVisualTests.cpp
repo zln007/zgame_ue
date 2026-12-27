@@ -396,6 +396,147 @@ bool FZCannonLandingTest::RunTest(const FString&)
 // exclusive final branches fire across the lower lane, including the red laser facing left.
 void AZBattleHUD::CheckTowerFX()
 {
+    if (FParse::Param(FCommandLine::Get(), TEXT("ZPortalProof")))
+    {
+        const int32 Mid = (Game.Rows/2)*Game.Cols + Game.Cols/2;
+        if (!TestStep)
+        {
+            Speed = 0;
+            Game.Auto = Game.RedAuto = false;
+            Game.Army.Reset();
+            Game.IndexArmy();
+            Game.Tick = 300;
+            Game.Gold[0] = 1000;
+            Selected = INDEX_NONE;
+            SpecialPoolShownAt = -1;
+            const auto* Route = Game.TowerRoutes.FindByPredicate([](const FTowerRoute& R) { return R.Kind == 6; });
+            if (!Route || !Game.HandMode) { UE_LOG(LogTemp, Error, TEXT("PortalProof requires hand mode and portals")); TestStep = -1; return; }
+            int32 At = Mid - 4;
+            for (int32 Form : {Route->Base, Route->Second, Route->Third, Route->Branches[0], Route->Branches[1]})
+            {
+                Game.Tiles[At].Terrain = 0;
+                const auto Error = Game.GMBuild(0, At, ESite::Tower, Form);
+                if (!Error.IsEmpty()) UE_LOG(LogTemp, Error, TEXT("PortalProof: %s"), *Error);
+                At += 2;
+            }
+            Table->Scenic = !FParse::Param(FCommandLine::Get(), TEXT("ZTowerHUD"));
+            Table->Zoom = !Table->Scenic ? 1.f :
+                FParse::Param(FCommandLine::Get(), TEXT("ZPortalSequence")) ? 1.03f : 1.23f;
+            Table->Pan = {Table->Centers[Mid].Y, Table->Centers[Mid].X - 36};
+            if (!Table->Scenic)
+            {
+                auto& Hand = Game.Hands[0];
+                Hand.Slots[0] = {Hand.NextToken++, 0};
+                Hand.Slots[1] = {Hand.NextToken++, 1};
+                CommandMenuOpen = true;
+                PortalCommand(Mid + 2);
+                for (int32 I : {0, 1}) PortalTarget({{}, {}, EZAction::HandCard, Hand.Slots[I].Token});
+            }
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("ZPortalIdle")))
+        {
+            const int32 Frame = TestStep++ - 14;
+            if (Frame < 0) return;
+            SamplePreview(Frame, 300);
+            if (Frame < 96)
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("PortalIdle-%03d.png"), Frame), true, false);
+            // The same atlas section must accept plain quads on the first frame without a vortex.
+            if (Frame == 98)
+                for (int32 I=-4; I<=4; I+=2) Game.Tiles[Mid+I].ClearSite();
+            if (Frame == 102)
+            {
+                UE_LOG(LogTemp, Display, TEXT("PortalProof: 96 idle frames and portal removal complete"));
+                TestStep = INDEX_NONE;
+            }
+            return;
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("ZPortalSequence")))
+        {
+            const int32 Frame = TestStep++ - 14;
+            if (Frame < 0) return;
+            const int32 Source = Mid - 3 + 3*Game.Cols, Dest = Mid + 4 + 3*Game.Cols;
+            auto Check = [](const FString& Error)
+            {
+                if (!Error.IsEmpty()) UE_LOG(LogTemp, Error, TEXT("PortalProof: %s"), *Error);
+            };
+            if (!Frame)
+            {
+                Game.Tiles[Source].Terrain = Game.Tiles[Dest].Terrain = 0;
+                Check(Game.GMBuild(0, Source, ESite::Tower, Game.TowerRoot(1)));
+            }
+            SamplePreview(Frame, 300);
+            auto& Hand = Game.Hands[0];
+            if (Frame == 30 || Frame == 43 || Frame == 56 || Frame == 69)
+            {
+                const int32 Cell = Frame == 30 || Frame == 69 ? Mid-4 : Frame == 43 ? Mid-2 : Mid;
+                Hand.Slots[0] = {Hand.NextToken++, 0};
+                Check(Game.PlayCard(0, Hand.Slots[0].Token, Cell));
+            }
+            if (Frame == 86)
+            {
+                for (int32 I=0; I<4; ++I) Hand.Slots[I] = {Hand.NextToken++, I%2};
+                Check(Game.PortalBatch(0, Game.Tiles[Mid+2].TowerState.SaleToken, 15, Hand.NextToken, Game.Tick));
+            }
+            if (Frame == 124)
+                Check(Game.BeaconMove(0, Game.Tiles[Mid+4].TowerState.SaleToken,
+                                      Game.Tiles[Source].TowerState.SaleToken, Dest, Game.Tick));
+            if (!(Frame % 2))
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("PortalFX-%03d.png"),Frame/2), true, false);
+            if (Frame >= 164)
+            {
+                UE_LOG(LogTemp, Display, TEXT("PortalProof: animation captured, troops=%d"), Game.Army.Num());
+                TestStep = INDEX_NONE;
+            }
+            return;
+        }
+        if (++TestStep == 38)
+        {
+            FScreenshotRequest::RequestScreenshot(Table->Scenic ? TEXT("PortalForms.png") :
+                Mobile ? TEXT("PortalMobile.png") : TEXT("PortalMenu.png"), true, false);
+            UE_LOG(LogTemp, Display, TEXT("PortalProof: requested five forms"));
+            if (Table->Scenic) TestStep = INDEX_NONE;
+        }
+        else if (TestStep == 42)
+        {
+            PortalCommand(Mid + 2);
+            Match->ApplyTestInputs(Game);
+            if (Game.Army.Num() != 2 || Game.PortalSlots(0, Mid + 2) != 2)
+                UE_LOG(LogTemp, Error, TEXT("PortalProof: batch confirmation did not deliver two troops"));
+        }
+        else if (TestStep == 58)
+        {
+            FScreenshotRequest::RequestScreenshot(Mobile ? TEXT("PortalMobileDrop.png") : TEXT("PortalDrop.png"), true, false);
+        }
+        else if (TestStep == 62)
+        {
+            CommandMenuOpen = true;
+            PortalCommand(Mid + 4);
+            PortalTarget({{}, {}, EZAction::Select, Mid - 4});
+        }
+        else if (TestStep == 78)
+        {
+            FScreenshotRequest::RequestScreenshot(Mobile ? TEXT("PortalMobileBeacon.png") : TEXT("PortalBeacon.png"), true, false);
+        }
+        else if (TestStep == 82)
+        {
+            const int32 To = Game.Tiles.IndexOfByPredicate([&](const FTile& Tile)
+            {
+                return Game.BeaconTarget(0, Mid + 4, Mid - 4, int32(&Tile - Game.Tiles.GetData()), Game.Tick);
+            });
+            if (To >= 0) PortalTarget({{}, {}, EZAction::Select, To});
+            Match->ApplyTestInputs(Game);
+            if (To < 0 || Game.Tiles[Mid - 4].Site != ESite::Empty || Game.PortalSlots(0, Mid + 4) != 2)
+            {
+                UE_LOG(LogTemp, Error, TEXT("PortalProof: tower relocation failed"));
+            }
+            else
+            {
+                UE_LOG(LogTemp, Display, TEXT("PortalProof: batch and beacon orders resolved"));
+            }
+            TestStep = INDEX_NONE;
+        }
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("ZTowerBuildSequence")))
     {
         const int32 Cell = Game.Castle[0] + 3;
@@ -436,10 +577,22 @@ void AZBattleHUD::CheckTowerFX()
         const int32 Frame = TestStep++ - 10;
         if (Frame < 0) return;
         SamplePreview(Frame, StartTick);
+        const int32 AfterBuild = Frame - Game.HandConfig.TowerBuildTicks * 30 / BattleTime::Hz;
+        const bool UpgradeSequence = FParse::Param(FCommandLine::Get(), TEXT("ZTowerUpgradeSequence"));
+        if (UpgradeSequence && (AfterBuild == 18 || AfterBuild == 36 || AfterBuild == 54))
+        {
+            const FString Error = Game.Upgrade(0, Cell, AfterBuild == 54 ? 1 : 0);
+            if (!Error.IsEmpty())
+            {
+                UE_LOG(LogTemp, Error, TEXT("Tower upgrade preview failed: %s"), *Error);
+                TestStep = INDEX_NONE;
+                return;
+            }
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("ZCaptureUI")))
             FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%s-%03d.png"),
                 UnderAttack ? TEXT("TowerAttack") : TEXT("TowerHammer"), Mobile ? TEXT("Mobile") : TEXT("Desktop"), Frame), true, false);
-        if (Frame >= Game.HandConfig.TowerBuildTicks * 30 / BattleTime::Hz + 18) TestStep = INDEX_NONE;
+        if (AfterBuild >= (UpgradeSequence ? 72 : 18)) TestStep = INDEX_NONE;
         return;
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("ZTowerLights")))

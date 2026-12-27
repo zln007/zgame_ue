@@ -6,9 +6,15 @@ const TCHAR* SlotLabel(int32 Slot) { return Slot ? TEXT("被动") : TEXT("主动
 L SlotInk(int32 Slot) { return Slot ? Blue : Gold; }
 const L DualFill = RGB(0x7742b3);
 
-TArray<FPaint::FLine> FPaint::EquipmentLines(const FString& Text, float Width, float Size, const Equipment::FBuffTip* Tip)
+TArray<FPaint::FLine> FPaint::EquipmentLines(const FString& Text, float Width, float Size, const Equipment::FBuffTip* Tip, int32 SetId)
 {
     TArray<FCardSpan, TInlineAllocator<2>> Words;
+    if (SetId == Equipment::UndeadCourt)
+    {
+        const int32 Start = Text.Find(TEXT("范围"));
+        if (Start != INDEX_NONE)
+            Words.Add({Start, Start+2, EquipmentLinks.Add({BannerRangeTip, nullptr})});
+    }
     for (const auto& [Id, Buff] : G.Buffs)
     {
         const bool Override = Tip && Tip->Id == Id;
@@ -31,7 +37,8 @@ TArray<FPaint::FLine> FPaint::EquipmentLines(const FString& Text, float Width, f
 void FPaint::EquipmentRun(const FRun& Run, float Left, float Top, float Size, float Step)
 {
     if (EquipmentLinks.IsValidIndex(Run.Link))
-        DrawLinkedRun(Run, Left, Top, Size, Step, EquipmentLinks[Run.Link].Id, Blue);
+        DrawLinkedRun(Run, Left, Top, Size, Step, EquipmentLinks[Run.Link].Id,
+                      EquipmentLinks[Run.Link].Id == BannerRangeTip ? Green : Blue);
     else
         DrawRun(Run, {}, Left, Top, Size, Step);
 }
@@ -72,7 +79,7 @@ void FPaint::SetDialog()
         Text(Copy.ExclusiveLabel, CX, Top + 143*K, 16*K, Gold, Step - 24*K);
         Hit(Left + 5*K, Top, Step - 10*K, 163*K, A::InspectEquipment, Id);
     }
-    const auto Lines = EquipmentLines(Bonus.Detail, Width - 90*K, 24*K);
+    const auto Lines = EquipmentLines(Bonus.Detail, Width - 90*K, 24*K, nullptr, H.SetTip);
     float TY = Y + 385*K - Lines.Num() * 18*K;
     for (const auto& Line : Lines)
     {
@@ -192,7 +199,8 @@ void FPaint::MeasureEquipment(float Width)
                                             FEquipmentDetails::Font, EquipmentSlot == 0 ? nullptr : &Rank.PassiveTip);
     EquipmentDetails.Bonus = G.EquipmentBuffs.Find(G.HandConfig.EquipmentRules[Id].Set);
     if (EquipmentDetails.Bonus)
-        EquipmentDetails.SetEffect = EquipmentLines(EquipmentDetails.Bonus->Detail, Inner, FEquipmentDetails::Font);
+        EquipmentDetails.SetEffect = EquipmentLines(EquipmentDetails.Bonus->Detail, Inner, FEquipmentDetails::Font,
+                                                    nullptr, G.HandConfig.EquipmentRules[Id].Set);
 }
 
 void FPaint::BattleEquipmentDetail(float X, float Y, float Width)

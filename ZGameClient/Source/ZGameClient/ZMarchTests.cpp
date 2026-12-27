@@ -20,6 +20,10 @@ bool FZCampArrivalTest::RunTest(const FString&)
         const int32 Home = G.Tiles[G.Castle[Side]].Adjacent[0];
         const int32 Card = G.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; });
         if (!TestTrue(TEXT("Camp card exists"), Card >= 0)) return false;
+        // Free recruits can act on the same tick as birth. Isolate the camp
+        // cue from the Oni's two independent summons on both teams.
+        if (Id == 2010)
+            G.Programs[Side].Add(Id).Rules.Add({1, {2}, {}, {}, {}, {{4}}});
         if (!G.GMBuild(Side, Home, ESite::Camp, Card).IsEmpty())
             return false;
         TArray<FVector> Centers;
@@ -37,10 +41,6 @@ bool FZCampArrivalTest::RunTest(const FString&)
         TestTrue(TEXT("First foot starts the cue"), View[0].SpawnPoint.Equals(Foot) && View[0].SpawnTick == G.Tick);
         if (!G.GMSpawn(Side, Home, Card, false).IsEmpty())
             return false;
-        // Only the GM control unit is held off splitting. Its two clones would
-        // invalidate the exact army-count check for an otherwise full camp.
-        if (Id == 2010)
-            G.Army[1].Oni.SplitReady = BattleTime::Limit;
         View.Advance(G, Centers);
         TestTrue(TEXT("Paused GM placement neither starts nor restarts a cue"),
                  View[1].SpawnTick == INDEX_NONE && View[0].SpawnAgeMs(G.Tick * BattleTime::Ms + 25) == 25);
@@ -113,6 +113,162 @@ bool FZRunHeightTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZFreeMotionTest, "ZGame.Landscape.RTS.Motion",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZFreeMotionTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    FBattle G;
+    if (!G.Load()) return false;
+    G.Start(G.MapFor(false), 312, true);
+    G.Tick = 1;
+    G.RedAuto = G.Auto = false;
+    const int32 A = G.Cols * 4 + 8;
+    TArray<FVector> Centers;
+    for (int32 I=0; I<G.Tiles.Num(); ++I)
+        Centers.Emplace(-112. * (I/G.Cols),112. * (I%G.Cols),0.);
+    for (int32 Id : {1001,2001})
+    {
+        const int32 Card = G.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; });
+        if (Card < 0 || !G.GMSpawn(Id==1001 ? 0 : 1, A, Card, false).IsEmpty()) return false;
+    }
+    FMarch View;
+    View.Advance(G,Centers);
+    // Run the second soldier rightward across cells. The first dies mid-stride.
+    TSet<int32> Frames;
+    const int32 Serial = G.Army.Last().Serial;
+    for (int32 N=0; N<25; ++N)
+    {
+        auto& U = G.Army.Last();
+        const auto* Last = View.Find(Serial);
+        if (!TestNotNull(TEXT("Continuous pose indexed by soldier serial"),Last)) return false;
+        const float Next = Last->RunPhase(1);
+        U.PreviousFeet = U.Feet;
+        ++G.Tick;
+        G.WalkTo(U,{EAIIntent::Move,{EAITarget::Cell,-1,A+5}},A+5);
+        if (N==5) { G.Army.RemoveAt(0); G.IndexArmy(); }
+        const auto Hash = G.StateHash();
+        View.Advance(G,Centers);
+        const auto& Pose = View[G.Army.Num()-1];
+        TestTrue(TEXT("Facing follows travel"),Pose.Moving() && !Pose.Mirrored);
+        TestEqual(TEXT("Stride continues through compaction and cell changes"),Pose.RunPhase(0),Next);
+        const auto& Runner = G.Army.Last();
+        const auto F = G.Cards[Runner.Card].Sample(Runner,true,Pose.RunPhase(0),Runner.MotionMs(G.Tick),10000);
+        if (F.Track==1) Frames.Add(F.Index);
+        View.Advance(G,Centers);
+        TestEqual(TEXT("Repeated draws do not advance the stride twice"),Pose.RunPhase(0),Next);
+        TestEqual(TEXT("Presentation cannot change battle state"),G.StateHash(),Hash);
+    }
+    TestTrue(TEXT("Run clip advances across distinct drawings"),Frames.Num()>=4);
+    // Red has passed its opponent. Attack right within one cell, then turn left.
+    const int32 At=G.Army[0].Cell;
+    if (!G.GMSpawn(0,At,G.Army[0].Card,false).IsEmpty()) return false;
+    auto& U=G.Army[0];
+    auto& V=G.Army[1];
+    const auto Origin=G.CenterXY(At);
+    U.Feet=U.PreviousFeet=Origin;
+    U.Walking=false;
+    U.AimCell=At;
+    auto Strike = [&](int32 X)
+    {
+        V.Feet=V.PreviousFeet=Origin+FIntPoint(X,0);
+        ++G.Tick;
+        U.AttackAge=0;
+        U.Recovery=12;
+        auto& Hit=G.Impacts.Add_GetRef({G.Tick,At,At,10,false,V.Serial});
+        Hit.Source=U.Serial;
+        Hit.Melee=true;
+        Hit.DelayMs=G.Cards[U.Card].ImpactMs;
+        View.Advance(G,Centers);
+    };
+    Strike(2600);
+    TestTrue(TEXT("Face actual enemy on the right"),!View[0].AttackMirrored && View[0].Melee.Target==V.Serial);
+    Frames.Reset();
+    for (int32 K=0;K<10;++K)
+    {
+        ++G.Tick;
+        U.AttackAge+=BattleTime::Seconds;
+        V.Feet=Origin-FIntPoint(2600,0);
+        View.Advance(G,Centers);
+        const auto& P=View[0];
+        TestFalse(TEXT("One swing retains its original direction"),P.AttackMirrored);
+        TestTrue(TEXT("Melee stays within one fine step of the simulated foot"),
+                 (P.Foot(Centers,U,1,false)-P.EndFoot).Size() <= 11.2 + UE_SMALL_NUMBER);
+        const auto F=G.Cards[U.Card].Sample(U,P.Moving(),P.RunPhase(0),U.MotionMs(G.Tick),(K+1)*BattleTime::Ms);
+        if (F.Strike) Frames.Add(F.Index);
+    }
+    TestTrue(TEXT("Attack plays through multiple drawings"),Frames.Num()>=3);
+    Strike(-2600);
+    TestTrue(TEXT("Next strike can face left"),View[0].AttackMirrored);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZFreeSpacingTest, "ZGame.Landscape.RTS.MeleeSpacing",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FZFreeSpacingTest::RunTest(const FString&)
+{
+    using namespace ZGame;
+    FBattle G;
+    if (!G.Load()) return false;
+    G.Start(G.MapFor(false),312,true);
+    G.Tick = 1;
+    const int32 Cell = 4 * G.Cols + 8;
+    TArray<FVector> Centers;
+    for (int32 I = 0; I < G.Tiles.Num(); ++I)
+        Centers.Emplace(-112. * (I/G.Cols),112. * (I%G.Cols),0.);
+    for (int32 Id : {1001,2001})
+    {
+        const int32 Card = G.Cards.IndexOfByPredicate([Id](const FCard& C) { return C.Id == Id; });
+        if (Card < 0 || !G.GMSpawn(Id == 1001 ? 0 : 1, Cell, Card, false).IsEmpty()) return false;
+    }
+    auto& U = G.Army[0];
+    auto& V = G.Army[1];
+    FMarch View;
+    auto Foot = [&](int32 I, float Alpha = 1.f) { return View[I].Foot(Centers,G.Army[I],Alpha,false); };
+    for (int32 Sign : {1,-1})
+    {
+        View.Reset();
+        U.Feet = U.PreviousFeet = G.CenterXY(Cell) - FIntPoint(Sign * 1500,0);
+        V.Feet = V.PreviousFeet = U.Feet + FIntPoint(Sign * 3015,0);
+        U.AI.Plan = {EAIIntent::Attack,{EAITarget::Unit,V.Serial,Cell}};
+        V.AI.Plan = {EAIIntent::Attack,{EAITarget::Unit,U.Serial,Cell}};
+        const double Raw = 112. * 3015 / G.GridScale;
+        for (int32 K = 0; K < 4; ++K)
+        {
+            const FVector Last = K ? Foot(0) : FVector::ZeroVector;
+            ++G.Tick;
+            const auto Hash = G.StateHash();
+            View.Advance(G,Centers);
+            if (K) TestTrue(TEXT("No jump between steps"),Foot(0,0).Equals(Last));
+            TestEqual(TEXT("Spacing is visual only"),G.StateHash(),Hash);
+        }
+        TestTrue(TEXT("Both shields separate once even for reciprocal attacks"),
+                 FMath::IsNearlyEqual(Sign * (Foot(1).Y - Foot(0).Y),112. * .47,.01));
+        TestTrue(TEXT("Duel midpoint stays fixed"),
+                 (Foot(0) + Foot(1)).Equals(View[0].EndFoot + View[1].EndFoot));
+        U.AI.Plan = V.AI.Plan = {};
+        for (int32 K = 0; K < 4; ++K)
+        {
+            ++G.Tick;
+            View.Advance(G,Centers);
+            if (!K) TestTrue(TEXT("Release is gradual"),Sign * (Foot(1).Y - Foot(0).Y) > Raw);
+        }
+        TestTrue(TEXT("Nearby idle enemies keep their original feet"),
+                 Foot(0).Equals(View[0].EndFoot) && Foot(1).Equals(View[1].EndFoot));
+    }
+    // Infantry is flush against a tower. Only the skeleton has room to give.
+    G.Tiles[Cell+1].Site = ESite::Tower;
+    U.Feet = U.PreviousFeet = G.CenterXY(Cell) + FIntPoint(G.GridScale/2 - G.BodyRadius(U),0);
+    V.Feet = V.PreviousFeet = U.Feet - FIntPoint(3015,0);
+    V.AI.Plan = {EAIIntent::Attack,{EAITarget::Unit,U.Serial,Cell}};
+    ++G.Tick;
+    View.Advance(G,Centers);
+    TestTrue(TEXT("No room behind the defender"),Foot(0).Equals(View[0].EndFoot));
+    TestTrue(TEXT("Attacker still makes room"),Foot(1).Y < View[1].EndFoot.Y);
+    return true;
+}
+
+// Archived movement tests exercise reserved edges and fixed formation slots.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZFormationTest, "ZGame.Landscape.Formation",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FZFormationTest::RunTest(const FString&)
@@ -121,7 +277,7 @@ bool FZFormationTest::RunTest(const FString&)
     FBattle G;
     if (!G.Load())
         return false;
-    G.Start(G.MapFor(false), 312);
+    G.Start(G.MapFor(false), 312, false, EReplayRules::Hand131Building68);
     G.Tick = 1;
     const TArray<FVector> Cells = {{0, 0, 0}, {0, 112, 4}};
     FMarch View;
@@ -187,7 +343,7 @@ bool FZMeleeStanceTest::RunTest(const FString&)
     FBattle G;
     if (!G.Load())
         return false;
-    G.Start(G.MapFor(false), 312);
+    G.Start(G.MapFor(false), 312, false, EReplayRules::Hand131Building68);
     const int32 Infantry = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1001; });
     const int32 Archer = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 1003; });
     if (Infantry < 0 || Archer < 0)
@@ -234,6 +390,27 @@ bool FZMeleeStanceTest::RunTest(const FString&)
             U.AttackAge += BattleTime::Seconds;
     };
     auto Foot = [&](int32 I, float Alpha = 1.f) { return View[I].Foot(Centers, G.Army[I], Alpha, false); };
+    FMeleeStance Nudge;
+    Nudge.MoveTo({0, 6, 0}, 0, 80, 112);
+    TestTrue(TEXT("Short adjustments still plant on the hit"), Nudge.DurationMs == 80 && Nudge.Offset(80) == Nudge.Goal);
+    auto Settle = [&]()
+    {
+        for (int32 Step = 0; Step < BattleTime::Hz; ++Step)
+        {
+            bool Moving = false;
+            for (int32 I = 0; I < G.Army.Num(); ++I)
+            {
+                const auto& Stance = View[I].Melee;
+                const double Limit = 1.5 * 112 * double(G.Cards[G.Army[I].Card].Speed) * BattleTime::Step;
+                TestTrue(TEXT("Approach and withdrawal respect stride speed"),
+                    (Foot(I) - Foot(I, 0)).Size2D() <= Limit + .001);
+                Moving |= Stance.ClockMs + BattleTime::Ms < Stance.StartMs + Stance.DurationMs;
+            }
+            if (!Moving) return;
+            Advance();
+        }
+        AddError(TEXT("Melee formation did not settle"));
+    };
     for (const int32 Side : {0, 1})
         for (const double Depth : {-98., 0., 98.})
         {
@@ -252,8 +429,13 @@ bool FZMeleeStanceTest::RunTest(const FString&)
             const auto Mid = Foot(0);
             Advance();
             TestTrue(TEXT("Interpolate across tick boundaries"), Foot(0, 0).Equals(Mid));
-            const auto Planted = Foot(0, .6f);
-            TestTrue(TEXT("Short windup arrives by contact"), Planted.Equals(Foot(0)) &&
+            TestTrue(TEXT("A distant wall cannot pull a rear soldier across the tile on contact"),
+                (Foot(1, .6f) - Centers[Cell] - FMarchPose::StandingOffset(Side, 1)).Size2D() <=
+                1.5 * .080 * 112 * double(G.Cards[Infantry].Speed) + .001);
+            Settle();
+            const auto Planted = Foot(0);
+            TestTrue(TEXT("Soldiers settle toward the wall without changing the impact time"),
+                     G.Impacts[0].DelayMs == 80 &&
                      (Planted - Centers[Cell + 1]).Size2D() < (First - Centers[Cell + 1]).Size2D());
             for (int32 I = 0; I < 5; ++I)
             {
@@ -287,8 +469,9 @@ bool FZMeleeStanceTest::RunTest(const FString&)
     Strike(3, 2, 220);
     Advance();
     Advance();
-    const auto Pair = Foot(3, .6f) - Foot(2, .6f);
-    TestTrue(TEXT("Rear slots close by the earlier contact without crossing"), Pair.Y > 35 && Pair.Y < 50);
+    Settle();
+    const auto Pair = Foot(3) - Foot(2);
+    TestTrue(TEXT("Rear slots close without crossing"), Pair.Y > 35 && Pair.Y < 50);
     TestTrue(TEXT("Only combatants move"), Guard.Equals(Foot(0)));
     const auto Survivor = Foot(2);
     G.Army.RemoveAt(0, 2);
@@ -297,9 +480,25 @@ bool FZMeleeStanceTest::RunTest(const FString&)
     G.Army.RemoveAt(1);
     Advance();
     TestTrue(TEXT("Exit eases from the last foot"), Foot(0, 0).Equals(Survivor));
-    for (int32 I = 0; I < 4; ++I)
-        Advance();
+    Settle();
     TestTrue(TEXT("Restore the original slot after the target leaves"), Foot(0).Equals(FMarchPose::StandingOffset(0, 1)));
+
+    Reset();
+    for (int32 I = 0; I < 4; ++I)
+        Add(I % 2, Infantry);
+    Advance();
+    Strike(3, 2, 220);
+    Advance();
+    Advance();
+    Strike(2, 3, 80);
+    Advance();
+    Settle();
+    const double Spacing = Foot(3).Y - Foot(2).Y;
+    TestTrue(TEXT("A late counterattack only closes the remaining gap"), Spacing > 35 && Spacing < 50);
+    Strike(3, 2, 220);
+    Advance();
+    Settle();
+    TestTrue(TEXT("Alternating attacks do not lunge back out"), FMath::IsNearlyEqual(Foot(3).Y - Foot(2).Y, Spacing, .001));
 
     Reset();
     Add(0, Infantry);
@@ -314,6 +513,7 @@ bool FZMeleeStanceTest::RunTest(const FString&)
     Strike(1, 0, 200);
     Advance();
     Advance();
+    Settle();
     TestTrue(TEXT("Close to a held edge without shifting the archer"), Foot(1).Equals(Bow) && Bow.Y - Foot(0).Y < 50);
 
     const int32 Rider = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2007; });
@@ -347,7 +547,7 @@ bool FZRiderGaitTest::RunTest(const FString&)
     using namespace ZGame;
     FBattle G;
     if (!G.Load()) return false;
-    G.Start(G.MapFor(false), 312);
+    G.Start(G.MapFor(false), 312, false, EReplayRules::Hand131Building68);
     const int32 Rider = G.Cards.IndexOfByPredicate([](const FCard& C) { return C.Id == 2007; });
     if (Rider < 0) return false;
     G.Tiles[0].Terrain = 0;
@@ -405,7 +605,7 @@ bool FZMarchTest::RunTest(const FString&)
     FBattle Game;
     if (!TestTrue(TEXT("Load battle roster"), Game.Load()))
         return false;
-    Game.Start(Game.MapFor(false), 312);
+    Game.Start(Game.MapFor(false), 312, false, EReplayRules::Hand131Building68);
     FMarch View;
     const TArray<FVector> Cells = {{0, 0, 0}, {0, 112, 11}, {0, 224, -3}, {112, 112, 2}, {98, 56, 7}};
     for (const int32 Side : {0, 1})
@@ -523,6 +723,45 @@ bool FZMarchTest::RunTest(const FString&)
         TestTrue(TEXT("Left diagonal faces left"), View[0].Mirrored);
         TestEqual(TEXT("An outgoing strike retains its original side"), View[0].AttackMirrored, Side == 1);
     }
+
+    // A command can reverse an edge between AI decisions, then release the
+    // reservation on the last step. Neither boundary may snap to a cell center.
+    View.Reset();
+    Game.Army.Reset();
+    Game.Tick = 100;
+    Game.Tiles[0].Terrain = 0;
+    Game.Cards[0].Speed = 1;
+    auto& Runner = Game.Army.Add_GetRef(FSoldier{0, 0, 0, INDEX_NONE, 100});
+    Runner.Serial = 42;
+    Runner.Next = 1;
+    const FFixed Travel = Game.Cards[0].Speed * Game.MoveRate(Runner) * BattleTime::FixedStep;
+    auto RunStep = [&]()
+    {
+        ++Game.Tick;
+        Game.IndexArmy();
+        View.Advance(Game, Cells);
+    };
+    RunStep();
+    for (int32 I = 1; I <= 5; ++I)
+    {
+        Runner.Progress += Travel;
+        RunStep();
+    }
+    const auto Origin = Cells[0] + FMarchPose::StandingOffset(0, View[0].Slot);
+    for (int32 I = 4; I >= 0; --I)
+    {
+        const auto Last = View[0].Foot(Cells, Runner, 1, false);
+        Runner.Progress = Travel * I;
+        if (!I) Runner.Next = INDEX_NONE;
+        RunStep();
+        const auto End = View[0].Foot(Cells, Runner, 1, false);
+        TestTrue(TEXT("Retracing stays continuous and steady through release"),
+            View[0].Moving() && View[0].Mirrored && View[0].Foot(Cells, Runner, 0, false).Equals(Last, .001) &&
+            End.Y < Last.Y && Last.Y - End.Y <= 1.2 * 112 * double(Travel));
+    }
+    RunStep();
+    TestTrue(TEXT("Only one arrival interval, without reserving the abandoned cell"),
+        !View[0].OnEdge() && View[0].Foot(Cells, Runner, 0, false).Equals(Origin, .001) && Game.Tiles[1].Count[0] == 0);
 
     View.Reset();
     Game.Army.Reset();

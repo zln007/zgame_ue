@@ -59,7 +59,8 @@ bool FTowerStats::Load(const FRow& Row)
 {
     const TArray<TSharedPtr<FJsonValue>>* Abilities = nullptr;
     const auto& Ids = Row->GetArrayField(TEXT("skills"));
-    const int32 Slots = Row->GetIntegerField(TEXT("level")) == 4 ? 2 : 0;
+    const bool Gate = Row->GetIntegerField(TEXT("trait")) == 3080;
+    const int32 Slots = Row->GetIntegerField(TEXT("level")) == 4 ? (Gate ? 1 : 2) : 0;
     if (!Row->TryGetArrayField(TEXT("abilities"), Abilities) || Ids.Num() < Slots || Ids.Num() > 2 ||
         Abilities->Num() != 1 + Slots) return false;
     for (int32 I = 0; I < Abilities->Num(); ++I)
@@ -89,7 +90,9 @@ bool FTowerStats::Load(const FRow& Row)
         switch (A.Id)
         {
             case 3001: case 3014: case 3065: case 3069: Required = 1; break;
-            case 3002: break;
+            case 3002: case 3081: break;
+            case 3080: Required = 4; break;
+            case 3082: Required = 1; break;
             case 3003: case 3060: case 3070: case 3011: case 3021: case 3033: case 3063: case 3066: case 3067:
                 Required = 2; break;
             case 3071: Required = 1; CD = 0; break;
@@ -111,6 +114,12 @@ bool FTowerStats::Load(const FRow& Row)
             if (A.Cooldown <= 0) return false;
         }
     }
+    if (Gate)
+        return Row->GetIntegerField(TEXT("kind")) == 6 && Trait.Ticks(0) > 0 &&
+               PortalCapacity() > 0 && PortalCapacity() <= 255 && Trait.Ticks(2) > 0 &&
+               PortalRadius() > 0 && PortalRadius() == Row->GetIntegerField(TEXT("range")) &&
+               (!Slots || Skills[0].Id == 3081 ||
+                (Skills[0].Id == 3082 && Skills[0].Param[0] >= 1 && Skills[0].Param[0] <= PortalCapacity()));
     if (Trait.Id == 3070 || Trait.Id == 3071) return false;
     if (Skill(3070) || Skill(3071))
         return Trait.Id == 3003 && Skills[0].Id == 3070 && Skills[1].Id == 3071 && Skills[1].Scope == 1 &&
@@ -188,15 +197,15 @@ FBattle::FAuras FBattle::TowerAuras(const FSoldier& Unit) const
             if (Unit.HP <= 0 || Unit.Invincible(Tick)) continue;
             // Enemy auras follow occupied cells, never the next reserved step.
             const auto* Gravity = Stats.Skill(3070);
-            if (Gravity && Distance(I, Unit.Cell) <= Gravity->Param[0])
+            if (Gravity && InArea(Unit,I,Gravity->Param[0]))
                 Bonus.Gravity = FMath::Max(Bonus.Gravity, Gravity->Param[1] / 100);
             const auto* Wail = Stats.Skill(3069);
-            if (Wail && Distance(I, Unit.Cell) <= Wail->Param[0] && Wail->Buff[0] / 100 > Bonus.BellFear.Chance)
+            if (Wail && InArea(Unit,I,Wail->Param[0]) && Wail->Buff[0] / 100 > Bonus.BellFear.Chance)
                 Bonus.BellFear = {INDEX_NONE, Wail->Buff[0] / 100, T.Side, INDEX_NONE, Unit.Fear.MissedAt};
             continue;
         }
         const int32 Radius = TowerAuraRadius(T);
-        if (Radius < 0 || Distance(I, Unit.Cell) > Radius) continue;
+        if (Radius < 0 || !InArea(Unit,I,Radius)) continue;
         const auto& Trait = Stats.Trait;
         const FFixed Value = Trait.Param[1] / 100;
         if (Trait.Id == 3003 && AttackKind(Unit) == EDamageKind::Magic)
@@ -365,7 +374,7 @@ struct FTowerCombat
         const auto Target = G.PickTowerTarget(Cell, Hostiles, Range, Physical, Ground);
         if (Target.Cell == INDEX_NONE) return;
         const int32 Delay = Cue(0, Target.Cell, Target.Index);
-        // 0 = a single entity, 1 = its entire hex, 2 = that hex and its neighbours.
+        // 0 = primary only, 1 = target area, 2 = one-cell radius.
         const int32 Splash = Row->GetIntegerField(TEXT("splash"));
         auto Covers = [&](int32 At) { return Splash > 0 && G.Distance(At, Target.Cell) < Splash; };
         const auto* Pierce = Stats.Skill(3063);
@@ -375,7 +384,7 @@ struct FTowerCombat
         for (int32 J = 0; J < G.Army.Num(); ++J)
         {
             auto& U = G.Army[J];
-            if ((J != Target.Index && !Covers(U.Cell)) || !CanHit(U, Physical)) continue;
+            if ((J != Target.Index && !(G.RTS() ? Splash > 0 && G.InArea(U,Target.Cell,Splash-1) : Covers(U.Cell))) || !CanHit(U, Physical)) continue;
             FFixed Power = Attack * (Critical ? FFixed::Percent(150) : 1);
             if (Trait.Id == 3001 && G.Cards[U.Card].JobId == Row->GetIntegerField(TEXT("bonusJob")))
                 Power *= Row->GetNumberField(TEXT("bonusMul"));
@@ -399,7 +408,7 @@ struct FTowerCombat
         for (int32 I = 0; I < G.Army.Num(); ++I)
         {
             const auto& U = G.Army[I];
-            if (U.Side != Side || U.HP <= 0 || U.OnTower() || G.Distance(Cell, U.Cell) > Range) continue;
+            if (U.Side != Side || U.HP <= 0 || U.OnTower() || (G.RTS() ? G.ToCell(U,Cell) : FFixed(G.Distance(Cell, U.Cell))) > Range) continue;
             const FFixed Ratio = U.HP / G.MaxHP(U);
             if (Shield ? U.Ward.Active(Now) :
                 ((Ratio >= 1 || U.BlocksHeal(Now)) && !Cleansable(U, Now))) continue;
@@ -414,9 +423,12 @@ struct FTowerCombat
         const FFixed Amount = Attack * A.Param[0];
         Cue(A.Id, Chosen.Cell, Shield ? Best : INDEX_NONE);
         if (Shield)
+        {
             Chosen.Ward = {Amount, Amount, Now + A.Ticks(1)};
+            Chosen.WardEffectAt = Now;
+        }
         else
-            for (int32 I : G.Tiles[Chosen.Cell].Occupants)
+            for (int32 I : G.InTarget(Chosen.Cell))
             {
                 auto& U = G.Army[I];
                 if (U.Side != Side || U.HP <= 0 || U.OnTower()) continue;
@@ -460,10 +472,10 @@ struct FTowerCombat
         if (Pick.Cell == INDEX_NONE) return false;
         Cue(3071, Pick.Cell);
         const int32 Contact = Now * BattleTime::Ms;
-        for (int32 Index : G.Tiles[Pick.Cell].Occupants)
+        for (int32 Index : G.InTarget(Pick.Cell))
         {
             auto& U = G.Army[Index];
-            if (U.Cell != Pick.Cell || !CanHit(U)) continue;
+            if ((!G.RTS() && U.Cell != Pick.Cell) || !CanHit(U)) continue;
             // Instant death uses the normal death triggers, without a damage event or ward absorption.
             U.HP = 0;
             if (G.TryImmortal(U, Contact)) continue;
@@ -506,13 +518,13 @@ struct FTowerCombat
         const bool Physical = A.Id == 3022 || A.Id == 3064;
         const bool GroundOnly = A.Id == 3012;
         int32 Best = INDEX_NONE;
-        int32 BestDistance = Range + 1;
+        FFixed BestDistance = Range + 1;
         for (int32 I = 0; I < G.Army.Num(); ++I)
         {
             const auto& U = G.Army[I];
             if (!CanHit(U, Physical, GroundOnly)) continue;
-            const int32 D = G.Distance(Cell, U.Cell);
-            if (D >= BestDistance || (A.Id == 3034 && G.Cards[U.Card].Rank >= LegendaryRank)) continue;
+            const FFixed D = G.RTS() ? G.ToCell(U,Cell) : FFixed(G.Distance(Cell,U.Cell));
+            if (D > Range || D >= BestDistance || (A.Id == 3034 && G.Cards[U.Card].Rank >= LegendaryRank)) continue;
             Best = I;
             BestDistance = D;
         }
@@ -530,7 +542,7 @@ struct FTowerCombat
                 const int32 Pick = BattleRandom::Range(G.Random, 0, Ring.Num());
                 const int32 At = Pick == Ring.Num() ? Center : Ring[Pick];
                 const int32 Delay = Cue(A.Id, At);
-                for (int32 J : G.Tiles[At].Occupants)
+                for (int32 J : G.InTarget(At))
                     if (CanHit(G.Army[J], true))
                         Damage(J, P[1], EDamageKind::Physical, Delay, A.Id);
             }
@@ -554,7 +566,7 @@ struct FTowerCombat
         for (int32 J = 0; J < G.Army.Num(); ++J)
         {
             auto& U = G.Army[J];
-            if (!CanHit(U, Physical, GroundOnly) || G.Distance(Center, U.Cell) > Reach) continue;
+            if (!CanHit(U, Physical, GroundOnly) || !G.InArea(U,Center,Reach)) continue;
             auto& D = U.TowerDebuffs;
             switch (A.Id)
             {
@@ -625,7 +637,8 @@ void FBattle::TickBuildings()
             T.Timer = 0;
         }
         if (T.Site == ESite::Camp) Spawn(I);
-        if (T.Site == ESite::Tower && T.HP > 0 && !T.Garrisoned() && !TowerBuilding(T))
+        if (T.Ship() && T.HP > 0) TickShip(I);
+        else if (T.Site == ESite::Tower && T.HP > 0 && !T.Garrisoned() && !TowerBuilding(T) && !TowerStats[T.Tower].Portal())
             FTowerCombat(*this, I, Shots).Run(TowerCells[1 - T.Side]);
         if (T.Site != ESite::Castle || (T.Cooldown -= BattleTime::FixedStep) > 0) continue;
         // Castles keep their original nearest-soldier targeting and tie break.
@@ -637,7 +650,7 @@ void FBattle::TickBuildings()
             const auto& U = Army[J];
             if (U.Side == T.Side || U.HP <= 0 || U.Invincible(Tick) || Cards[U.Card].Spec(U.Form).Ghost.ImmunePhysical)
                 continue;
-            const int32 D = Distance(I, U.Cell);
+            const FFixed D = RTS() ? ToCell(U,I) : FFixed(Distance(I,U.Cell));
             if (D <= Range)
             {
                 Range = D;
