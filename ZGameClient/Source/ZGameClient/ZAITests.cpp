@@ -654,8 +654,9 @@ bool FZAIMarchRadiusTest::RunTest(const FString&)
     {
         const bool Raid = Id == 1004;
         const auto& Preset = G.AI.Templates.FindChecked(Id);
-        const FAIRef Selector{Raid ? FAIRef::NearestUnitInRadius : FAIRef::NearestInRadiusWithCastle, 2};
-        if (!TestTrue(TEXT("March templates search two cells after skills"), Preset.Rules.Num() >= 3 &&
+        const FAIRef Selector{Raid ? FAIRef::NearestUnitInRadius : FAIRef::NearestInRadiusWithCastle, 3};
+        if (!TestTrue(TEXT("March templates advertise and search three cells after skills"),
+            G.AI.Titles.FindChecked(Id).Contains(TEXT("沿途攻击3格内")) && Preset.Rules.Num() >= 3 &&
             Preset.Rules[0].Id == 1012 && Preset.Rules[1].Target == Selector)) return false;
 
         FAIProgram Old;
@@ -682,7 +683,8 @@ bool FZAIMarchRadiusTest::RunTest(const FString&)
             Saved.Templates[0].Program.Rules[1].Target != Selector &&
             Saved.Templates[1].Program.Rules.Last().Target == FAIRef{3});
 
-        const int32 From = AIDuel(G, 1001, 2001, 3);
+        const int32 From = AIDuel(G, 1001, 2001, 4);
+        if (!TestEqual(TEXT("Spawn both march participants"), G.Army.Num(), 2)) return false;
         auto& U = G.Army[0];
         auto& Enemy = G.Army[1];
         U.GuardReady = 100;
@@ -703,13 +705,13 @@ bool FZAIMarchRadiusTest::RunTest(const FString&)
         auto& Range = G.Cards[U.Card].Range;
         const FFixed Original = Range;
         Range = 4;
-        TestEqual(TEXT("A longer attack range does not divert the march at three cells"), Decide().Target.Cell, Goal);
+        TestEqual(TEXT("A longer attack range does not divert the march at four cells"), Decide().Target.Cell, Goal);
         Range = Original;
-        Enemy.Cell = From + 2;
+        Enemy.Cell = From + 3;
         G.IndexArmy();
         const auto Pursuit = Decide();
-        TestTrue(TEXT("Melee approaches a soldier two cells away before striking"),
-            Pursuit.Target.Kind == EAITarget::Unit && Pursuit.Step >= 0);
+        TestTrue(TEXT("Melee approaches a soldier three cells away before striking"),
+            Pursuit.Target.Kind == EAITarget::Unit && Pursuit.Target.Id == Enemy.Serial && Pursuit.Step >= 0);
         auto& Tower = G.Tiles[From + G.Cols];
         Tower.Site = ESite::Tower;
         Tower.Side = 1;
@@ -717,11 +719,11 @@ bool FZAIMarchRadiusTest::RunTest(const FString&)
         TestEqual(TEXT("Only a mine raid ignores a closer tower on the way"),
             Decide().Target.Cell, Raid ? Enemy.Cell : From + G.Cols);
         Tower.Site = ESite::Empty;
-        for (int32 Gap : {1, 0})
+        for (int32 Gap : {2, 1, 0})
         {
             Enemy.Cell = From + Gap;
             G.IndexArmy();
-            TestEqual(TEXT("Include adjacent and shared cells"), Decide().Target.Cell, Enemy.Cell);
+            TestEqual(TEXT("Include closer enemies and shared cells"), Decide().Target.Cell, Enemy.Cell);
         }
         Enemy.HP = 0;
         TestEqual(TEXT("Resume the original objective after the engagement"), Decide().Target.Cell, Goal);

@@ -7791,7 +7791,7 @@ void AZBattleHUD::CheckControls()
             }
             case 56: OK &= Click(E::Library); break;
             case 57: OK &= Click(E::Load,1002) && UI.Draft.Rules.Num()==3 &&
-                UI.Draft.Rules[1].Target==FAIRef{FAIRef::NearestInRadiusWithCastle,2}; break;
+                UI.Draft.Rules[1].Target==FAIRef{FAIRef::NearestInRadiusWithCastle,3}; break;
             case 58: OK &= Click(E::Tab,int32(EAIBlock::Action)); break;
             case 59: OK &= Click(E::Help,101) && UI.Help && UI.HelpTopic==101; break;
             case 60: OK &= UI.Block==EAIBlock::Action && !Game.AI.Table(UI.Block).Rows.FindChecked(1).Tip.IsEmpty(); break;
